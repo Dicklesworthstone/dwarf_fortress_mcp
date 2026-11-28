@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Locate a reviewable mining target across a region
+
+The dig client can search a bounded area across multiple z-levels, then reacquire the chosen target for its own designation witness. A window budget and deterministic resume position support larger searches. See [dig designation client](docs/DIG_DESIGNATION_CLIENT.md).
+
 ## Unreleased — Preserve clock ownership through an unavailable world pointer
 
 Bounded clock control checks that the underlying world still exists before consulting the save folder. The active owner can retry a pending stop if the same fortress becomes available again.

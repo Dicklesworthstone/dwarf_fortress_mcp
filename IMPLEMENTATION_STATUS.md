@@ -1,5 +1,9 @@
 # Implementation Status
 
+## Multi-level mining target discovery
+
+The read-only locator and single-window survey passed 32 CPython tests across the locator and designation client suites, including a joined loopback CLI, independent raw captures, 882 distinct origins, and changes between discovery and the exact target read. The dig engine and handler passed 5,818 assertions under GCC with UBSan and reproduced four wire vectors using SDK doubles. Live excavation through the original MCP workflow remains open.
+
 ## Bounded clock source checks exercised in the native harness
 
 The Run/1.13 handler passed 559 assertions and three wire vectors against SDK and protobuf doubles, including silent fortress replacement and a temporarily missing world pointer. The shared native engine passed 393 assertions. The Python client, outcome, and recovery suites passed 52 tests. Real SDK compilation and live fortress evidence remain outstanding.

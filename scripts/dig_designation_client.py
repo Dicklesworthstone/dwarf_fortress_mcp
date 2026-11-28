@@ -803,17 +803,21 @@ def environment(control: bool, saved_endpoint: str | None = None) -> tuple[str, 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name in ('observe', 'survey', 'start', 'inspect', 'query', 'cancel'):
+    for name in ('observe', 'survey', 'locate', 'start', 'inspect', 'query', 'cancel'):
         p = sub.add_parser(name)
-        if name in ('observe', 'survey', 'start'):
+        if name in ('observe', 'survey', 'locate', 'start'):
             for k in REGION_KEYS:
                 p.add_argument('--' + k, type=int, required=True)
-        if name == 'survey':
+        if name == 'locate':
+            p.add_argument('--levels', type=int, default=1)
+            p.add_argument('--max-windows', type=int, default=64)
+            p.add_argument('--start-window', type=int, default=0)
+        if name in ('survey', 'locate'):
             p.add_argument('--target-width', type=int, default=2)
             p.add_argument('--target-height', type=int, default=2)
         if name in ('observe', 'start'):
             p.add_argument('--allow-hidden-neighbors', action='store_true')
-        if name not in ('observe', 'survey'):
+        if name not in ('observe', 'survey', 'locate'):
             p.add_argument('--record', type=Path, required=True)
         if name != 'inspect':
             p.add_argument('--timeout-ms', type=int, default=10000)
@@ -851,6 +855,14 @@ def main(argv: list[str] | None = None) -> int:
                         owner.verify()
                         native = client.cancel(owner.intent) if args.command == 'cancel' else client.query(owner.intent)
                         result = finish_recovery(owner, native, False)
+        elif args.command == 'locate':
+            import dig_target_locator as locator
+            domain = {k: getattr(args, k) for k in REGION_KEYS}
+            options = (args.target_width, args.target_height, args.levels, args.max_windows, args.start_window)
+            locator.window_grid(domain, *options)
+            address, token = environment(False)
+            with Client(address, token, args.timeout_ms) as client:
+                result = locator.search(client, domain, *options)
         else:
             selected = {k: getattr(args, k) for k in REGION_KEYS}; region(selected)
             if args.command == 'survey':

@@ -2,7 +2,7 @@
 
 `scripts/dig_designation_client.py` makes the isolated native designation handler
 usable from a POSIX development host. It adds no dependency, Rust/MCP entry,
-production runner or compatibility admission. Its commands are `survey`, `observe`,
+production runner or compatibility admission. Its commands are `locate`, `survey`, `observe`,
 `start`, `inspect`, `records`, `query` and `cancel`. There is no resume-commit command, generic
 DFHack command, arbitrary Lua, automatic reconnect, background task or unpause.
 Use disposable fortresses until an exact real DFHack SDK build and live campaign
@@ -51,6 +51,38 @@ by blocker. An origin can count toward several blockers. `--target-width` and
 read access only. Its witness identifies the entire observed window. Run
 `observe` on a chosen rectangle for its own witness and confirmation digest.
 An empty list describes only the selected window at the reported tick.
+
+For a larger area, `locate` searches successive native windows and z-levels for
+the first eligible rectangle. This example searches for a 2×2 target in a 30×30
+area on levels 12 through 14:
+
+```sh
+python3 scripts/dig_designation_client.py locate \
+  --x 32 --y 40 --z 12 --width 30 --height 30 --levels 3 --max-windows 64
+```
+
+The search assigns each possible target origin to one window, including origins
+whose targets cross an 8-tile boundary. It visits lower levels first, then
+windows from north to south and west to east. All reads in the invocation share
+one deadline, one connection, and the same paused fortress, tick and designation
+sequence. On finding a candidate, the client reads its exact target and halo
+again and checks every observed field under the narrow request's native job
+semantics. `target_found` contains the rectangle and the exact `expected_witness`
+and `confirm_plan` for reviewing a subsequent developer-client designation.
+Discovery reads leave the game paused.
+
+`windows_read` counts discovery windows. Successful discovery takes one
+additional exact-target read. The default budget is 64 windows per invocation,
+up to 256. On `window_budget_exhausted`, pass `next_window` as `--start-window`
+with the same geometry to continue. Each invocation has its own source evidence.
+`entire_domain_examined` indicates whether this invocation covered the full
+domain. A negative final page describes the windows read on that page.
+
+For the original mining MCP workflow, use the selected rectangle as
+`[x, y, z, width, height]` in the Mine goal. Obtain the `expected_observation`
+seal from the MCP session's own `fortress.observe`. The native locator checks
+terrain. The MCP host separately checks its scope, protected areas, lease and
+original plan before designation. See [original mining](SEMANTIC_DIG_DEVELOPMENT.md).
 
 ```sh
 umask 077
