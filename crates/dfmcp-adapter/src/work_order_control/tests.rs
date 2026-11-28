@@ -101,6 +101,14 @@ pub(super) fn plan(key: &str) -> Result<WorkOrderPlan> {
         WorkOrderSpec::new(WorkOrderRecipe::WoodenBed, 5)?,
     )
 }
+pub(super) fn queue_at(tick: u64, sequence: u64, next_order: u32) -> Result<WorkOrderObservation> {
+    let p = plan("fixture")?;
+    let mut raw = p.observation().canonical_bytes().to_vec();
+    raw[16..24].copy_from_slice(&sequence.to_be_bytes());
+    raw[24..32].copy_from_slice(&tick.to_be_bytes());
+    raw[32..36].copy_from_slice(&next_order.to_be_bytes());
+    WorkOrderObservation::decode(&raw)
+}
 pub(super) fn context() -> Result<OperationContext> {
     let p = plan("order-001")?;
     let o = p.observation();
@@ -191,6 +199,7 @@ pub(super) struct Source {
     pub queries: usize,
     pub fenced: bool,
     pub read_fails: bool,
+    pub queue: Option<WorkOrderObservation>,
     pub commit_state: Option<WorkOrderState>,
     pub query_state: Option<WorkOrderState>,
 }
@@ -209,6 +218,7 @@ impl Source {
             queries: 0,
             fenced: false,
             read_fails: false,
+            queue: None,
             commit_state: Some(WorkOrderState::Created),
             query_state: Some(WorkOrderState::Created),
         }
@@ -229,7 +239,10 @@ impl WorkOrderQuerySource for Source {
                 "injected read failure",
             ));
         }
-        Ok(plan("order-001")?.observation().clone())
+        match &self.queue {
+            Some(queue) => Ok(queue.clone()),
+            None => Ok(plan("order-001")?.observation().clone()),
+        }
     }
     fn query(&mut self, p: &WorkOrderPlan, _: Duration) -> Result<Option<WorkOrderEffect>> {
         self.queries += 1;
@@ -367,7 +380,54 @@ fn unknown_other_key_blocks_preparation_and_dispatch_at_the_coordinator_boundary
         j.reconcile(&mut s, &first, &c)?.state(),
         CreationState::Created
     );
-    assert!(j.prepare(&mut s, &third, &c).is_ok());
+    assert_eq!(
+        j.prepare(&mut s, &third, &c)
+            .err()
+            .ok_or_else(exhausted)?
+            .code,
+        ErrorCode::StaleAnchor
+    );
+    let o = first.observation();
+    let after = queue_at(o.tick(), o.sequence() + 1, o.next_order_id() + 1)?;
+    let mut fresh = c;
+    fresh.anchor.state_hash = after.witness();
+    let new_plan = WorkOrderPlan::new(after, third.key(), third.spec())?;
+    j.prepare(&mut s, &new_plan, &fresh)?;
+
+    Ok(())
+}
+
+#[test]
+fn created_readback_fences_stale_preparations_and_new_keys_after_restart() -> Result<()> {
+    let c = context()?;
+    let (mut journal, mut source) = setup()?;
+    let first = plan("first")?;
+    let competing = plan("pending")?;
+    journal.prepare(&mut source, &first, &c)?;
+    journal.prepare(&mut source, &competing, &c)?;
+    let created = journal.commit(&mut source, &first, &c)?;
+    let mut recovered = reopen(journal.storage.bytes.into_inner(), JournalMode::Control)?;
+    let before = recovered.summary(&c)?;
+    assert_eq!(recovered.commit(&mut source, &first, &c)?, created);
+    assert!(matches!(recovered.commit(&mut source, &competing, &c),
+        Err(e) if e.code == ErrorCode::StaleAnchor));
+    let o = first.observation();
+    for (sequence, next_order) in [
+        (o.sequence(), o.next_order_id() + 1),
+        (o.sequence() + 1, o.next_order_id()),
+    ] {
+        let queue = queue_at(o.tick() + 1, sequence, next_order)?;
+        let mut current = c.clone();
+        current.anchor.tick = GameTick(queue.tick());
+        current.anchor.state_hash = queue.witness();
+        let new_plan = WorkOrderPlan::new(queue, "another", first.spec())?;
+        assert!(
+            matches!(recovered.prepare(&mut source, &new_plan, &current),
+            Err(e) if e.code == ErrorCode::StaleAnchor)
+        );
+    }
+    assert_eq!(recovered.summary(&c)?, before);
+    assert_eq!((source.prepares, source.commits), (2, 1));
     Ok(())
 }
 

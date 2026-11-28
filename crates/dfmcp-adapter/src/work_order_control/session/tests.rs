@@ -1,6 +1,6 @@
 use super::*;
 use crate::work_order_control::WorkOrderState;
-use crate::work_order_control::tests::{context, plan, setup};
+use crate::work_order_control::tests::{context, plan, queue_at, setup};
 
 #[test]
 fn selected_queue_seals_exact_intent_and_replay_cannot_duplicate_creation() -> Result<()> {
@@ -217,12 +217,42 @@ fn lost_reply_blocks_new_intents_until_query_reconciles_and_a_new_selection_is_a
             .plan("new", r.plan().spec(), o.witness(), &c)
             .is_err()
     );
-    session.observe(&c)?;
+    let after = queue_at(o.tick(), o.sequence() + 1, o.next_order_id() + 1)?;
+    session.source.as_mut().ok_or_else(exhausted)?.queue = Some(after.clone());
+    let fresh = OperationContext {
+        anchor: dfmcp_core::StateAnchor {
+            state_hash: after.witness(),
+            ..c.anchor
+        },
+        ..c.clone()
+    };
+    session.observe(&fresh)?;
     assert!(
         session
-            .plan("new", r.plan().spec(), o.witness(), &c)
+            .plan("new", r.plan().spec(), after.witness(), &fresh)
             .is_ok()
     );
     assert_eq!(session.source.as_ref().ok_or_else(exhausted)?.commits, 1);
+    Ok(())
+}
+
+#[test]
+fn paused_queue_refresh_refuses_each_regressing_counter_even_with_an_older_caller_anchor()
+-> Result<()> {
+    let c = context()?;
+    for (tick_delta, sequence, next_order_id) in [(0, 4, 12), (1, 3, 12), (1, 4, 11)] {
+        let (journal, mut source) = setup()?;
+        let tick = c.anchor.tick.get();
+        source.queue = Some(queue_at(tick + 1, 4, 12)?);
+        let mut session = WorkOrderSession::new(journal, Some(source), &c)?;
+        session.observe(&c)?;
+        session.source.as_mut().ok_or_else(exhausted)?.queue =
+            Some(queue_at(tick + tick_delta, sequence, next_order_id)?);
+        assert!(matches!(session.observe(&c), Err(e) if e.code == ErrorCode::StaleAnchor));
+        assert!(session.selected(&c)?.is_none());
+        let source = session.source.as_ref().ok_or_else(exhausted)?;
+        assert!(source.fenced);
+        assert_eq!((source.prepares, source.commits), (0, 0));
+    }
     Ok(())
 }

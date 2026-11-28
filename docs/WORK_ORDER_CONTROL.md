@@ -101,6 +101,16 @@ its manifest, rechecks Query expiry against the newly observed tick, and clears
 old selection on a failed refresh. These are queue observations, not canonical
 world snapshots or existing-order configuration/feasibility evidence.
 
+Within a native incarnation, Observe requires the game tick, intervention
+sequence and next order ID to remain at or above the last accepted counters.
+The journal also rebuilds those lower bounds from its retained plans during
+replay. An exact Created receipt advances both the sequence and the next ID by
+one, even when recovered by querying an uncertain original key. Prepare and
+Commit reject a stale queue before a new native call or dispatch marker. A
+retired order may disappear from queue membership while these counters remain
+current. Query, cancellation of an undispatched preparation and historical
+receipt replay remain available for older keys.
+
 Plan accepts only a closed finite recipe/amount, stable key and expected witness.
 The plan digest/token are generated from server-retained observation bytes.
 Commit requires both the retained digest and witness plus the exact current

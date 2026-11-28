@@ -1,8 +1,9 @@
 //! Session-owned queue selection and sealed creation intent; never grant synthesis.
 use super::{
     Allowance, CreationPage, CreationRecord, CreationState, CreationSummary, EffectJournalStorage,
-    JournalMode, RPC_RESERVE_BYTES, WorkOrderJournal, WorkOrderManifest, WorkOrderObservation,
-    WorkOrderPlan, WorkOrderSource, WorkOrderSpec, error, exhausted, validate_key,
+    JournalMode, QueueFloor, RPC_RESERVE_BYTES, WorkOrderJournal, WorkOrderManifest,
+    WorkOrderObservation, WorkOrderPlan, WorkOrderSource, WorkOrderSpec, error, exhausted,
+    validate_key,
 };
 use dfmcp_core::{
     Capability, Digest32, ErrorCode, GameTick, OperationContext, Result, RiskTier, SessionId,
@@ -17,6 +18,8 @@ pub struct WorkOrderSession<S, N> {
     id: SessionId,
     journal: WorkOrderJournal<S>,
     source: Option<N>,
+    opening_manifest: Option<WorkOrderManifest>,
+    observed_floor: QueueFloor,
     epoch: u64,
     high_tick: u64,
     selected: Option<Selection>,
@@ -46,7 +49,9 @@ impl<S: EffectJournalStorage, N: WorkOrderSource> WorkOrderSession<S, N> {
         Ok(Self {
             id: context.session_id,
             journal,
+            opening_manifest: source.as_ref().map(|s| s.manifest().clone()),
             source,
+            observed_floor: QueueFloor::default(),
             epoch: context.anchor.cursor.epoch,
             high_tick,
             selected: None,
@@ -145,7 +150,8 @@ impl<S: EffectJournalStorage, N: WorkOrderSource> WorkOrderSession<S, N> {
             let value = source.read_orders(budget.remaining()?)?;
             let value = WorkOrderObservation::decode(value.canonical_bytes())?;
             self.high_tick = self.high_tick.max(value.tick());
-            if source.manifest() != &manifest
+            if Some(&manifest) != self.opening_manifest.as_ref()
+                || source.manifest() != &manifest
                 || value.generation() != manifest.generation
                 || value.fortress_id() != context.anchor.fortress_id
             {
@@ -154,6 +160,15 @@ impl<S: EffectJournalStorage, N: WorkOrderSource> WorkOrderSession<S, N> {
                     "native queue source identity changed",
                 ));
             }
+            if value.tick() < context.anchor.tick.get() {
+                return Err(error(
+                    ErrorCode::StaleAnchor,
+                    "work-order queue predates the authority tick",
+                ));
+            }
+            self.journal.check_queue_floor(&value)?;
+            self.observed_floor.check(&value)?;
+            self.observed_floor.retain(&value, false);
             if value.order_ids().len() > context.budget.max_entities as usize {
                 return Err(exhausted());
             }

@@ -1,0 +1,1 @@
+The finite work-order journal reconstructs per-generation tick, sequence and allocation counters from existing records. The session checks later native queues against those counters and its opening manifest. The adapter's 23 work-order control tests and the Python journal reference check passed. The original live restart timeout still has no established cause.

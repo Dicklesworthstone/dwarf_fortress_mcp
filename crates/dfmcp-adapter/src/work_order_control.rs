@@ -269,6 +269,37 @@ pub struct CreationPage {
     pub next_after: Option<String>,
 }
 
+/// Monotone counters within one native work-order incarnation. Membership can
+/// shrink as orders retire, even at an unchanged allocation horizon.
+#[derive(Default)]
+struct QueueFloor {
+    tick: u64,
+    sequence: u64,
+    next_order_id: u32,
+}
+impl QueueFloor {
+    fn check(&self, queue: &WorkOrderObservation) -> Result<()> {
+        if queue.tick() < self.tick
+            || queue.sequence() < self.sequence
+            || queue.next_order_id() < self.next_order_id
+        {
+            return Err(error(
+                ErrorCode::StaleAnchor,
+                "work-order queue regressed behind retained clock, sequence or allocation evidence",
+            ));
+        }
+        Ok(())
+    }
+    fn retain(&mut self, queue: &WorkOrderObservation, created: bool) {
+        // Created was decoded against the exact eligible post-insertion readback.
+        self.tick = self.tick.max(queue.tick());
+        self.sequence = self.sequence.max(queue.sequence() + u64::from(created));
+        self.next_order_id = self
+            .next_order_id
+            .max(queue.next_order_id() + u32::from(created));
+    }
+}
+
 pub struct WorkOrderJournal<S> {
     storage: S,
     fortress: FortressId,
@@ -277,6 +308,7 @@ pub struct WorkOrderJournal<S> {
     length: u64,
     transitions: u64,
     records: BTreeMap<String, CreationRecord>,
+    queue_floors: BTreeMap<u64, QueueFloor>,
     mode: JournalMode,
     fenced: bool,
 }
@@ -350,6 +382,7 @@ impl<S: EffectJournalStorage> WorkOrderJournal<S> {
             length: HEADER_BYTES as u64,
             transitions: 0,
             records: BTreeMap::new(),
+            queue_floors: BTreeMap::new(),
             mode,
             fenced: false,
         };
@@ -399,7 +432,7 @@ impl<S: EffectJournalStorage> WorkOrderJournal<S> {
             }
             let record = decode_record(&body)?;
             journal.transition(&record)?;
-            journal.records.insert(record.plan.key().to_owned(), record);
+            journal.retain_record(record);
             if journal.records.len() > context.budget.max_entities as usize {
                 return Err(exhausted());
             }
@@ -436,6 +469,20 @@ impl<S: EffectJournalStorage> WorkOrderJournal<S> {
         }
         authorize(context, self.fortress, production)
     }
+    fn retain_record(&mut self, record: CreationRecord) {
+        let queue = record.plan.observation();
+        self.queue_floors
+            .entry(queue.generation())
+            .or_default()
+            .retain(queue, record.state == CreationState::Created);
+        self.records.insert(record.plan.key().to_owned(), record);
+    }
+    fn check_queue_floor(&self, queue: &WorkOrderObservation) -> Result<()> {
+        if let Some(floor) = self.queue_floors.get(&queue.generation()) {
+            floor.check(queue)?;
+        }
+        Ok(())
+    }
     fn plan_context(&self, plan: &WorkOrderPlan, context: &OperationContext) -> Result<()> {
         if plan.observation().order_ids().len() > context.budget.max_entities as usize {
             return Err(exhausted());
@@ -449,7 +496,7 @@ impl<S: EffectJournalStorage> WorkOrderJournal<S> {
                 "creation requires the exact retained queue witness and tick",
             ));
         }
-        Ok(())
+        self.check_queue_floor(plan.observation())
     }
     fn no_uncertainty(&self) -> Result<()> {
         if self.records.values().any(|r| r.state.unresolved()) {
@@ -581,8 +628,7 @@ impl<S: EffectJournalStorage> WorkOrderJournal<S> {
         self.head = hash;
         self.length += bytes.len() as u64;
         self.transitions += 1;
-        self.records
-            .insert(record.plan.key().to_owned(), record.clone());
+        self.retain_record(record.clone());
         budget.remaining()?; // Expired acknowledgement never restores dispatch authority.
         Ok(record)
     }
