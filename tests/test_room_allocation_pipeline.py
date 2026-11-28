@@ -144,6 +144,7 @@ class RoomPipelineTests(unittest.TestCase):
         report = json.loads(raw)['result']
         self.assertEqual(report['status'], 'shortage')
         self.assertEqual(report['request'], self.plan.request().json())
+        self.assertEqual(report['replenishment']['additional_items_by_kind'], {'bed': 1})
         self.assertIsNone(report['handoff'])
         refused = json.loads(self.export(success=False))
         self.assertFalse(refused['ok'])

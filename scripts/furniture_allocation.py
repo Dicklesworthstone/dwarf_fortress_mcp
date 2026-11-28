@@ -304,6 +304,23 @@ def allocate(request: Request, candidates: tuple[Candidate, ...], guard: Guard =
               'placement_eligibility_proven': False, 'pathfinding_proven': False,
               'items_reserved': False, 'game_effect_performed': False, 'production_admitted': False}
     if shortage is not None:
+        # An alternating-path shortage can name many competing slots. Only
+        # the unmatched rows of one maximum matching need additional items.
+        # Keep their original constraints so this is a realizable minimum
+        # addition to this census, without publishing a partial placement.
+        covered = set(owners.values())
+        needs = []
+        amounts = {}
+        for row, slot in enumerate(request.slots):
+            guard()
+            if row not in covered:
+                needs.append({'slot': slot.name, 'kind': slot.kind, 'target': list(slot.target),
+                              'max_distance': slot.max_distance, 'subtype': slot.subtype,
+                              'material': None if slot.material is None else list(slot.material)})
+                amounts[slot.kind] = amounts.get(slot.kind, 0) + 1
+        result['replenishment'] = {'minimum_additional_items': len(needs),
+                                   'additional_items_by_kind': amounts,
+                                   'one_sufficient_set_of_slot_requirements': needs}
         result['shortage'] = {'slots': [request.slots[i].name for i in shortage['rows']],
                               'candidate_items': shortage['candidate_items'], 'missing': shortage['missing'],
                               'scope': 'complete_supplied_same_level_candidate_graph'}

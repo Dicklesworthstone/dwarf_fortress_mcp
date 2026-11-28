@@ -63,6 +63,13 @@ missing items; a refused read/request exits 2 with `ok: false`, `result: null` a
 no partial allocation, native text, credential or path. Consumers must check both
 `ok` and `result.status`, not just the process exit code.
 
+On shortage, `result.replenishment` gives the minimum number of additional
+distinct items and one sufficient set of requirements for those items. Each
+row retains the slot, furniture kind, target, maximum same-level distance,
+material and subtype. The per-kind totals can guide procurement. Other choices
+can satisfy the same competing slots. The calculation assumes the captured
+items stay available. Re-run allocation after acquiring the missing furniture.
+
 For an allocated report, `result.plan` is the complete existing
 `dfmcp.furniture-plan/1` object accepted by `furniture_batch.py init --plan`.
 Retain the source report and extract that object into the batch's normal plan

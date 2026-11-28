@@ -110,6 +110,28 @@ class AllocationTests(unittest.TestCase):
                 self.assertEqual(set(witness['candidate_items']), neighbors)
                 self.assertEqual(witness['missing'], len(rows) - len(neighbors))
 
+    def test_replenishment_is_minimal_and_sufficient_for_competing_slots(self):
+        r = request([slot('a'), slot('b', (11, 10, 2), material=(7, 4), max_distance=2),
+                     replace(slot('c', (12, 10, 2), subtype=3, max_distance=0), kind='chair')])
+        items = (item(19, material=(7, 4)),)
+        result = a.allocate(r, items)
+        replenishment = result['replenishment']
+        self.assertEqual(replenishment['minimum_additional_items'], 2)
+        self.assertEqual(replenishment['additional_items_by_kind'], {'bed': 1, 'chair': 1})
+        needs = replenishment['one_sufficient_set_of_slot_requirements']
+        self.assertEqual([n['slot'] for n in needs], ['b', 'c'])
+        self.assertEqual(needs[0]['material'], [7, 4])
+        self.assertEqual((needs[1]['subtype'], needs[1]['max_distance']), (3, 0))
+        extra = tuple(a.Candidate(20 + i, n['kind'], tuple(n['target']),
+                                  tuple(n['material'] or (1, -1)),
+                                  n['subtype'] if n['subtype'] is not None else -1)
+                      for i, n in enumerate(needs))
+        self.assertEqual(a.allocate(r, items + extra)['status'], 'allocated')
+        for added in extra:
+            self.assertEqual(a.allocate(r, items + (added,))['status'], 'shortage')
+        self.assertIsNone(result['plan'])
+        self.assertEqual(result['assignments'], [])
+
     def test_same_level_distance_subtype_material_kind_and_exclusions(self):
         r = request([slot(material=(1, -1), subtype=-1, max_distance=2)], excluded=(6,))
         candidates = (item(0, (10, 10, 3)), item(1, (13, 10, 2)), item(2, material=(2, -1)),
