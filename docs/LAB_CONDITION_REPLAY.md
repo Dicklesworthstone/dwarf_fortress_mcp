@@ -70,9 +70,15 @@ cursor gap; no unrecorded game tick or observation is reconstructed.
 ## Same predicates and temporal rules
 
 The closed definition accepts the laboratory `field`, `entity_count`, `field_sum`,
-`paused`, `tick_at_least`, `all`, `any` and `not` conditions. A `field_sum` recomputes
+`laboratory_terrain_count`, `paused`, `tick_at_least`, `all`, `any` and `not` conditions. A `field_sum` recomputes
 its selected observed population and source-qualified unsigned sum at each
-historical anchor; it never fills missing values from a later observation. An optional
+historical anchor; it never fills missing values from a later observation.
+A `laboratory_terrain_count` uses the exact historical canonical chunks for its
+original disjoint coordinate mask. Missing, malformed and UNKNOWN cells keep
+sound count intervals; a later completed excavation cannot repair earlier
+unknown or contrary terrain evidence. Its 64-area and 16,384-cell limits are
+shared across success and failure, and each selected sample consumes the
+same interval-wide evaluation budget. An optional
 `failure_condition` uses the same grammar. Native-only stack, relationship,
 terrain, furniture and shelter predicates remain outside this laboratory
 boundary. The caller cannot select a source policy or supply a native archive,

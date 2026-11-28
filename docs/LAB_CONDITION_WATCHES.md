@@ -2,7 +2,7 @@
 
 The default laboratory runtime can retain a bounded condition and evaluate it
 against explicitly selected foreground observations. Agents can monitor stock
-thresholds, labor settings, unit counts and building fields without remembering
+thresholds, labor settings, unit counts, building fields and requested terrain without remembering
 raw before-state rows or treating a submitted action as proof of completion.
 The same predicates can be inspected without registering a watch.
 
@@ -184,7 +184,8 @@ no detached poller or automatic sampling outside that call is started.
 ## Supported conditions and exact source policy
 
 The closed condition grammar supports exact generation-bound `field`,
-`entity_count`, `field_sum`, `paused`, `tick_at_least`, nonempty `all` and `any`,
+`entity_count`, `field_sum`, `laboratory_terrain_count`, `paused`, `tick_at_least`,
+nonempty `all` and `any`,
 and `not`.
 Comparisons are `eq`, `ne`, `lt`, `le`, `gt`, and `ge`. Scalar literals support
 null, Boolean, signed or unsigned 64-bit integer, text, and fixed point with an
@@ -215,6 +216,66 @@ For example, this counts units whose laboratory mining setting is known enabled:
   "value": 1
 }
 ```
+
+## Monitor excavation and requested terrain
+
+Use `laboratory_terrain_count` to monitor the canonical terrain of an exact
+requested mask. This condition can detect completed excavation, count remaining
+walls, or watch for a modeled terrain hazard without retaining an action ID.
+It uses the same bounded laboratory chunk decoder as the ordinary
+`RegionTerrain` plan predicate. It does not inspect native tile records.
+
+For example, this requires all six cells of a two-by-three region to be floors:
+
+```json
+{
+  "op": "laboratory_terrain_count",
+  "areas": [
+    {"min": [2, 2, 10], "max": [3, 4, 10]}
+  ],
+  "tile": "floor",
+  "comparison": "eq",
+  "value": 6
+}
+```
+
+Use this condition in the same preflight, foreground watch, selected-watch wait,
+watch-set wait or historical replay wrappers as a stock condition. The
+`areas` coordinates are inclusive signed 32-bit integers. A mask contains
+one to 64 disjoint cuboids; overlapping areas are refused so one cell cannot
+be counted twice. Success and failure together may name at most 64 areas and
+16,384 cells, including repeated masks in separate Boolean branches. Reversed,
+overflowing or oversized regions refuse before coordinate iteration.
+
+`tile` is one of `open_space`, `floor`, `solid_wall`, `stair`, `ramp`,
+`fortification`, `tree`, `magma_wall` or `chasm`. These names select the
+registered laboratory tile codes. They describe the reference terrain model;
+a floor count does not establish native walkability, usable room ownership,
+furniture completion or safe access through occupied cells.
+
+Each requested cell contributes to a sound interval. A known matching tile
+adds one to both count bounds, a known different tile adds zero, and an
+unobserved cell adds zero to the lower bound and one to the upper bound.
+Missing or malformed chunks and explicit UNKNOWN tiles remain unobserved.
+Comparison succeeds or fails only when every count in that interval agrees.
+For the six-floor example, one known wall proves the goal false; five floors
+and an unobserved sixth cell remain unknown. Negation and `ne` do not turn
+that uncertainty into completion.
+
+Evidence reports `requested_tiles`, `matched_min`, `matched_max`,
+`differing_tiles`, `unestablished_tiles`, `count_exact`, the selected
+areas and tile, the source hash, and bounded coordinate examples. The shared
+evaluation allowance charges every requested cell, including missing ones,
+and conservative bounded chunk-run inspection before decoding. A complex
+mask can exhaust work or output limits even below the geometric maxima.
+
+The owner supplies the exact hash-valid laboratory snapshot. The request
+cannot establish a source policy, fill unavailable cells from a later version,
+or cross a restore epoch. Current preflight and historical preflight use their
+respective selected anchors. Watches retain their original mask, deadline,
+cadence, stability and ordinary invalidation rules. Native preflight, watch
+registration, historical replay and durable native-watch restore reject this
+laboratory operation, including inside success or failure Boolean branches.
 
 ## Monitor a quantity across changing stock holders
 

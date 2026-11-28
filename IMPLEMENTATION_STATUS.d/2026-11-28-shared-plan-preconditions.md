@@ -33,17 +33,43 @@ The presentation-only fixture now registers directly with its internal
 presentation helper, leaving public session registration and Close fencing to
 the server lifecycle tests.
 
-Independent source review found no remaining blocker. The precondition codec
-and its unit-test source passed current-nightly Rustfmt during a brief executor
-recovery. Intermediate publisher versions were also formatted; final small
-publisher/cache refinements were source-reviewed but not re-formatted. The
-execution host disconnected again before any new Rust test could compile or
-run. Earlier current-nightly baseline execution passed 494 unchanged
-core/world/intent library tests (28/158/308); that result does not validate this
-MCP change. Baseline verification reached the missing `br` gate.
+## Executed component verification
 
-Complete two-bedroom reviews and the subsequent public lifecycle at 4,096
-tokens remain unestablished. No full workspace, release, native/live
-qualification, admission or goal-completion claim is added. The broader owning
-beads `df-lab-resource-harvest-h2m.4` and
+At source revision `fca03f590ac7101867fd67b87ffa6c48836fa5e4`, 62 actual-source
+component tests passed, with zero failures or ignored tests. These include all
+five new guard codec groups, the three publisher groups, and existing
+predicate, current-anchor, observation, Agent Turn and temporal-response tests.
+A second filtered run passed two exact facade-function components covering
+standalone guards through cache/Commit/Observe and malformed-proof clearing,
+with zero failures or ignored tests and the other 62 tests filtered.
+
+The runtime was Rust `1.102.0-nightly`, commit
+`c82ce15637153c025d29abbaff6035a177361788` dated 2026-11-27.
+The temporary harness compiled the unchanged core/world/intent packages and
+exact locked Serde dependencies, complete actual modules and tests, exact
+rendering/provenance excerpts, and exact facade functions. It excluded the
+server-registration wrapper, MCP transport, live startup and native capture.
+The two cache components used their own calls into those actual functions;
+they were not full public-lifecycle tests.
+
+The precondition codec and its unit-test source previously passed Rustfmt.
+Final publisher/cache formatting and full workspace gates remain unexecuted.
+Earlier baseline verification passed 494 unchanged core/world/intent library
+tests (28/158/308) and reached the missing `br` gate; those baseline tests are
+separate from the 64 focused components above.
+
+## Remaining product qualification
+
+Measured complete-room continuation components still refused the default
+4,096-token / 16,384-byte allowance after both predicate and guard sharing:
+plain/existing workshop 19,135 bytes, connected/existing 20,877 bytes,
+plain/setup 21,612 bytes, and connected/setup 23,355 bytes. These are lower-bound
+packets with no prior work and with forecasts/native-routing advisory omitted,
+not full MCP lifecycle measurements. Guard sharing removed 568–802 bytes in
+those fixtures, but the combined program remained oversized.
+
+Complete two-bedroom reviews and the subsequent public lifecycle at the
+default allowance remain unestablished. No full workspace, release,
+native/live qualification, admission or goal-completion claim is added. The
+broader owning beads `df-lab-resource-harvest-h2m.4` and
 `df-lab-resource-harvest-h2m.5` remain in progress.

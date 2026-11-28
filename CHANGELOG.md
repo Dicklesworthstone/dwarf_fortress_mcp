@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Monitor laboratory excavation through conditions
+
+Use `laboratory_terrain_count` to inspect or watch exact terrain regions through
+the existing query interface, with bounded, source-qualified interval counts.
+See [scope and verification](CHANGELOG.d/2026-11-28-laboratory-terrain-conditions.md).
+
 ## Unreleased — Choose mining targets the original MCP host can review
 
 The dig locator accepts the semantic mining host's configuration. It checks the native source and observation scope and searches past candidates whose full scheduling blocks overlap protected terrain. It returns target coordinates for the original Mine request. See [dig designation client](docs/DIG_DESIGNATION_CLIENT.md).

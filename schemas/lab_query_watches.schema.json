@@ -442,6 +442,87 @@
               "$ref": "#/$defs/condition"
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "areas",
+            "tile",
+            "comparison",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "const": "laboratory_terrain_count"
+            },
+            "areas": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "properties": {
+                  "min": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "max": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    }
+                  }
+                }
+              },
+              "description": "Inclusive disjoint signed-coordinate cuboids. Runtime enforces ordered endpoints and at most 64 areas/16384 cells across the entire success/failure tree."
+            },
+            "tile": {
+              "enum": [
+                "open_space",
+                "floor",
+                "solid_wall",
+                "stair",
+                "ramp",
+                "fortification",
+                "tree",
+                "magma_wall",
+                "chasm"
+              ]
+            },
+            "comparison": {
+              "enum": [
+                "eq",
+                "ne",
+                "lt",
+                "le",
+                "gt",
+                "ge"
+              ]
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            }
+          },
+          "description": "Count named canonical terrain in the owner-issued laboratory source. Missing, malformed and explicitly UNKNOWN cells contribute sound count intervals; native source policies refuse this operation."
         }
       ]
     },

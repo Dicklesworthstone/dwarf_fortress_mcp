@@ -105,6 +105,13 @@ impl SourcePolicy {
                     }
                     validate_population(predicate)?;
                 }
+                Condition::LaboratoryTerrainCount { .. } => {
+                    if self != Self::LaboratoryReference {
+                        return Err(invalid(
+                            "laboratory_terrain_count requires the owner-issued laboratory reference evidence policy",
+                        ));
+                    }
+                }
                 Condition::EntityCount { predicate, .. } => {
                     if self == Self::LaboratoryReference {
                         validate_population(predicate)?;
@@ -258,12 +265,19 @@ pub(crate) fn selected_record(context: &OperationContext, handle: &str) -> Resul
     validate_handle(handle)?;
     let store = lock(&WATCHES)?;
     SourcePolicy::LaboratoryReference.check_session(&store, context.session_id)?;
-    let watch = store.entries.get(&(context.session_id, handle.to_owned()))
+    let watch = store
+        .entries
+        .get(&(context.session_id, handle.to_owned()))
         .ok_or_else(|| invalid("watch is not retained by this session"))?;
     let record = watch.detail(context.anchor);
-    let maximum = context.budget.max_bytes.min(u64::from(context.budget.max_output_tokens) * 4);
+    let maximum = context
+        .budget
+        .max_bytes
+        .min(u64::from(context.budget.max_output_tokens) * 4);
     if record.to_string().len() as u64 > maximum {
-        return Err(bounded("selected watch definition exceeds its inspection allowance"));
+        return Err(bounded(
+            "selected watch definition exceeds its inspection allowance",
+        ));
     }
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     budget.check()?;
@@ -272,7 +286,10 @@ pub(crate) fn selected_record(context: &OperationContext, handle: &str) -> Resul
 
 /// Pin an explicit set in one metadata read before admitting foreground time.
 /// Returned details use canonical handle order and do not add predicate samples.
-pub(crate) fn selected_records(context: &OperationContext, handles: &[String]) -> Result<Vec<Value>> {
+pub(crate) fn selected_records(
+    context: &OperationContext,
+    handles: &[String],
+) -> Result<Vec<Value>> {
     let budget = counts::EvaluationBudget::new(context.budget.max_wall_millis);
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     if handles.is_empty() || handles.len() > MAX_PER_SESSION {
@@ -288,14 +305,24 @@ pub(crate) fn selected_records(context: &OperationContext, handles: &[String]) -
     }
     let store = lock(&WATCHES)?;
     SourcePolicy::LaboratoryReference.check_session(&store, context.session_id)?;
-    let details = selected.iter().map(|handle| {
-        store.entries.get(&(context.session_id, handle.clone()))
-            .map(|watch| watch.detail(context.anchor))
-            .ok_or_else(|| invalid("selected watch is not retained by this session"))
-    }).collect::<Result<Vec<_>>>()?;
-    let maximum = context.budget.max_bytes.min(u64::from(context.budget.max_output_tokens) * 4);
+    let details = selected
+        .iter()
+        .map(|handle| {
+            store
+                .entries
+                .get(&(context.session_id, handle.clone()))
+                .map(|watch| watch.detail(context.anchor))
+                .ok_or_else(|| invalid("selected watch is not retained by this session"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let maximum = context
+        .budget
+        .max_bytes
+        .min(u64::from(context.budget.max_output_tokens) * 4);
     if json!(&details).to_string().len() as u64 > maximum {
-        return Err(bounded("selected watch definitions exceed their inspection allowance"));
+        return Err(bounded(
+            "selected watch definitions exceed their inspection allowance",
+        ));
     }
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     budget.check()?;
@@ -315,10 +342,14 @@ where
 {
     let budget = counts::EvaluationBudget::new(context.budget.max_wall_millis);
     if handles.is_empty() || handles.len() > MAX_PER_SESSION {
-        return Err(invalid("detailed laboratory batch needs one to eight explicit handles"));
+        return Err(invalid(
+            "detailed laboratory batch needs one to eight explicit handles",
+        ));
     }
     let prepared = batch::prepare_in_policy(
-        &WATCHES, snapshot, context,
+        &WATCHES,
+        snapshot,
+        context,
         &json!({"schema":"dfmcp.query/1","query":{"kind":"poll_watches","watches":handles}}),
         SourcePolicy::LaboratoryReference,
         |value| {
@@ -328,17 +359,14 @@ where
         },
     )?;
     budget.check()?;
-    batch::complete_laboratory_detailed_in(
-        &WATCHES, snapshot, context, prepared,
-        |candidate| {
-            context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
-            budget.check()?;
-            let encoded = publisher(candidate)?;
-            context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
-            budget.check()?;
-            Ok(encoded)
-        },
-    )
+    batch::complete_laboratory_detailed_in(&WATCHES, snapshot, context, prepared, |candidate| {
+        context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
+        budget.check()?;
+        let encoded = publisher(candidate)?;
+        context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
+        budget.check()?;
+        Ok(encoded)
+    })
 }
 
 fn retained_work_in(storage: &Mutex<Store>, context: &OperationContext) -> Result<Value> {

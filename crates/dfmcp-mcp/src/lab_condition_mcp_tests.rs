@@ -294,7 +294,6 @@ fn lab_condition_public_rejects_ambiguous_unsupported_and_stateful_preflight() -
     Ok(())
 }
 
-
 #[test]
 fn lab_field_sum_public_production_wait_and_history_share_qualified_quantity_truth() -> TestResult {
     let _serial = crate::test_serial();
@@ -354,15 +353,21 @@ fn lab_field_sum_public_production_wait_and_history_share_qualified_quantity_tru
         }),
     )?;
     assert_eq!(watched["ok"], true, "{watched}");
-    let handle = watched["record"]["watch"].as_str().ok_or("watch handle")?.to_owned();
+    let handle = watched["record"]["watch"]
+        .as_str()
+        .ok_or("watch handle")?
+        .to_owned();
     let plan = parsed(&crate::agent_facade::fortress_plan(
         Some(owner.0.clone()),
         Some("produce a qualified total drink quantity".into()),
         None,
-        Some(json!([{
-            "action":{"kind":"create_work_order", "name":"quantity-watch-brew",
-                "job_token":"BREW_DRINK", "amount":20}
-        }]).to_string()),
+        Some(
+            json!([{
+                "action":{"kind":"create_work_order", "name":"quantity-watch-brew",
+                    "job_token":"BREW_DRINK", "amount":20}
+            }])
+            .to_string(),
+        ),
         None,
     ))?;
     assert_eq!(plan["ok"], true, "{plan}");
@@ -377,24 +382,43 @@ fn lab_field_sum_public_production_wait_and_history_share_qualified_quantity_tru
         handle.clone(),
     ))?;
     assert_eq!(waited["ok"], true, "{waited}");
-    assert_eq!(waited["selected_watch_wait"]["stop_reason"], "satisfied", "{waited}");
-    assert_eq!(waited["selected_watch_wait"]["record"]["definition"],
-        watched["record"]["definition"]);
-    assert!(waited["advanced_game_ticks"].as_u64().is_some_and(|ticks| ticks > 0 && ticks < 1_000));
-    assert!(waited["agent_turn"]["active_work"]["query_watches"]
-        .as_array().ok_or("watch catalog")?
-        .iter().any(|record| record["watch"] == handle));
+    assert_eq!(
+        waited["selected_watch_wait"]["stop_reason"], "satisfied",
+        "{waited}"
+    );
+    assert_eq!(
+        waited["selected_watch_wait"]["record"]["definition"],
+        watched["record"]["definition"]
+    );
+    assert!(
+        waited["advanced_game_ticks"]
+            .as_u64()
+            .is_some_and(|ticks| ticks > 0 && ticks < 1_000)
+    );
+    assert!(
+        waited["agent_turn"]["active_work"]["query_watches"]
+            .as_array()
+            .ok_or("watch catalog")?
+            .iter()
+            .any(|record| record["watch"] == handle)
+    );
 
     let current = snapshot(&owner)?;
     let current_truth = query(&owner, inspection(condition.clone()))?;
-    assert_eq!(current_truth["evaluation"]["condition_truth"], "true", "{current_truth}");
+    assert_eq!(
+        current_truth["evaluation"]["condition_truth"], "true",
+        "{current_truth}"
+    );
     let mut historical = inspection(condition.clone());
     historical["at"] = json!(first.state_hash.to_string());
     let original_truth = query(&owner, historical)?;
     assert_eq!(original_truth["ok"], true, "{original_truth}");
     assert_eq!(original_truth["evaluation"]["condition_truth"], "false");
     assert_eq!(original_truth["anchor"], anchor_json(&first.anchor()));
-    assert_eq!(original_truth["current_anchor"], anchor_json(&current.anchor()));
+    assert_eq!(
+        original_truth["current_anchor"],
+        anchor_json(&current.anchor())
+    );
 
     let evidence_before = temporal(&owner, json!({"kind":"watches"}))?["records"].clone();
     let replayed = query(
@@ -411,7 +435,200 @@ fn lab_field_sum_public_production_wait_and_history_share_qualified_quantity_tru
     assert_eq!(replayed["status"], "satisfied", "{replayed}");
     assert_eq!(replayed["range"]["records"], 1);
     assert_eq!(replayed["eligible_as_mutation_evidence"], false);
-    assert_eq!(temporal(&owner, json!({"kind":"watches"}))?["records"], evidence_before);
+    assert_eq!(
+        temporal(&owner, json!({"kind":"watches"}))?["records"],
+        evidence_before
+    );
     assert_eq!(snapshot(&owner)?, current);
+    Ok(())
+}
+
+#[test]
+fn lab_terrain_public_excavation_preflight_selected_waits_and_history_share_the_original_mask()
+-> TestResult {
+    let _serial = crate::test_serial();
+    for select_set in [false, true] {
+        let opened = parsed(&crate::agent_facade::fortress_open_session(
+            Some(false),
+            None,
+            Some(vec![
+                ("observe".into(), "read_only".into()),
+                ("query".into(), "read_only".into()),
+                ("plan".into(), "guarded".into()),
+                ("designate".into(), "guarded".into()),
+                ("checkpoint".into(), "reversible".into()),
+                ("control_clock".into(), "reversible".into()),
+            ]),
+            Some(60_000),
+            Some(2_000),
+            Some(8_192),
+            Some(4 * 1024 * 1024),
+            Some(16_384),
+            Some(64),
+            Some("starter_fortress".into()),
+            Some(false),
+            Some(false),
+        ))?;
+        assert_eq!(opened["ok"], true, "{opened}");
+        let owner = Owner(opened["session_id"].as_str().ok_or("session")?.into());
+        let first = snapshot(&owner)?;
+        let condition = json!({
+            "op":"laboratory_terrain_count",
+            "areas":[{"min":[2,4,10],"max":[3,4,10]}],
+            "tile":"floor","comparison":"eq","value":2,
+        });
+        let before = query(&owner, inspection(condition.clone()))?;
+        assert_eq!(before["ok"], true, "{before}");
+        assert_eq!(before["evaluation"]["condition_truth"], "false");
+        assert_eq!(before["evaluation"]["facts"][0]["matched_min"], 0);
+        assert_eq!(before["evaluation"]["facts"][0]["matched_max"], 0);
+        assert_eq!(snapshot(&owner)?.anchor(), first.anchor());
+        let registration = temporal(
+            &owner,
+            json!({
+                "kind":"watch","key":"excavated-floor-mask","condition":condition,
+                "deadline_tick":first.tick.0 + 200,"poll_interval_ticks":5,"stable_observations":2,
+            }),
+        )?;
+        assert_eq!(registration["ok"], true, "{registration}");
+        let handle = registration["record"]["watch"]
+            .as_str()
+            .ok_or("terrain watch")?
+            .to_owned();
+        let mut handles = vec![handle.clone()];
+        if select_set {
+            let mut no_walls = condition.clone();
+            no_walls["tile"] = json!("solid_wall");
+            no_walls["value"] = json!(0);
+            let second = temporal(
+                &owner,
+                json!({
+                    "kind":"watch","key":"no-requested-walls","condition":no_walls,
+                    "deadline_tick":first.tick.0 + 200,"poll_interval_ticks":10,"stable_observations":2,
+                }),
+            )?;
+            assert_eq!(second["ok"], true, "{second}");
+            handles.push(
+                second["record"]["watch"]
+                    .as_str()
+                    .ok_or("wall watch")?
+                    .to_owned(),
+            );
+        }
+        let checkpoint = parsed(&crate::agent_facade::fortress_checkpoint(
+            Some(owner.0.clone()),
+            Some("terrain-condition-excavation".into()),
+        ))?;
+        assert_eq!(checkpoint["ok"], true, "{checkpoint}");
+        let plan = parsed(&crate::agent_facade::fortress_plan(
+            Some(owner.0.clone()),
+            Some("excavate the independently watched floor mask".into()),
+            None,
+            Some(
+                json!([{"action":{"kind":"designate_dig","min":[2,4,10],
+                "max":[3,4,10],"mode":"mine"}}])
+                .to_string(),
+            ),
+            None,
+        ))?;
+        assert_eq!(plan["ok"], true, "{plan}");
+        let committed = parsed(&crate::agent_facade::fortress_commit(
+            Some(owner.0.clone()),
+            plan["plan_digest"].as_str().ok_or("plan digest")?.into(),
+        ))?;
+        assert_eq!(committed["ok"], true, "{committed}");
+        let waited = if select_set {
+            parsed(&crate::agent_facade::fortress_wait_for_watches(
+                Some(owner.0.clone()),
+                Some(200),
+                handles.clone(),
+                Some("all_satisfied".into()),
+            ))?
+        } else {
+            parsed(&crate::agent_facade::fortress_wait_for_watch(
+                Some(owner.0.clone()),
+                Some(200),
+                handle.clone(),
+            ))?
+        };
+        assert_eq!(waited["ok"], true, "{waited}");
+        if select_set {
+            assert_eq!(
+                waited["selected_watch_set_wait"]["stop_reason"], "all_satisfied",
+                "{waited}"
+            );
+            assert_eq!(waited["selected_watch_set_wait"]["group_satisfied"], true);
+        } else {
+            assert_eq!(
+                waited["selected_watch_wait"]["stop_reason"], "satisfied",
+                "{waited}"
+            );
+            assert_eq!(
+                waited["selected_watch_wait"]["record"]["definition"],
+                registration["record"]["definition"]
+            );
+        }
+        assert!(
+            waited["advanced_game_ticks"]
+                .as_u64()
+                .is_some_and(|ticks| ticks > 0 && ticks < 200)
+        );
+        let records = temporal(&owner, json!({"kind":"watches"}))?["records"].clone();
+        for selected in &handles {
+            assert!(
+                records
+                    .as_array()
+                    .ok_or("watch catalog")?
+                    .iter()
+                    .any(|record| record["watch"] == *selected && record["status"] == "satisfied")
+            );
+        }
+        let current = snapshot(&owner)?;
+        let after = query(&owner, inspection(condition.clone()))?;
+        assert_eq!(after["evaluation"]["condition_truth"], "true", "{after}");
+        assert_eq!(after["evaluation"]["facts"][0]["matched_min"], 2);
+        assert_eq!(after["evaluation"]["facts"][0]["unestablished_tiles"], 0);
+        assert_eq!(
+            after["evaluation"]["facts"][0]["game_action_completion_proven"],
+            false
+        );
+        let mut historical = inspection(condition.clone());
+        historical["at"] = json!(first.state_hash.to_string());
+        let old = query(&owner, historical)?;
+        assert_eq!(old["ok"], true, "{old}");
+        assert_eq!(old["evaluation"]["condition_truth"], "false");
+        assert_eq!(old["anchor"], anchor_json(&first.anchor()));
+        assert_eq!(old["current_anchor"], anchor_json(&current.anchor()));
+        let replayed = query(
+            &owner,
+            json!({
+                "mode":"condition_replay","from":current.state_hash.to_string(),
+                "to":current.state_hash.to_string(),
+                "definition":{"condition":condition,"deadline_tick":current.tick.0 + 20,
+                    "poll_interval_ticks":1,"stable_observations":1},
+                "detail":"evidence",
+            }),
+        )?;
+        assert_eq!(replayed["ok"], true, "{replayed}");
+        assert_eq!(replayed["status"], "satisfied");
+        assert_eq!(replayed["range"]["records"], 1);
+        assert_eq!(replayed["eligible_as_mutation_evidence"], false);
+        let unknown = query(
+            &owner,
+            inspection(json!({
+                "op":"laboratory_terrain_count",
+                "areas":[{"min":[64,64,10],"max":[64,64,10]}],
+                "tile":"floor","comparison":"eq","value":1,
+            })),
+        )?;
+        assert_eq!(unknown["ok"], true, "{unknown}");
+        assert_eq!(unknown["evaluation"]["condition_truth"], "unknown");
+        assert_eq!(unknown["evaluation"]["eligible_success_sample"], false);
+        assert_eq!(
+            temporal(&owner, json!({"kind":"watches"}))?["records"],
+            records
+        );
+        assert_eq!(snapshot(&owner)?, current);
+    }
     Ok(())
 }

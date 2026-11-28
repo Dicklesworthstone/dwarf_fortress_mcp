@@ -6,6 +6,8 @@ use std::time::Instant;
 
 #[path = "query_watch_field_sum.rs"]
 pub(super) mod field_sum;
+#[path = "query_watch_laboratory_terrain.rs"]
+pub(super) mod laboratory_terrain;
 #[path = "query_watch_quantity.rs"]
 pub(super) mod quantity;
 #[path = "query_watch_relationship.rs"]

@@ -134,6 +134,12 @@ enum Condition {
         comparison: Comparison,
         value: u64,
     },
+    LaboratoryTerrainCount {
+        areas: Vec<counts::laboratory_terrain::Area>,
+        tile: counts::laboratory_terrain::Tile,
+        comparison: Comparison,
+        value: u64,
+    },
     Paused {
         value: bool,
     },
@@ -412,6 +418,8 @@ fn validate_definition(definition: &Definition) -> Result<()> {
     let mut furniture_targets = 0usize;
     let mut shelter_targets = 0usize;
     let mut shelter_regions = 0usize;
+    let mut laboratory_terrain_areas = 0usize;
+    let mut laboratory_terrain_tiles = 0u64;
     while let Some((condition, depth)) = pending.pop() {
         nodes += 1;
         if nodes > MAX_CONDITIONS || depth > MAX_CONDITION_DEPTH {
@@ -438,6 +446,17 @@ fn validate_definition(definition: &Definition) -> Result<()> {
                 if furniture_targets > 2 * construction::MAX_TARGETS {
                     return Err(bounded(
                         "success/failure furniture sets exceed 64 total targets",
+                    ));
+                }
+            }
+            Condition::LaboratoryTerrainCount { areas, .. } => {
+                laboratory_terrain_areas += areas.len();
+                laboratory_terrain_tiles += counts::laboratory_terrain::validate(areas)?;
+                if laboratory_terrain_areas > counts::laboratory_terrain::MAX_AREAS
+                    || laboratory_terrain_tiles > counts::laboratory_terrain::MAX_TILES
+                {
+                    return Err(bounded(
+                        "laboratory terrain masks exceed the shared success/failure area or tile bound",
                     ));
                 }
             }
@@ -611,6 +630,20 @@ impl Probe {
                 snapshot,
                 areas,
                 predicate,
+                *comparison,
+                *value,
+                budget,
+            ),
+            Condition::LaboratoryTerrainCount {
+                areas,
+                tile,
+                comparison,
+                value,
+            } => counts::laboratory_terrain::evaluate(
+                self,
+                snapshot,
+                areas,
+                *tile,
                 *comparison,
                 *value,
                 budget,
@@ -971,10 +1004,7 @@ pub(super) fn retained_native_work(context: &OperationContext) -> Result<Value> 
     retained_native_work_in(&WATCHES, context)
 }
 
-fn retained_native_work_in(
-    storage: &Mutex<Store>,
-    context: &OperationContext,
-) -> Result<Value> {
+fn retained_native_work_in(storage: &Mutex<Store>, context: &OperationContext) -> Result<Value> {
     let budget = counts::EvaluationBudget::new(context.budget.max_wall_millis);
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     let store = lock(storage)?;
@@ -997,7 +1027,9 @@ fn retained_native_work_in(
         .max_bytes
         .min(u64::from(context.budget.max_output_tokens).saturating_mul(4));
     if value.to_string().len() as u64 > maximum {
-        return Err(bounded("retained native watch catalogs exceed the output allowance"));
+        return Err(bounded(
+            "retained native watch catalogs exceed the output allowance",
+        ));
     }
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     budget.check()?;
