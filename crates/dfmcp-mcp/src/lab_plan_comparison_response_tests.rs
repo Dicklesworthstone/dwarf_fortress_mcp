@@ -179,6 +179,189 @@ mod shared_predicates {
     }
 
     #[test]
+    fn guard_sharing_publishes_complete_work_at_the_exact_byte_boundary() -> Result<()> {
+        let mut view = projection();
+        let mut input = payload(&view);
+        // Repeated literal model/source data dominates this complete review.
+        // Reference-shaped leaf data must retain its original meaning.
+        let guard = json!({"field":{"entity_id":"9000", "field":"workforce.model",
+            "op":"eq", "value":{"$ref":"/predicates/99999", "model":"m".repeat(512)}}});
+        input["steps"][0]["preconditions"] = json!(vec![guard; 64]);
+        input["steps"][0]["postconditions"] = json!(vec![json!({"$ref":"/predicates/1"}); 64]);
+        let original = input.clone();
+        let original_steps = crate::sealed_plan_review::expanded_steps(&input)?;
+        let full = finish(&view, input.clone(), query_work(), Some(pending(&input)))?;
+        let full_packet: Value =
+            serde_json::from_str(&full).map_err(|_| invariant("test packet"))?;
+        assert!(full_packet.get("precondition_encoding").is_none());
+
+        view.budget.max_bytes = 9_999;
+        let shared = finish(&view, input.clone(), query_work(), Some(pending(&input)))?;
+        let result: Value = serde_json::from_str(&shared).map_err(|_| invariant("test packet"))?;
+        assert!((1_001..9_999).contains(&shared.len()));
+        assert!(shared.len() < full.len());
+        assert_eq!(
+            result["precondition_encoding"]["schema"],
+            "dfmcp.plan-precondition-references/1"
+        );
+        assert_eq!(result["precondition_encoding"]["complete"], true);
+        assert_eq!(result["steps"][0]["preconditions"], json!(vec![0; 64]));
+        assert_eq!(
+            crate::sealed_plan_review::expanded_steps(&result)?,
+            original_steps
+        );
+        let mut expected_work = full_packet["agent_turn"]["active_work"].clone();
+        expected_work["pending_plans"][0]["steps_reference"]["precondition_encoding_pointer"] =
+            json!("/precondition_encoding");
+        assert_eq!(result["agent_turn"]["active_work"], expected_work);
+        assert_eq!(
+            result["agent_turn"]["briefing"]["objectives"],
+            full_packet["agent_turn"]["briefing"]["objectives"]
+        );
+        for field in [
+            "plan_digest",
+            "production",
+            "forecast",
+            "anchor",
+            "current_anchor",
+            "anchor_encoding",
+            "next_step",
+        ] {
+            assert_eq!(result[field], full_packet[field], "complete {field}");
+        }
+        assert!(
+            result["agent_turn"]["briefing"]
+                .get("objective_projection")
+                .is_none()
+        );
+        assert_eq!(result["publication"], "complete_before_pending_plan_change");
+
+        // All ceilings here have four digits, so serializing the admitted
+        // allowance preserves packet length at the exact boundary.
+        view.budget.max_bytes = shared.len() as u64;
+        let exact = finish(&view, input.clone(), query_work(), Some(pending(&input)))?;
+        assert_eq!(exact.len(), shared.len());
+        view.budget.max_bytes -= 1;
+        assert!(
+            matches!(finish(&view, input.clone(), query_work(), Some(pending(&input))),
+                Err(error) if error.code == ErrorCode::BudgetExceeded)
+        );
+        assert_eq!(input, original, "publication changed source custody");
+
+        // A caller supplying an already valid shared review receives the same
+        // explicit decoder discovery even when no further fallback is needed.
+        let mut encoded = input.clone();
+        assert!(crate::sealed_plan_review::compact_preconditions(
+            &mut encoded
+        )?);
+        view.budget.max_bytes = 65_536;
+        let republished = finish(
+            &view,
+            encoded.clone(),
+            query_work(),
+            Some(pending(&encoded)),
+        )?;
+        let result: Value =
+            serde_json::from_str(&republished).map_err(|_| invariant("test packet"))?;
+        assert_eq!(
+            result["agent_turn"]["active_work"]["pending_plans"][0]["steps_reference"]["precondition_encoding_pointer"],
+            "/precondition_encoding"
+        );
+        assert_eq!(
+            crate::sealed_plan_review::expanded_steps(&result)?,
+            original_steps
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn existing_guard_encodings_keep_historical_fallback_available() -> Result<()> {
+        for compact_predicates in [false, true] {
+            let mut view = projection();
+            view.objectives[0]["plan_digest"] = json!("d".repeat(64));
+            view.objectives[0]["original_source"] = json!({"retained":"x".repeat(16_384)});
+            let mut input = payload(&view);
+            input["steps"][0]["preconditions"] = json!(vec![
+                json!({"field":{"entity_id":"9000", "field":"source.model",
+                    "op":"eq", "value":"m".repeat(512)}});
+                8
+            ]);
+            input["steps"][0]["postconditions"] =
+                json!(vec![json!({"$ref":"/predicates/1"}); 64]);
+            let original_steps = crate::sealed_plan_review::expanded_steps(&input)?;
+            if compact_predicates {
+                assert!(crate::sealed_plan_review::compact(&mut input)?);
+            }
+            assert!(crate::sealed_plan_review::compact_preconditions(&mut input)?);
+            let full = finish(&view, input.clone(), query_work(), Some(pending(&input)))?;
+            let full: Value =
+                serde_json::from_str(&full).map_err(|_| invariant("test packet"))?;
+            assert_eq!(
+                full["agent_turn"]["briefing"]["objectives"][0]["original_source"],
+                view.objectives[0]["original_source"]
+            );
+
+            view.budget.max_bytes = 16_384;
+            let output = finish(&view, input.clone(), query_work(), Some(pending(&input)))?;
+            assert!(output.len() <= 16_384);
+            let result: Value =
+                serde_json::from_str(&output).map_err(|_| invariant("test packet"))?;
+            for field in ["predicate_encoding", "precondition_encoding", "preconditions"] {
+                assert_eq!(result[field], input[field], "retained {field}");
+            }
+            assert_eq!(
+                crate::sealed_plan_review::expanded_steps(&result)?,
+                original_steps
+            );
+            assert_eq!(
+                result["agent_turn"]["active_work"],
+                full["agent_turn"]["active_work"]
+            );
+            let objective = &result["agent_turn"]["briefing"]["objectives"][0];
+            assert!(objective.get("original_source").is_none());
+            assert_eq!(
+                objective["details"],
+                format!("df://session/801/goal-{}", "d".repeat(64))
+            );
+            for field in [
+                "status",
+                "predicate_truth",
+                "semantic_output_goal",
+                "resource_reserve",
+                "physical_quiescent",
+                "needs_replan",
+            ] {
+                assert_eq!(objective[field], view.objectives[0][field], "current {field}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unsupported_review_envelopes_refuse_precondition_encoding_fields() -> Result<()> {
+        let view = projection();
+        for (field, value) in [
+            ("precondition_encoding", json!({"schema":"unknown"})),
+            ("preconditions", json!([true])),
+        ] {
+            let mut input = payload(&view);
+            input["kind"] = json!("select_candidate");
+            input["schema"] = json!("dfmcp.plan-selection/1");
+            input["version"] = json!(1);
+            let object = input.as_object_mut().ok_or_else(|| invariant("test object"))?;
+            object.remove("predicate_encoding");
+            object.remove("predicates");
+            object.insert(field.to_owned(), value);
+            assert!(
+                matches!(finish(&view, input.clone(), query_work(), Some(pending(&input))),
+                    Err(error) if error.code == ErrorCode::InternalInvariantViolation),
+                "unsupported {field}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn ordinary_reserve_continuation_shares_complete_review_without_resource_acquisition()
     -> Result<()> {
         let view = projection();

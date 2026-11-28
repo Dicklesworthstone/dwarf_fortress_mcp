@@ -47,7 +47,9 @@ fn index(value: &Value, count: usize) -> Result<usize> {
 /// allowance before cloning any referenced root into its step.
 pub(super) fn validate(payload: &Value) -> Result<()> {
     if payload["precondition_encoding"] != metadata(payload) {
-        return Err(invalid("precondition encoding metadata is incomplete or mismatched"));
+        return Err(invalid(
+            "precondition encoding metadata is incomplete or mismatched",
+        ));
     }
     let table = payload["preconditions"]
         .as_array()
@@ -64,14 +66,22 @@ pub(super) fn validate(payload: &Value) -> Result<()> {
         // validate_node descends only Boolean predicates, never leaf values.
         let shape = super::validate_node(guard, 0, &[], 0, &mut work)?;
         if !distinct.insert(guard.to_string()) {
-            return Err(invalid("precondition table contains a duplicate literal root"));
+            return Err(invalid(
+                "precondition table contains a duplicate literal root",
+            ));
         }
         shapes.push(shape);
     }
-    let mut total = Shape { nodes: 0, depth: 0, bytes: 0 };
+    let mut total = Shape {
+        nodes: 0,
+        depth: 0,
+        bytes: 0,
+    };
     let mut next = 0usize;
     for step in steps(payload)? {
-        let Some(guards) = step.get("preconditions") else { continue; };
+        let Some(guards) = step.get("preconditions") else {
+            continue;
+        };
         let guards = guards
             .as_array()
             .filter(|guards| guards.len() <= MAX_NODES)
@@ -79,9 +89,13 @@ pub(super) fn validate(payload: &Value) -> Result<()> {
         for guard in guards {
             let index = index(guard, table.len())?;
             if index > next {
-                return Err(invalid("precondition table is not in canonical first-use order"));
+                return Err(invalid(
+                    "precondition table is not in canonical first-use order",
+                ));
             }
-            if index == next { next += 1; }
+            if index == next {
+                next += 1;
+            }
             let shape = shapes[index];
             total.nodes = total.nodes.checked_add(shape.nodes).ok_or_else(bounded)?;
             total.bytes = total.bytes.checked_add(shape.bytes).ok_or_else(bounded)?;
@@ -101,7 +115,9 @@ pub(super) fn validate(payload: &Value) -> Result<()> {
 /// missing optional preconditions and explicit empty lists, before publication.
 pub(super) fn apply(payload: &mut Value) -> Result<bool> {
     if payload.get("precondition_encoding").is_some() || payload.get("preconditions").is_some() {
-        return Err(invalid("precondition sharing would replace an existing response field"));
+        return Err(invalid(
+            "precondition sharing would replace an existing response field",
+        ));
     }
     super::validate(payload)?;
     let source_steps = steps(payload)?;
@@ -113,8 +129,9 @@ pub(super) fn apply(payload: &mut Value) -> Result<bool> {
             replacements.push(None);
             continue;
         };
-        let guards = guards.as_array()
-            .ok_or_else(|| invalid("original step preconditions require a complete literal array"))?;
+        let guards = guards.as_array().ok_or_else(|| {
+            invalid("original step preconditions require a complete literal array")
+        })?;
         let mut references = Vec::with_capacity(guards.len());
         for guard in guards {
             let key = guard.to_string();
@@ -131,41 +148,55 @@ pub(super) fn apply(payload: &mut Value) -> Result<bool> {
         }
         replacements.push(Some(Value::Array(references)));
     }
-    if table.is_empty() { return Ok(false); }
+    if table.is_empty() {
+        return Ok(false);
+    }
     let mut proposed = payload.clone();
-    for (step, replacement) in proposed["steps"].as_array_mut()
+    for (step, replacement) in proposed["steps"]
+        .as_array_mut()
         .ok_or_else(|| invalid("precondition sharing lost its steps"))?
-        .iter_mut().zip(replacements)
+        .iter_mut()
+        .zip(replacements)
     {
-        if let Some(replacement) = replacement { step["preconditions"] = replacement; }
+        if let Some(replacement) = replacement {
+            step["preconditions"] = replacement;
+        }
     }
     proposed["preconditions"] = Value::Array(table);
     proposed["precondition_encoding"] = metadata(&proposed);
     if readable(&proposed)? != *payload {
-        return Err(invalid("precondition sharing changed its complete readable projection"));
+        return Err(invalid(
+            "precondition sharing changed its complete readable projection",
+        ));
     }
-    if proposed.to_string().len() >= payload.to_string().len() { return Ok(false); }
+    if proposed.to_string().len() >= payload.to_string().len() {
+        return Ok(false);
+    }
     *payload = proposed;
     Ok(true)
 }
 
 pub(super) fn readable(payload: &Value) -> Result<Value> {
     validate(payload)?;
-    let table = payload["preconditions"].as_array()
+    let table = payload["preconditions"]
+        .as_array()
         .ok_or_else(|| invalid("validated precondition table is missing"))?;
     let mut restored = payload.clone();
-    for step in restored["steps"].as_array_mut()
+    for step in restored["steps"]
+        .as_array_mut()
         .ok_or_else(|| invalid("validated precondition steps are missing"))?
     {
         if let Some(guards) = step.get_mut("preconditions") {
-            for guard in guards.as_array_mut()
+            for guard in guards
+                .as_array_mut()
                 .ok_or_else(|| invalid("validated precondition list is missing"))?
             {
                 *guard = table[index(guard, table.len())?].clone();
             }
         }
     }
-    let object = restored.as_object_mut()
+    let object = restored
+        .as_object_mut()
         .ok_or_else(|| invalid("validated precondition response is missing"))?;
     object.remove("precondition_encoding");
     object.remove("preconditions");

@@ -136,16 +136,30 @@ pub(super) fn finish(
     let shared_predicates = room_site
         || matches!(
             payload["schema"].as_str(),
-            Some("dfmcp.resource-production/2" | "dfmcp.resource-room/2" | "dfmcp.production-reserve/1")
+            Some(
+                "dfmcp.resource-production/2"
+                    | "dfmcp.resource-room/2"
+                    | "dfmcp.production-reserve/1"
+            )
         );
     if shared_predicates {
-        if payload["version"] != if production_reserve || room_site { 1 } else { 2 } {
+        if payload["version"]
+            != if production_reserve || room_site {
+                1
+            } else {
+                2
+            }
+        {
             return Err(invariant(
                 "shared plan proof requires its versioned review envelope",
             ));
         }
         crate::sealed_plan_review::validate(&payload)?;
-    } else if payload.get("predicate_encoding").is_some() || payload.get("predicates").is_some() {
+    } else if payload.get("predicate_encoding").is_some()
+        || payload.get("predicates").is_some()
+        || payload.get("precondition_encoding").is_some()
+        || payload.get("preconditions").is_some()
+    {
         return Err(invariant(
             "shared plan proof requires a supported review envelope",
         ));
@@ -206,6 +220,10 @@ pub(super) fn finish(
             if shared_predicates {
                 pending["steps_reference"]["predicate_encoding_pointer"] =
                     json!("/predicate_encoding");
+            }
+            if payload.get("precondition_encoding").is_some() {
+                pending["steps_reference"]["precondition_encoding_pointer"] =
+                    json!("/precondition_encoding");
             }
         }
         active_work["pending_plans"] = json!([pending]);
@@ -374,13 +392,32 @@ pub(super) fn finish(
     // lossless table removes enough repeated predicate syntax. Fitting v1
     // packets keep their exact representation; decoding this version restores
     // every original readable requirement before later-turn caching.
-    if shared_predicates && crate::sealed_plan_review::compact(&mut payload)? {
+    // An incoming complete packet may already use either encoding. The v1
+    // predicate converter accepts literal guards; keep an existing guard
+    // projection intact and continue to historical fallback when necessary.
+    if shared_predicates
+        && payload["predicate_encoding"]["schema"] == "dfmcp.plan-predicate-references/1"
+        && payload.get("precondition_encoding").is_none()
+        && crate::sealed_plan_review::compact(&mut payload)?
+    {
         let output = payload.to_string();
         if output.len() <= maximum {
             return Ok(output);
         }
     }
-    if shared_predicates && crate::sealed_plan_review::compact_preconditions(&mut payload)? {
+    if shared_predicates
+        && payload.get("precondition_encoding").is_none()
+        && crate::sealed_plan_review::compact_preconditions(&mut payload)?
+    {
+        if let Some(reference) = payload
+            .pointer_mut("/agent_turn/active_work/pending_plans/0/steps_reference")
+            .and_then(Value::as_object_mut)
+        {
+            reference.insert(
+                "precondition_encoding_pointer".to_owned(),
+                json!("/precondition_encoding"),
+            );
+        }
         let output = payload.to_string();
         if output.len() <= maximum {
             return Ok(output);

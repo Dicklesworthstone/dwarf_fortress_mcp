@@ -15,7 +15,9 @@ fn register_session(id: &str) -> String {
         "budget":{"max_game_ticks":1_000},
         "anchor":{"fortress_id":"7","epoch":1,"sequence":3,"game_tick":100,"state_hash":"fixture"},
     });
-    presentation_state("fortress.open_session", &mut opened, Some(&id));
+    // Presentation fixtures register directly; public session registration and
+    // Close fencing are covered by the server lifecycle tests.
+    presentation_state_registered("fortress.open_session", &mut opened, &id);
     id
 }
 
@@ -303,6 +305,122 @@ fn compact_published_plan_proof_is_standalone_in_later_turns() -> TestResult {
             full_terminal()
         );
         assert!(!active_work(&state).to_string().contains("\"$ref\""));
+        assert_eq!(serde_json::from_str::<Value>(&raw)?, payload);
+    }
+    Ok(())
+}
+
+
+fn shared_precondition_plan(
+    id: &str,
+    compact_predicates: bool,
+) -> TestResult<(Value, Vec<Value>)> {
+    let mut payload = shared_plan(id, "resource_room_continuation");
+    let guard = json!({"all":[
+        {"entity_exists":"207"},
+        {"field":{"entity":"7","field":"memo","value":{"$ref":"/preconditions/99"}}},
+    ]});
+    payload["steps"][0]["preconditions"] = json!(vec![guard; 32]);
+    if compact_predicates {
+        payload["steps"][0]["postconditions"] =
+            json!(vec![json!({"$ref":"/predicates/0"}); 48]);
+    }
+    let original = crate::sealed_plan_review::expanded_steps(&payload)?;
+    if compact_predicates {
+        assert!(crate::sealed_plan_review::compact(&mut payload)?);
+    }
+    assert!(crate::sealed_plan_review::compact_preconditions(&mut payload)?);
+    Ok((payload, original))
+}
+
+#[test]
+fn shared_preconditions_remain_standalone_after_commit_and_observe() -> TestResult {
+    let _serial = crate::test_serial();
+    for compact_predicates in [false, true] {
+        let id = register_session(&format!("shared-guards-{compact_predicates}"));
+        let (payload, original) = shared_precondition_plan(&id, compact_predicates)?;
+        assert_eq!(payload["steps"][0]["preconditions"][0], 0);
+        let raw = payload.to_string();
+        refresh_published_plan_orientation(&raw);
+        let pending = registered_state(&id)?;
+        assert_eq!(pending.pending_plan_digest.as_deref(), Some(PLAN_DIGEST));
+        assert_eq!(pending.pending_plan_steps, original);
+        assert_eq!(
+            pending.pending_plan_steps[0]["preconditions"][0]["all"][1]["field"]["value"],
+            json!({"$ref":"/preconditions/99"})
+        );
+        let mut commit = json!({
+            "ok":true, "session_id":id,
+            "observed_anchor":{"fortress_id":"7","epoch":1,"sequence":4,"game_tick":101,"state_hash":"applied"},
+            "actions":[{"action_id":"91","step":0,"state":"AppliedAwaitingVerification","work_state":{"quiescent":false}}],
+        });
+        presentation_state("fortress.commit", &mut commit, Some(&id));
+        let mut observed = json!({"ok":true,"session_id":id,"game_tick":102});
+        let (state, _, _) = presentation_state("fortress.observe", &mut observed, Some(&id));
+        assert!(state.pending_plan_steps.is_empty());
+        assert_eq!(state.plan_actions.len(), 1);
+        assert_eq!(state.plan_actions[0].sealed, original[0]);
+        assert_eq!(
+            active_work(&state)["obligations"][0]["terminal"],
+            full_terminal()
+        );
+        assert_eq!(serde_json::from_str::<Value>(&raw)?, payload);
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_shared_preconditions_clear_stale_pending_orientation() -> TestResult {
+    let _serial = crate::test_serial();
+    let id = register_session("shared-guards-invalid");
+    for corruption in [
+        "wrong_digest",
+        "dangling_reference",
+        "missing_table",
+        "missing_header",
+        "unsupported_schema",
+    ] {
+        seed_old_pending(&id)?;
+        let (mut payload, _) = shared_precondition_plan(&id, true)?;
+        match corruption {
+            "wrong_digest" => {
+                payload["precondition_encoding"]["plan_digest"] = json!("unrelated");
+            }
+            "dangling_reference" => payload["steps"][0]["preconditions"][0] = json!(99),
+            "missing_table" => {
+                payload
+                    .as_object_mut()
+                    .ok_or("payload is not an object")?
+                    .remove("preconditions");
+            }
+            "missing_header" => {
+                payload
+                    .as_object_mut()
+                    .ok_or("payload is not an object")?
+                    .remove("precondition_encoding");
+            }
+            "unsupported_schema" => {
+                payload["schema"] = json!("dfmcp.legacy-plan/1");
+                let object = payload.as_object_mut().ok_or("payload is not an object")?;
+                object.remove("predicate_encoding");
+                object.remove("predicates");
+            }
+            _ => unreachable!(),
+        }
+        let raw = payload.to_string();
+        refresh_published_plan_orientation(&raw);
+        let state = registered_state(&id)?;
+        assert!(state.pending_plan_digest.is_none(), "{corruption}");
+        assert!(state.pending_resource_review.is_none(), "{corruption}");
+        assert!(state.pending_plan_capabilities.is_empty(), "{corruption}");
+        assert!(state.pending_plan_steps.is_empty(), "{corruption}");
+        assert!(state.pending_forecast.is_null(), "{corruption}");
+        assert!(
+            !affordances(&state)
+                .iter()
+                .any(|value| value["affordance_id"] == "commit-pending-plan"),
+            "{corruption}"
+        );
         assert_eq!(serde_json::from_str::<Value>(&raw)?, payload);
     }
     Ok(())

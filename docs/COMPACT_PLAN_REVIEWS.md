@@ -148,7 +148,14 @@ remain data, including values that resemble references. Table entries never
 reference each other or the separate `predicates` table. A consumer following
 the pending catalog's `/steps` link must consult both `predicate_encoding` and
 `precondition_encoding` when present; each declares only its own reference
-positions.
+positions. The pending `steps_reference` includes
+`precondition_encoding_pointer: "/precondition_encoding"` whenever guard
+sharing is used, alongside its existing predicate-encoding pointer. These
+pointers are included before the publisher checks its final byte allowance.
+
+Already encoded reviews keep their representation and remain eligible for the
+historical-objective detail fallback. Unsupported review envelopes reject the
+reserved guard fields instead of treating them as opaque optional data.
 
 The table follows first occurrence in step order. Duplicate or unused entries,
 noncanonical indices, wrong digests and invalid metadata are refused. An absent
@@ -170,6 +177,10 @@ continues to define the complete action and obligation contract. No plan seal,
 action authority, deadline, native protocol or live admission changes.
 
 ## Execution qualification
+
+For the added precondition codec and consumer integration, see the exact
+[implementation and verification scope](../IMPLEMENTATION_STATUS.d/2026-11-28-shared-plan-preconditions.md).
+
 
 New regression sources cover lossless round trips, all registered kinds and
 literal value shapes, deterministic encoding, unchanged archives, malformed

@@ -3,7 +3,8 @@
 ## Unreleased — Share repeated action guards in complete plan reviews
 
 Complete room and production reviews can reduce repeated preconditions without
-changing plan seals, authority or their readable proof. See
+changing plan seals, authority or their readable proof. Pending references expose
+the decoder, and Commit/Observe retain standalone guards. See
 [scope and verification](CHANGELOG.d/2026-11-28-shared-plan-preconditions.md).
 
 ## Unreleased — Room provisioning, production recovery and search

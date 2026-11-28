@@ -4,6 +4,8 @@
 
 Repeated action guards can share one same-response table while preserving their
 exact readable meaning, combined proof bounds and standalone later-turn cache.
+Pending catalogs identify both decoders, already encoded reviews retain the
+historical-detail fallback, and unsupported envelopes discard invalid hints.
 See [implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-11-28-shared-plan-preconditions.md).
 
 ## Unreleased — Room provisioning, production recovery and search

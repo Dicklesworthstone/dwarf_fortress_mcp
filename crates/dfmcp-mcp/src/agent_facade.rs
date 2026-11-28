@@ -253,6 +253,8 @@ fn cache_pending_plan(payload: &Value, state: &mut SessionOrientation) {
     let steps = if shared_schema
         || payload.get("predicate_encoding").is_some()
         || payload.get("predicates").is_some()
+        || payload.get("precondition_encoding").is_some()
+        || payload.get("preconditions").is_some()
     {
         let version = if matches!(
             payload["schema"].as_str(),
