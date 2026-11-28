@@ -24,10 +24,19 @@ const MAX_EXPANDED_BYTES: usize = dfmcp_intent::plan_archive::MAX_ARCHIVE_BYTES;
 #[path = "sealed_plan_review_compact.rs"]
 mod compact;
 
+#[path = "sealed_plan_preconditions.rs"]
+mod preconditions;
+
 /// Try a lossless table representation after the original complete packet has
 /// exceeded its output allowance. Fitting generation-one packets stay intact.
 pub(crate) fn compact(payload: &mut Value) -> Result<bool> {
     compact::apply(payload)
+}
+
+/// Share complete repeated guards only after a complete review exceeds its
+/// allowance. Predicate generations and the sealed action program are unchanged.
+pub(crate) fn compact_preconditions(payload: &mut Value) -> Result<bool> {
+    preconditions::apply(payload)
 }
 
 fn invalid(message: &str) -> DfmcpError {
@@ -157,6 +166,9 @@ pub(crate) fn apply(payload: &mut Value, plan: &PreparedPlan) -> Result<()> {
 /// a future node cannot hide behind a small serialized proof. Values inside a
 /// leaf predicate are data: only predicate positions interpret `$ref`.
 pub(crate) fn validate(payload: &Value) -> Result<()> {
+    if preconditions::is_encoded(payload) {
+        return preconditions::validate(payload);
+    }
     if compact::is_compact(payload) {
         return validate_v1(&compact::readable(payload)?);
     }
@@ -164,6 +176,19 @@ pub(crate) fn validate(payload: &Value) -> Result<()> {
 }
 
 fn validate_v1(payload: &Value) -> Result<()> {
+    validate_v1_with_preconditions(payload, None)
+}
+
+/// An encoded guard table is charged before its roots are materialized. Both
+/// predicate generations share the same aggregate nodes and bytes allowance.
+fn validate_precondition_shape(payload: &Value, shape: Shape) -> Result<()> {
+    if compact::is_compact(payload) {
+        return validate_v1_with_preconditions(&compact::readable(payload)?, Some(shape));
+    }
+    validate_v1_with_preconditions(payload, Some(shape))
+}
+
+fn validate_v1_with_preconditions(payload: &Value, shared_guards: Option<Shape>) -> Result<()> {
     let encoding = &payload["predicate_encoding"];
     if encoding["schema"] != SCHEMA
         || encoding["scope"] != "same_response"
@@ -208,7 +233,30 @@ fn validate_v1(payload: &Value) -> Result<()> {
     )?;
     let mut expanded = terminal.nodes;
     let mut bytes = terminal.bytes;
+    if let Some(guards) = shared_guards {
+        expanded = expanded.checked_add(guards.nodes).ok_or_else(bounded)?;
+        bytes = bytes.checked_add(guards.bytes).ok_or_else(bounded)?;
+    }
+    if expanded > MAX_NODES || bytes > MAX_EXPANDED_BYTES {
+        return Err(bounded());
+    }
     for step in steps {
+        if shared_guards.is_none()
+            && let Some(guards) = step.get("preconditions")
+        {
+            let guards = guards
+                .as_array()
+                .filter(|guards| guards.len() <= MAX_NODES)
+                .ok_or_else(|| invalid("shared plan step preconditions must remain complete"))?;
+            for guard in guards {
+                // Existing generations contain literal preconditions. A
+                // reference-shaped leaf value stays data; a reference node
+                // cannot silently acquire the semantics of the new codec.
+                let shape = validate_node(guard, 0, &[], 0, &mut work)?;
+                expanded = expanded.checked_add(shape.nodes).ok_or_else(bounded)?;
+                bytes = bytes.checked_add(shape.bytes).ok_or_else(bounded)?;
+            }
+        }
         let postconditions = step["postconditions"]
             .as_array()
             .ok_or_else(|| invalid("a shared plan step lost its complete postconditions"))?;
@@ -333,6 +381,9 @@ fn validate_node(
 /// Cache standalone readable steps for later turns. Same-response references
 /// are valid only in their original packet and must not outlive its table.
 pub(crate) fn expanded_steps(payload: &Value) -> Result<Vec<Value>> {
+    if preconditions::is_encoded(payload) {
+        return expanded_steps(&preconditions::readable(payload)?);
+    }
     if compact::is_compact(payload) {
         return expanded_steps(&compact::readable(payload)?);
     }

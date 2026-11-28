@@ -110,6 +110,65 @@ standalone predicates, so Commit and Observe do not retain numeric references
 to a previous response's table. A review is a requirement to verify, not
 observed completion evidence.
 
+## Shared action preconditions
+
+After the existing complete predicate representation still exceeds the output
+allowance, publication can additionally share repeated action preconditions.
+This is an independent, optional encoding; the existing predicate generations
+and the outer review schema keep their meanings. A response that already fits
+does not acquire the new encoding.
+
+```json
+{
+  "precondition_encoding": {
+    "schema": "dfmcp.plan-precondition-references/1",
+    "scope": "same_response",
+    "plan_digest": "<unchanged plan digest>",
+    "values_pointer": "/preconditions",
+    "reference": "zero_based_index_in_step_preconditions_only",
+    "values": "complete_literal_predicate_trees",
+    "order": "first_occurrence_in_step_order",
+    "complete": true
+  },
+  "preconditions": [
+    {"field": {"entity_id": "207", "field": "construction_stage", "op": "eq", "value": "complete"}}
+  ],
+  "steps": [
+    {"preconditions": [0]},
+    {"preconditions": [0]}
+  ]
+}
+```
+
+This excerpt illustrates reference positions, not a complete review. Only
+elements of a step's `preconditions` array are indices into the top-level
+`preconditions` table. Each table entry is a complete literal readable
+predicate tree. Its field values, entity identifiers, coordinates and strings
+remain data, including values that resemble references. Table entries never
+reference each other or the separate `predicates` table. A consumer following
+the pending catalog's `/steps` link must consult both `predicate_encoding` and
+`precondition_encoding` when present; each declares only its own reference
+positions.
+
+The table follows first occurrence in step order. Duplicate or unused entries,
+noncanonical indices, wrong digests and invalid metadata are refused. An absent
+step precondition field stays absent; an explicitly empty array stays empty.
+All other step properties, source requests, current work and historical
+evidence retain their original values. The encoder requires exact equality
+between the whole original response and the decoded candidate, and selects a
+candidate only if it is smaller.
+
+Preconditions share the same 16,384-node and 4 MiB expansion allowance with the
+terminal, postcondition and obligation roots. The decoder accounts for every
+referenced occurrence before expanding any shared guard, so a small table
+cannot multiply into an oversized cached proof. Later-turn caches restore the
+original standalone preconditions as well as the original postconditions and
+obligation terminals. No reference depends on a previous response.
+
+This shares the existing readable projection. The retained typed plan archive
+continues to define the complete action and obligation contract. No plan seal,
+action authority, deadline, native protocol or live admission changes.
+
 ## Execution qualification
 
 New regression sources cover lossless round trips, all registered kinds and

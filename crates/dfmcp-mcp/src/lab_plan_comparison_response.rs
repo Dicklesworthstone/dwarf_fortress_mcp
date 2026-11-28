@@ -380,6 +380,12 @@ pub(super) fn finish(
             return Ok(output);
         }
     }
+    if shared_predicates && crate::sealed_plan_review::compact_preconditions(&mut payload)? {
+        let output = payload.to_string();
+        if output.len() <= maximum {
+            return Ok(output);
+        }
+    }
     // The original request and proof of every *previous* objective are forensic
     // detail, not part of this new plan's action program. Project only those
     // historical artifacts when a complete review exceeds the response budget;

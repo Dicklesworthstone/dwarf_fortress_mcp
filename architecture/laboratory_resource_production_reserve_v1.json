@@ -40,6 +40,8 @@
     "response_schema": "dfmcp.resource-production/2",
     "predicate_encoding": "dfmcp.plan-predicate-references/1",
     "compact_predicate_encoding": "dfmcp.plan-predicate-references/2",
+    "precondition_encoding": "dfmcp.plan-precondition-references/1",
+    "precondition_references": "complete_literal_roots_shared_only_in_step_preconditions_with_combined_expansion_bounds",
     "compact_selection": "only_after_complete_original_response_overflows_and_only_when_lossless_conversion_saves_bytes",
     "anchor_encoding": "dfmcp.current-anchor-references/1",
     "anchor_references": "complete_current_source_without_erasing_distinct_history_or_unknown_evidence",

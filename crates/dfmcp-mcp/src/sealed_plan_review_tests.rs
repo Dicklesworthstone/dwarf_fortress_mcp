@@ -8,6 +8,9 @@ use dfmcp_intent::{
 };
 use dfmcp_world::{CompareOp, Value as WorldValue, tile_codes};
 
+#[path = "sealed_plan_precondition_tests.rs"]
+mod precondition_tests;
+
 type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn plan() -> Result<PreparedPlan> {

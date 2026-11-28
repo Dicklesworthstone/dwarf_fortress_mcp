@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Share repeated action guards in complete plan reviews
+
+Complete room and production reviews can reduce repeated preconditions without
+changing plan seals, authority or their readable proof. See
+[scope and verification](CHANGELOG.d/2026-11-28-shared-plan-preconditions.md).
+
 ## Unreleased — Room provisioning, production recovery and search
 
 - Plan excavation for a room while sourcing a bounded furniture shortfall. [Room provisioning](CHANGELOG.d/room-stock-shortfalls.md)
