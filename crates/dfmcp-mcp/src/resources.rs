@@ -35,6 +35,7 @@ use crate::server::{
 use dfmcp_core::{Capability, Digest32, EntityId, RiskTier, SessionId, StateAnchor};
 
 pub(crate) mod checkpoints;
+mod document;
 pub(crate) mod goals;
 pub(crate) mod plans;
 mod replay;
@@ -405,16 +406,16 @@ pub(crate) fn doctor_bundle(session_id_hex: &str, uri: &str) -> McpResult<Vec<Re
 /// protocol. Requires the session's negotiated `observe` capability. Reading
 /// it never polls, dispatches, or changes state.
 pub(crate) fn session_handoff(session_id_hex: &str, uri: &str) -> McpResult<Vec<ResourceContent>> {
-    let operation = "df://session/handoff";
-    inspect_session(session_id_hex, operation, |guard| {
-        let ctx = read_context(guard);
-        if let Err(error) = authorize_entry(&ctx, Capability::Observe, RiskTier::ReadOnly) {
-            return Err(denial(operation, error));
-        }
+    handoff_document(session_id_hex, uri, "handoff")
+}
+
+fn handoff_document(session: &str, uri: &str, view: &str) -> McpResult<Vec<ResourceContent>> {
+    document::read(session, uri, view, "handoff", |guard, _| {
         let mut payload = crate::server::handoff_json(guard);
-        payload["resource"] = json!(uri);
+        // Every page describes the same root document, including its self-link.
+        payload["resource"] = json!(format!("df://session/{session}/handoff"));
         payload["work_catalog"] = json!(format!("df://session/{}/work", guard.session_id));
-        Ok(text_content(uri, payload.to_string()))
+        Ok(payload.to_string())
     })
 }
 
@@ -777,7 +778,8 @@ pub struct SessionViewResource;
 
 const SESSION_VIEW_DESCRIPTION: &str = "Session views: summary (bounded snapshot projection), \
      capabilities (negotiated grants and version record), handoff (resumable packet with anchor, \
-     grants, pending plan, open actions, obligations and an ordered resume protocol), replay \
+     grants, pending plan, open actions, obligations and an ordered resume protocol, inline or \
+     in digest-pinned UTF-8 pages), replay \
      (exact deterministic replay bundle or bounded digest-pinned UTF-8 pages), anchor \
      (the session fortress's current canonical anchor), tasks and tasks-{offset} (bounded modern \
      MCP task handles, active first), task-{taskId} (original plan progress, cancellation drains \
@@ -842,6 +844,7 @@ impl ResourceHandler for SessionViewResource {
             "summary" => session_summary(raw, uri),
             "capabilities" => session_capabilities(raw, uri),
             "handoff" => session_handoff(raw, uri),
+            page if page.starts_with("handoff-") => handoff_document(raw, uri, page),
             "replay" => session_replay(raw, uri),
             page if page.starts_with("replay-") => replay::read(raw, uri, page),
             "anchor" => session_anchor(raw, uri),

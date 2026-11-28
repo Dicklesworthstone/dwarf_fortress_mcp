@@ -44,7 +44,8 @@ continuity metadata immutable.
 | --- | --- |
 | `summary` | Bounded current snapshot summary |
 | `capabilities` | The session's negotiated grants and version record; self-description only |
-| `handoff` | Resumable current packet with pending plan, open actions, obligations and resume protocol |
+| `handoff` | Current resume packet with pending plan, open actions, obligations and resume protocol, inline when it fits or as the first bounded UTF-8 page |
+| `handoff-{digest}~{offset}` | Next bytes of the exact resume packet under current Observe authority |
 | `replay` | Exact CLI replay bundle, or its first bounded UTF-8 page when the whole response exceeds the negotiated output allowance |
 | `replay-{digest}~{offset}` | Byte continuation for the exact SHA-256 replay document, checked against the current session transcript |
 | `anchor` | Current source anchor and complete version tuple |
@@ -70,6 +71,16 @@ continuity metadata immutable.
 | `goal-{plan_digest}` | Resolve one retained original goal to its exact source-pinned manifest |
 | `goal-{plan_digest}~{source_digest}` | Original source identity, sealed anchor and retained historical achievement/restore custody |
 | `goal-{plan_digest}~{source_digest}~source~{offset}` | Lossless bounded original request, summary and terminal-condition source pages |
+
+When a handoff returns `dfmcp.handoff.page/1`, concatenate `part` from each
+page in byte-offset order, following `next` until `complete` is true. The
+SHA-256 `digest` covers the exact reassembled UTF-8 JSON, including its root
+resource URI. A changed plan, grant, task or other change to the document can
+invalidate outstanding links even at the same game tick. On `cursor_gap`,
+restart at `handoff`. Every page checks current authority and the session
+owner. The source must fit the session's byte allowance and each response must
+fit the negotiated output allowance, including JSON escaping and envelope
+overhead.
 
 `df://doctor/{session_id}` returns the session's diagnostic bundle under its
 negotiated `doctor` capability. State pages require `observe`, as do the existing

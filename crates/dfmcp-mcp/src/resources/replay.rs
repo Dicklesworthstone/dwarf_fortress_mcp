@@ -1,138 +1,32 @@
 //! Export the exact input accepted by the replay CLI. Resource transport
 //! metadata belongs outside the closed bundle schema.
 
-use super::{denial, inspect_session, task_resource_bytes, text_content};
-use crate::server::{authorize_entry, read_context, resource_replay_bundle};
-use dfmcp_core::{Capability, Digest32, RiskTier};
+use super::{denial, document};
+use crate::server::resource_replay_bundle;
 use fastmcp_rust::prelude::{McpError, McpResult, ResourceContent};
-use serde_json::json;
-use std::time::{Duration, Instant};
-
-const OPERATION: &str = "df://session/replay";
-const MAX_PAGE_BYTES: usize = 16 * 1024;
-
-fn cursor(view: &str) -> McpResult<Option<(String, usize)>> {
-    if view == "replay" {
-        return Ok(None);
-    }
-    let invalid = || McpError::invalid_params("invalid replay digest or byte offset");
-    let (digest, raw) = view
-        .strip_prefix("replay-")
-        .and_then(|v| v.split_once('~'))
-        .ok_or_else(invalid)?;
-    if digest.len() != 64
-        || !digest
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
-        return Err(invalid());
-    }
-    let offset = raw.parse::<usize>().map_err(|_| invalid())?;
-    if offset.to_string() != raw {
-        return Err(invalid());
-    }
-    Ok(Some((digest.to_owned(), offset)))
-}
 
 pub(super) fn read(session: &str, uri: &str, view: &str) -> McpResult<Vec<ResourceContent>> {
-    let started = Instant::now();
-    if uri.len() > 192 || uri != format!("df://session/{session}/{view}") {
-        return Err(McpError::invalid_params(
-            "replay URI must match its session and view",
-        ));
-    }
-    let cursor = cursor(view)?;
-    inspect_session(session, OPERATION, |guard| {
-        authorize_entry(
-            &read_context(guard),
-            Capability::Observe,
-            RiskTier::ReadOnly,
-        )
-        .map_err(|error| denial(OPERATION, error))?;
-        let budget = guard.budget;
-        let check_wall = || {
-            if started.elapsed() >= Duration::from_millis(budget.max_wall_millis) {
-                return Err(McpError::invalid_request(
-                    "budget_exceeded: replay export exceeded its wall budget",
-                ));
-            }
-            Ok(())
-        };
-        check_wall()?;
+    document::read(session, uri, view, "replay", |guard, started| {
         guard
             .replay
-            .admit_export(budget, started)
-            .map_err(|error| denial(OPERATION, error))?;
+            .admit_export(guard.budget, started)
+            .map_err(|error| denial("df://session/replay", error))?;
         let bundle = resource_replay_bundle(guard).to_string();
-        check_wall()?;
-        if bundle.len() as u64 > budget.max_bytes || bundle.len() > crate::replay::MAX_BUNDLE_BYTES
-        {
+        if bundle.len() > crate::replay::MAX_BUNDLE_BYTES {
             return Err(McpError::invalid_request(
-                "budget_exceeded: complete replay document exceeds the source byte budget",
+                "budget_exceeded: complete replay document exceeds its source byte bound",
             ));
         }
-        let maximum = budget.max_bytes.min(
-            u64::from(budget.max_output_tokens) * crate::output_budget::BYTES_PER_TOKEN as u64,
-        );
-        let fits = |text: &str| {
-            text.len() as u64 <= maximum && task_resource_bytes(uri, text) as u64 <= maximum
-        };
-        if cursor.is_none() && fits(&bundle) {
-            check_wall()?;
-            return Ok(text_content(uri, bundle));
-        }
-        let digest = Digest32::of_bytes(bundle.as_bytes()).to_hex();
-        let mut offset = 0;
-        if let Some((expected, start)) = &cursor {
-            if expected != &digest {
-                return Err(McpError::invalid_request(
-                    "cursor_gap: replay transcript changed; restart at the session replay resource",
-                ));
-            }
-            offset = *start;
-        }
-        if offset >= bundle.len() || !bundle.is_char_boundary(offset) {
-            return Err(McpError::invalid_params(
-                "replay offset must begin a character inside the exact document",
-            ));
-        }
-        let first = bundle[offset..]
-            .chars()
-            .next()
-            .ok_or_else(|| McpError::invalid_params("empty replay page"))?
-            .len_utf8();
-        let mut end = (offset + MAX_PAGE_BYTES).min(bundle.len());
-        loop {
-            while !bundle.is_char_boundary(end) {
-                end -= 1;
-            }
-            let next = (end < bundle.len())
-                .then(|| format!("df://session/{session}/replay-{digest}~{end}"));
-            let page = json!({
-                "schema":"dfmcp.replay.page/1", "digest":digest, "encoding":"json_utf8",
-                "total_bytes":bundle.len(), "offset":offset, "part":&bundle[offset..end],
-                "complete":next.is_none(), "next":next,
-            })
-            .to_string();
-            check_wall()?;
-            if fits(&page) {
-                check_wall()?;
-                return Ok(text_content(uri, page));
-            }
-            if end == offset + first {
-                return Err(McpError::invalid_request(
-                    "budget_exceeded: even the smallest replay page exceeds the negotiated output allowance",
-                ));
-            }
-            end = offset + ((end - offset) / 2).max(first);
-        }
+        Ok(bundle)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::task_resource_bytes;
     use crate::agent_facade as facade;
+    use dfmcp_core::Digest32;
     use serde_json::Value;
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
