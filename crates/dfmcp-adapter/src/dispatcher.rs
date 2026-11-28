@@ -1087,13 +1087,23 @@ mod tests {
     fn preparation_rejects_ineligible_fact_sources_without_journaling() -> Result<()> {
         for fact in ineligible_facts(GameTick(100)) {
             let mut snapshot = sample_snapshot();
+            let expected_truth = if fact.observed_at > snapshot.tick {
+                dfmcp_world::PredicateTruth::Unknown
+            } else {
+                dfmcp_world::PredicateTruth::True
+            };
             add_authority_fields(&mut snapshot, fact);
-            assert!(dfmcp_world::evaluate(
-                &snapshot,
-                &authority_predicate("ready")
-            ));
+            let predicate = authority_predicate("ready");
+            assert_eq!(
+                dfmcp_world::evaluate_truth_for(
+                    &snapshot,
+                    dfmcp_core::EntityId::new(9),
+                    &predicate
+                ),
+                expected_truth
+            );
             let mut plan = unpause_plan(&snapshot)?;
-            plan.steps[0].preconditions = vec![authority_predicate("ready")];
+            plan.steps[0].preconditions = vec![predicate];
             reseal_authority_plan(&mut plan)?;
             let mut dispatcher = MutationDispatcher::new();
             let result = dispatcher.prepare_mutation(&plan, &snapshot, &sample_context(&snapshot));
