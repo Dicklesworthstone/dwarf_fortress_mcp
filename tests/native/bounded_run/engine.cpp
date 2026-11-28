@@ -140,7 +140,7 @@ void source_loss_and_clock_failures() {
         if (mode == 2) f.world.value.clock_valid = false;
         f.step(); check(u.phase == Phase::Stopped && u.pause_verified);
         check(u.reason == (mode == 2 ? Reason::NativeFailure : Reason::ClockRegression));
-        if (mode == 2) check(!u.tick_known);
+        if (mode != 1) check(!u.tick_known);
     }
     for (bool replace : {false, true}) {
         Case f; const auto &u = f.prepare(); f.commit();
@@ -158,6 +158,43 @@ void source_loss_and_clock_failures() {
         }
         check(!f.engine.active() && f.world.unpauses == 1);
     }
+}
+void stop_readback_preserves_clock_continuity() {
+    // Each mode reaches 110, then sees 109 either in the pause readback or
+    // after an unavailable read. A raw pause can still be independently proved.
+    for (int mode = 0; mode < 3; ++mode) {
+        Case c; const auto &r = c.prepare(); c.commit();
+        c.world.value.tick = 110;
+        if (mode == 2) c.world.ignore_pause = true;
+        c.engine.service(c.now, c.reader(), [&](std::uint64_t g, bool p) {
+            c.world.write(g, p);
+            if (mode == 1) c.world.read_failures = 1;
+            else c.world.value.tick = 109;
+        });
+        check(r.reason == Reason::TickLimit && !r.tick_known);
+        if (mode == 1) {
+            check(c.engine.active() && !r.pause_verified);
+            c.world.value.tick = 109;
+            c.step();
+        } else if (mode == 2) {
+            check(c.engine.active() && !r.pause_verified);
+            c.world.ignore_pause = false;
+            c.world.value.tick = 111;
+            c.step();
+        }
+        check(r.phase == Phase::Stopped && r.pause_verified && !r.tick_known);
+        check(!c.engine.active() && c.world.unpauses == 1);
+        const auto pauses = c.world.pauses;
+        c.commit();
+        check(c.world.unpauses == 1 && c.world.pauses == pauses);
+    }
+    // A failed read alone need not disqualify a later, continuous endpoint.
+    Case c; const auto &r = c.prepare(); c.commit(); c.world.value.tick = 110;
+    c.engine.service(c.now, c.reader(), [&](std::uint64_t g, bool p) {
+        c.world.write(g, p); c.world.read_failures = 1;
+    });
+    c.step(1);
+    check(r.pause_verified && r.tick_known && r.observed_tick == 111);
 }
 void validation_and_capacity() {
     Case c;
@@ -196,6 +233,6 @@ void deterministic_run_matrix() {
 int main() {
     limits_and_retries(); wall_without_ticks_and_overshoot(); cancellation_and_shutdown();
     authority_and_staleness(); ambiguous_effects_and_retrying_only_safety_pauses();
-    source_loss_and_clock_failures(); validation_and_capacity(); deterministic_run_matrix();
+    source_loss_and_clock_failures(); stop_readback_preserves_clock_continuity(); validation_and_capacity(); deterministic_run_matrix();
     std::cout << "bounded-run engine: " << checks << " assertions passed\n";
 }

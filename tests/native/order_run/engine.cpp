@@ -95,6 +95,17 @@ void anomaly_stops() {
         c.step(); check(r.trigger == expected && !r.predicate_observed());
         check(r.run->pause_verified && r.run->phase == clock::Phase::Stopped && c.pauses == 1);
     }
+    // The historical predicate sample survives a rewind during the safety pause.
+    Case rewind; const auto &observed = rewind.prepare(); rewind.commit();
+    rewind.value.status = 1; rewind.value.clock.tick = 101;
+    rewind.engine.service(rewind.now, rewind.reader(), rewind.clock_reader(),
+        [&](const Identity &identity, bool paused) {
+            rewind.writer()(identity, paused);
+            rewind.value.clock.tick = 100;
+        });
+    check(observed.predicate_observed() && observed.sample->clock.tick == 101);
+    check(observed.run->reason == clock::Reason::Cancelled && observed.run->pause_verified);
+    check(!observed.run->tick_known && !rewind.engine.active() && rewind.unpauses == 1);
     // Disappearance at zero cannot be counted as successful production.
     Case c; const auto &r = c.prepare({Predicate::RemainingAtMost, 0, 2, 1}); c.commit();
     c.value.left = 0; c.step(); check(r.stable_samples == 1 && !r.predicate_observed());

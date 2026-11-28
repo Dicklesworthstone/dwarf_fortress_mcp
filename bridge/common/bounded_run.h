@@ -70,6 +70,8 @@ struct Record {
     Reason reason = Reason::None;
     bool unpause_attempted = false, pause_verified = false, tick_known = false;
     std::uint64_t observed_tick = 0;
+    // A regressed game clock cannot measure elapsed ticks for this run again.
+    bool tick_regressed = false;
     Clock::time_point prepared{}, started{}, deadline{}, last_service{};
     bool terminal() const {
         return phase == Phase::Stopped || phase == Phase::Refused || phase == Phase::SourceLost;
@@ -132,6 +134,7 @@ public:
         // setter. No allocation, receipt construction or reply delivery is needed
         // by service() to pause again after an ambiguous unpause.
         ++sequence_;
+        record.observed_tick = record.before.tick;
         record.started = now; record.last_service = now;
         record.deadline = now + std::chrono::milliseconds(record.spec.wall_ms);
         record.phase = Phase::Running; record.unpause_attempted = true;
@@ -155,10 +158,7 @@ public:
             if (!current.loaded || !current.clock_valid) {
                 record.tick_known = false; begin_stop(record, Reason::NativeFailure);
             } else {
-                if (current.tick < record.before.tick
-                    || (record.tick_known && current.tick < record.observed_tick))
-                    begin_stop(record, Reason::ClockRegression);
-                record.observed_tick = current.tick; record.tick_known = true;
+                record_tick(record, current.tick);
                 if (current.tick >= record.before.tick + record.spec.game_ticks)
                     begin_stop(record, Reason::TickLimit);
                 if (current.paused) {
@@ -200,6 +200,17 @@ public:
         }
     }
 private:
+    static void record_tick(Record &record, std::uint64_t tick) {
+        // Keep the high-water mark across unavailable reads and safety-pause
+        // retries. A later plausible value cannot restore elapsed-time evidence
+        // across a witnessed rewind. The first stop reason remains intact.
+        if (tick < record.observed_tick) {
+            record.tick_regressed = true;
+            begin_stop(record, Reason::ClockRegression);
+        }
+        if (!record.tick_regressed) record.observed_tick = tick;
+        record.tick_known = !record.tick_regressed;
+    }
     static void begin_stop(Record &record, Reason reason) {
         if (record.phase == Phase::Running) { record.phase = Phase::Stopping; record.reason = reason; }
     }
@@ -221,8 +232,8 @@ private:
         try {
             const auto current = observe(read);
             if (current.generation != record.before.generation) { lose_source(record); return; }
-            record.tick_known = current.loaded && current.clock_valid;
-            if (record.tick_known) record.observed_tick = current.tick;
+            if (current.loaded && current.clock_valid) record_tick(record, current.tick);
+            else record.tick_known = false;
             if (setter_verified && current.loaded && current.paused) finish(record);
         } catch (...) { record.tick_known = false; }
         // Otherwise retain Stopping and ownership: no new run may start.

@@ -238,7 +238,7 @@ static void terrain_tick_advances_clock_regression_floor() {
     h.step(103);
     CHECK(h.reads == reads && !h.engine.active() && h.record().run->pause_verified);
     CHECK(h.record().run->reason == br::Reason::ClockRegression);
-    CHECK(h.record().sample->source.clock.tick == 105);
+    CHECK(!h.record().run->tick_known && h.record().sample->source.clock.tick == 105);
     CHECK(h.record().trigger == er::Trigger::None && h.unpauses == 1 && h.pauses == 1);
 }
 static void cancellation_and_shutdown() {

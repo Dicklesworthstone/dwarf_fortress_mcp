@@ -31,7 +31,11 @@ and native observation/setter failure terminate or stop the run. Cancellation
 before dispatch retires preparation without touching the game. Cancellation after
 dispatch requests a safety pause; failure to verify the pause keeps the record in
 `stopping`, retains ownership, and blocks new runs. Only safety pauses may repeat.
-A pause readback can be known even while the game tick is unknown.
+A pause readback can be known even while the game tick is unknown. The clock
+owner retains the highest observed game tick through failed reads and safety-pause
+retries. A later reading below that tick invalidates elapsed-time reporting for
+the rest of that run, including its terminal receipt. The original stop trigger
+and any earlier source-scoped predicate sample remain available.
 
 DFHack 53.16's `World::ReadPauseState()` includes modal UI pauses, while
 `World::SetPauseState()` writes the underlying simulation pause flag. A modal
