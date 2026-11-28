@@ -56,7 +56,7 @@ pub const MAX_RECORD_BYTES: usize = 64 * 1024;
 pub const MAX_PROGRESS_RECORD_BYTES: usize = 8 * 1024 * 1024;
 /// Largest stored snapshot object.
 pub const MAX_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
-/// Records after which the journal is compacted to live heads + checkpoints.
+/// Additional records between routine journal compactions.
 pub const COMPACT_AFTER_RECORDS: usize = 1_024;
 /// Most durable fortresses one store holds.
 pub const MAX_FORTRESSES: usize = 256;
@@ -417,6 +417,7 @@ pub struct DurableLabStore {
     _store_lock: File,
     chain: Digest32,
     records: usize,
+    next_compaction_at: usize,
     index: Index,
     torn_tail_bytes: u64,
     compactions: u64,
@@ -1455,6 +1456,7 @@ impl DurableLabStore {
             _store_lock: store_lock,
             chain: Digest32::ZERO,
             records: 0,
+            next_compaction_at: COMPACT_AFTER_RECORDS,
             index: Index::default(),
             torn_tail_bytes: 0,
             compactions: 0,
@@ -1591,6 +1593,12 @@ impl DurableLabStore {
             }
         }
         store.validate_withdrawal_history(&verified_anchors)?;
+        // Legacy journals carry no maintenance counter. Discount the records
+        // needed to represent today's retained state, but preserve pressure
+        // from obsolete history across short-lived sessions. Packed progress
+        // can expand on compaction, so never discount more than we replayed.
+        let retained_records = store.compaction_records().take(store.records).count();
+        store.next_compaction_at = retained_records + COMPACT_AFTER_RECORDS;
         // Sync names as well as contents before acknowledging the first publication.
         // Reopening also retries a directory barrier that may previously have failed.
         sync_dir(&store.root)?;
@@ -1853,7 +1861,7 @@ impl DurableLabStore {
         self.index = next;
         self.chain = chain;
         self.records += 1;
-        if self.records >= COMPACT_AFTER_RECORDS
+        if self.records >= self.next_compaction_at
             && let Err(error) = self.compact()
         {
             // This append is already published, even when compaction fails
@@ -2442,16 +2450,8 @@ impl DurableLabStore {
         self.compact_with_directory_sync(sync_dir)
     }
 
-    fn compact_with_directory_sync(
-        &mut self,
-        sync_parent: impl FnOnce(&Path) -> Result<()>,
-    ) -> Result<()> {
-        self.ensure_writable()?;
-        let mut chain = Digest32::ZERO;
-        let mut text = String::new();
-        let mut records = 0usize;
-        let live: Vec<Record> = self
-            .index
+    fn compaction_records(&self) -> impl Iterator<Item = Record> + '_ {
+        self.index
             .heads
             .values()
             .cloned()
@@ -2474,7 +2474,7 @@ impl DurableLabStore {
                         opening.steps.clear();
                         opening.step_anchors.clear();
                         std::iter::once(Record::Commit(opening)).chain(commit.steps.iter().map(
-                            |(step, state)| match commit.step_anchors.get(step) {
+                            move |(step, state)| match commit.step_anchors.get(step) {
                                 Some(anchor) => Record::StepAt {
                                     fortress_id: commit.fortress_id,
                                     plan_digest: commit.plan_digest,
@@ -2516,7 +2516,7 @@ impl DurableLabStore {
                     .iter()
                     .flat_map(|(fortress, book)| {
                         book.iter()
-                            .map(|(digest, anchor)| Record::ObjectiveReserveObservation {
+                            .map(move |(digest, anchor)| Record::ObjectiveReserveObservation {
                                 fortress_id: *fortress,
                                 plan_digest: *digest,
                                 anchor: *anchor,
@@ -2551,8 +2551,17 @@ impl DurableLabStore {
                     .cloned()
                     .map(Record::ObjectiveWithdrawal),
             )
-            .collect();
-        for record in live {
+    }
+
+    fn compact_with_directory_sync(
+        &mut self,
+        sync_parent: impl FnOnce(&Path) -> Result<()>,
+    ) -> Result<()> {
+        self.ensure_writable()?;
+        let mut chain = Digest32::ZERO;
+        let mut text = String::new();
+        let mut records = 0usize;
+        for record in self.compaction_records() {
             let payload = record.payload();
             if text.len() as u64 + payload.len() as u64 + 66 > MAX_JOURNAL_BYTES {
                 return Err(DfmcpError::new(
@@ -2589,6 +2598,7 @@ impl DurableLabStore {
         self.journal = file;
         self.chain = chain;
         self.records = records;
+        self.next_compaction_at = records + COMPACT_AFTER_RECORDS;
         self.compactions += 1;
         if let Err(error) = sync_parent(&self.root) {
             self.write_fault = Some(error.message.clone());
@@ -4026,6 +4036,81 @@ mod tests {
         fs::write(&object, bytes).map_err(|e| io("write", &e))?;
         let result = DurableLabStore::open(&dir.0);
         assert!(matches!(result, Err(ref e) if e.code == ErrorCode::CorruptLedger));
+        Ok(())
+    }
+
+    #[test]
+    fn large_retained_checkpoint_book_does_not_compact_on_every_append() -> Result<()> {
+        let dir = TempDir::new("retained-compaction");
+        let mut store = DurableLabStore::open(&dir.0)?;
+        // Use the real compacted encoding, with one object per fortress and
+        // one journal row per retained checkpoint. Avoid 1,024 test fsyncs.
+        for index in 0..COMPACT_AFTER_RECORDS {
+            let fortress = (index / MAX_CHECKPOINTS_PER_FORTRESS + 1) as u64;
+            let checkpoint = index % MAX_CHECKPOINTS_PER_FORTRESS;
+            let source = snapshot(fortress, 0);
+            if checkpoint == 0 {
+                store.write_object(&source)?;
+            }
+            store.index.apply(Record::Checkpoint(DurableCheckpoint {
+                fortress_id: source.fortress_id,
+                checkpoint_id: CheckpointId::new(checkpoint as u128 + 1),
+                label: "retained".to_owned(),
+                state_hash: source.state_hash,
+            }))?;
+        }
+        store.compact()?;
+        assert_eq!(store.report().records, COMPACT_AFTER_RECORDS);
+        store.persist_head("empty", &snapshot(1, 1))?;
+        assert_eq!(store.report().compactions, 1);
+        drop(store);
+
+        let mut store = DurableLabStore::open(&dir.0)?;
+        store.persist_head("empty", &snapshot(1, 2))?;
+        assert_eq!(store.report().compactions, 0);
+        assert_eq!(store.report().records, COMPACT_AFTER_RECORDS + 2);
+        assert_eq!(store.report().checkpoints, COMPACT_AFTER_RECORDS);
+        Ok(())
+    }
+
+    #[test]
+    fn reopen_preserves_compaction_pressure_from_obsolete_heads() -> Result<()> {
+        let dir = TempDir::new("reopened-compaction");
+        let mut store = DurableLabStore::open(&dir.0)?;
+        let original = snapshot(7, 0);
+        store.persist_head("empty", &original)?;
+        // Complete hash-chained head records, equivalent to an old journal
+        // whose successive publications all retained the same world bytes.
+        let payload = Record::Head(DurableHead {
+            fortress_id: original.fortress_id,
+            scenario: "empty".to_owned(),
+            anchor: original.anchor(),
+        })
+        .payload();
+        let mut chain = store.chain;
+        let mut history = String::new();
+        for _ in 1..COMPACT_AFTER_RECORDS {
+            chain = chain_next(chain, &payload);
+            history.push_str(&chain.to_hex());
+            history.push(' ');
+            history.push_str(&payload);
+            history.push('\n');
+        }
+        store
+            .journal
+            .write_all(history.as_bytes())
+            .map_err(|e| io("test journal", &e))?;
+        drop(store);
+
+        let mut store = DurableLabStore::open(&dir.0)?;
+        let next = snapshot(7, 1);
+        store.persist_head("empty", &next)?;
+        assert_eq!(store.report().compactions, 1);
+        assert_eq!(store.report().records, 1);
+        drop(store);
+        let store = DurableLabStore::open(&dir.0)?;
+        assert_eq!(store.load_snapshot(next.state_hash)?, next);
+        assert!(!store.object_path(original.state_hash).exists());
         Ok(())
     }
 
