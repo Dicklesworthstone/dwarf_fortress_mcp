@@ -14,6 +14,84 @@ geometry, furnishing slots, setup permissions and any entrance/access policy
 remain bound to the project. This is laboratory functionality; current native
 and live admission boundaries are unchanged.
 
+## Separately reviewed production, excavation and furnishing
+
+Select `provisioned_room_staged_resources_v1` explicitly to split the remaining
+room work into smaller, independently executable plans. This generation retains
+the same original room objective and finite acquisition permission. It compiles
+only the first phase still needed in the current observed world:
+
+| Stage | Executable work | Stage goal |
+| --- | --- | --- |
+| `acquire_resources` | Finite harvesting and permitted harvesting labor | The observed material stock needed for the project |
+| `produce_furniture` | Required factory setup and finite furniture work orders | Qualified loose furniture available for the room |
+| `excavate_room` | Remaining room floors and requested access, with permitted staffing | The complete requested terrain preparation |
+| `room` | Installation of exact observed items | The complete original room, including access |
+
+A phase is omitted when its requirements are already observed. For example,
+existing loose beds skip production, and complete floor/access terrain skips
+excavation. Partly excavated rooms retain completed cells and plan only missing
+terrain. Future work-order output is never treated as an observed item.
+
+For two bedrooms, the explicit staged blueprint is:
+
+```json
+{
+  "template": "provisioned_room",
+  "planner": "provisioned_room_staged_resources_v1",
+  "layout": {
+    "template": "bedroom_cluster",
+    "origin": [2, 6, 10],
+    "rooms": 2,
+    "room_size": [3, 3]
+  },
+  "acquire_resources": {"assign_labor": false},
+  "prerequisites": {
+    "assign_labor": true,
+    "workforce": "complete_project_v1"
+  }
+}
+```
+
+Supply an observed suitable Carpenter workshop, or include its permitted site
+in `prerequisites.workshops` using the existing grammar below. Factory setup
+and production stay together so their capacity, queue and deadline conditions
+remain attached to the strict production compiler's exact action program.
+Room mining and construction staffing are preflighted before early phases;
+their permitted changes are compiled afresh when the relevant room phase is
+reviewed.
+
+For a connected room, use that staged request in `room` and select
+`connected_room_staged_resources_v1`, or
+`connected_room_stairs_staged_resources_v1` for paired stairs. Omitting the
+outer planner follows the explicit inner staged generation with same-level
+access. An explicit outer generation must match the inner one. The original
+entrance, routing region and stair policy remain bound through every phase.
+
+After each committed phase is quiet, use its retained `continuation_request`
+or `{"template":"continue_goal","plan_digest":"<retained digest>"}`, review
+the new plan and commit it explicitly. Replanning uses current qualified
+evidence, so material loss, changed terrain or changed staffing can alter the
+next required phase. No phase is dispatched automatically.
+
+The top-level response remains `dfmcp.resource-room/2`. The nested
+`resource_workflow` declares `dfmcp.staged-resource-room/1`. Stage observations
+use `resource_acquisition_stage`, `furniture_production_stage`,
+`room_excavation_stage` and `reviewed_room_pursuit` respectively. Exact stage
+success remains separate from `semantic_room_goal.truth`: harvest, furniture
+production and excavation do not by themselves prove the room complete.
+
+Staged room and connected-room continuation sources use generation `/3` and
+their corresponding `/3` digest domains. They cannot be relabeled as older
+continuation generations. Existing planner names, omitted inner planner
+defaults, and earlier source archives retain their behavior.
+
+Separate phases reduce the executable work in each review; a complete packet
+must still fit the caller's explicit output allowance. This feature does not
+raise that allowance or promise that every room fits the default 4,096-token
+budget. Whole-project candidate forecasts can follow all four discarded
+laboratory phases while publishing only the current reviewed plan.
+
 ## Shared dormitory
 
 For seven beds on the laboratory MCP server, use this `fortress.plan` blueprint:

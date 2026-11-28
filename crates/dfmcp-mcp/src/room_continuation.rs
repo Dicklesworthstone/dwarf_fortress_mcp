@@ -18,6 +18,8 @@ const PLANNER: &str = "provisioned_room_residual_v1";
 const SOURCE_DOMAIN: &[u8] = b"dfmcp-room-continuation-source/1\0";
 const RESOURCE_SOURCE_SCHEMA: &str = "dfmcp.room-continuation/2";
 const RESOURCE_SOURCE_DOMAIN: &[u8] = b"dfmcp-room-continuation-source/2\0";
+const STAGED_SOURCE_SCHEMA: &str = "dfmcp.room-continuation/3";
+const STAGED_SOURCE_DOMAIN: &[u8] = b"dfmcp-room-continuation-source/3\0";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RoomContinuation {
@@ -82,14 +84,16 @@ impl RoomContinuation {
             .map_err(|error| invalid(format!("invalid retained room continuation: {error}")))?;
         if !matches!(
             source.schema.as_str(),
-            SOURCE_SCHEMA | RESOURCE_SOURCE_SCHEMA
+            SOURCE_SCHEMA | RESOURCE_SOURCE_SCHEMA | STAGED_SOURCE_SCHEMA
         ) {
             return Err(invalid(
                 "unknown room continuation schema or residual compiler",
             ));
         }
         let request = source.room;
-        let expected_schema = if request.is_resource_aware() {
+        let expected_schema = if request.is_staged() {
+            STAGED_SOURCE_SCHEMA
+        } else if request.is_resource_aware() {
             RESOURCE_SOURCE_SCHEMA
         } else {
             SOURCE_SCHEMA
@@ -124,7 +128,9 @@ impl RoomContinuation {
     }
 
     pub(crate) fn source_digest(&self) -> Digest32 {
-        let mut bytes = if self.is_resource_aware() {
+        let mut bytes = if self.is_staged() {
+            STAGED_SOURCE_DOMAIN.to_vec()
+        } else if self.is_resource_aware() {
             RESOURCE_SOURCE_DOMAIN.to_vec()
         } else {
             SOURCE_DOMAIN.to_vec()
@@ -150,11 +156,16 @@ impl RoomContinuation {
             lineage["original_resource_policy_preserved"] = json!(true);
             lineage["stage_completion_is_project_completion"] = json!(false);
         }
+        if self.is_staged() {
+            lineage["observed_stages_preserved"] = json!(true);
+        }
         lineage
     }
 
     fn source_schema(&self) -> &'static str {
-        if self.is_resource_aware() {
+        if self.is_staged() {
+            STAGED_SOURCE_SCHEMA
+        } else if self.is_resource_aware() {
             RESOURCE_SOURCE_SCHEMA
         } else {
             SOURCE_SCHEMA
@@ -163,6 +174,10 @@ impl RoomContinuation {
 
     pub(crate) fn is_resource_aware(&self) -> bool {
         self.request.is_resource_aware()
+    }
+
+    pub(crate) fn is_staged(&self) -> bool {
+        self.request.is_staged()
     }
 
     pub(crate) fn semantic_goal_truth(&self, snapshot: &WorldSnapshot) -> Result<PredicateTruth> {

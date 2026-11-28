@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use dfmcp_core::{
     Capability, DfmcpError, Digest32, ErrorCode, IntentId, OperationContext, Result, RiskTier,
 };
-use dfmcp_intent::{Action, Intent, PreparedPlan, StaticPlanner, effects};
+use dfmcp_intent::{Intent, PreparedPlan, StaticPlanner, effects};
 use dfmcp_lab::MemoryAdapter;
 use dfmcp_world::{PredicateTruth, Value as WorldValue, WorldSnapshot, laboratory_fact_value};
 use serde_json::{Value, json};
@@ -92,10 +92,12 @@ impl ProjectSource {
             }),
             Self::ConnectedRoom(request) => {
                 let movement = match request.planner() {
-                    "connected_room_v1" | "connected_room_resources_v1" => "cardinal_v1",
-                    "connected_room_stairs_v1" | "connected_room_stairs_resources_v1" => {
-                        "paired_stairs_v1"
-                    }
+                    "connected_room_v1"
+                    | "connected_room_resources_v1"
+                    | "connected_room_staged_resources_v1" => "cardinal_v1",
+                    "connected_room_stairs_v1"
+                    | "connected_room_stairs_resources_v1"
+                    | "connected_room_stairs_staged_resources_v1" => "paired_stairs_v1",
                     _ => return Err(invalid("unsupported project room movement generation")),
                 };
                 json!({
@@ -169,17 +171,21 @@ impl ProjectSource {
     }
 
     pub(crate) fn stage_name(&self, plan: &PreparedPlan) -> &'static str {
-        if plan
-            .steps
-            .iter()
-            .any(|step| matches!(step.action, Action::HarvestResource { .. }))
-        {
-            "acquire_resources"
-        } else {
-            match self {
+        use super::room_provisioning::{RoomCompileStage, classify_room_plan_stage};
+
+        let staged = match self {
+            Self::Room(request) => request.is_staged(),
+            Self::ConnectedRoom(request) => request.is_staged(),
+            Self::Production(_) => false,
+        };
+        match classify_room_plan_stage(plan) {
+            RoomCompileStage::ResourceAcquisition => "acquire_resources",
+            RoomCompileStage::FurnitureProduction if staged => "produce_furniture",
+            RoomCompileStage::RoomExcavation if staged => "excavate_room",
+            _ => match self {
                 Self::Production(_) => "production",
                 Self::Room(_) | Self::ConnectedRoom(_) => "room",
-            }
+            },
         }
     }
 

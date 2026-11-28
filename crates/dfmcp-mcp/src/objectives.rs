@@ -397,14 +397,17 @@ impl Objective {
     }
 
     fn room_stage_scope(&self) -> &'static str {
-        if self.plan.as_ref().is_some_and(|plan| {
-            plan.steps
-                .iter()
-                .any(|step| matches!(&step.action, Action::HarvestResource { .. }))
-        }) {
-            "resource_acquisition_stage"
-        } else {
-            "reviewed_room_pursuit"
+        use room_provisioning::{RoomCompileStage, classify_room_plan_stage};
+
+        let Some(plan) = &self.plan else {
+            return "reviewed_room_pursuit";
+        };
+        let staged = self.source.is_staged_room();
+        match classify_room_plan_stage(plan) {
+            RoomCompileStage::ResourceAcquisition => "resource_acquisition_stage",
+            RoomCompileStage::FurnitureProduction if staged => "furniture_production_stage",
+            RoomCompileStage::RoomExcavation if staged => "room_excavation_stage",
+            _ => "reviewed_room_pursuit",
         }
     }
 

@@ -64,6 +64,8 @@
     "forecast_scope": "current_reviewed_stage_only",
     "goal_scopes": [
       "resource_acquisition_stage",
+      "furniture_production_stage",
+      "room_excavation_stage",
       "reviewed_room_pursuit"
     ],
     "publication": "complete_owned_agent_turn_before_pending_replacement",
@@ -86,5 +88,42 @@
     "paired_stairs": "starter_fortress_multilevel_resources",
     "combined_world": "unchanged_resource_entities_edges_and_events_plus_existing_multilevel_terrain",
     "prior_scenario_snapshots": "unchanged"
+  },
+  "staged_planners": {
+    "room": "provisioned_room_staged_resources_v1",
+    "room_residual": "provisioned_room_staged_resources_residual_v1",
+    "connected": "connected_room_staged_resources_v1",
+    "connected_residual": "connected_room_staged_resources_residual_v1",
+    "paired_stairs": "connected_room_stairs_staged_resources_v1",
+    "paired_stairs_residual": "connected_room_stairs_staged_resources_residual_v1"
+  },
+  "staged_workflow": {
+    "schema": "dfmcp.staged-resource-room/1",
+    "opt_in": "explicit_staged_inner_planner_plus_existing_acquire_resources_permission",
+    "outer_intake": "matching_explicit_staged_planner_or_omitted_same_level_marker",
+    "stages": {
+      "acquire_resources": "actual_finite_harvest_and_explicitly_permitted_harvesting_labor_only",
+      "produce_furniture": "funded_factory_setup_and_finite_manufacture_until_exact_loose_items_are_observed",
+      "excavate_room": "remaining_original_room_and_connected_access_terrain_with_permitted_current_staffing",
+      "room": "exact_observed_furniture_installation_and_complete_original_goal"
+    },
+    "skipping": "recompile_from_current_observed_state_and_omit_already_satisfied_phases",
+    "production_guards": "preserve_the_strict_factory_compiler_capacity_deadlines_and_exact_action_program",
+    "room_staffing": "preflight_before_early_phases_then_recompile_and_enable_only_when_its_phase_is_reviewed",
+    "preflight": "complete_original_geometry_access_workshops_staffing_and_shared_64_action_bound",
+    "continuation": "fresh_current_source_review_and_explicit_commit_per_phase",
+    "automatic_dispatch": false,
+    "future_item_identity_credit": false,
+    "completion": "intermediate_stage_success_never_establishes_original_room_completion",
+    "legacy_defaults": "unchanged"
+  },
+  "staged_continuation": {
+    "room_schema": "dfmcp.room-continuation/3",
+    "connected_schema": "dfmcp.connected-room-continuation/3",
+    "room_digest_domain": "dfmcp-room-continuation-source/3",
+    "connected_digest_domain": "dfmcp-connected-room-continuation-source/3",
+    "downgrade": "staged_requests_rejected_under_earlier_source_generations",
+    "lineage": "complete_original_request_with_flat_parent_and_root",
+    "recovery": "preserve_exact_staged_source_and_original_history"
   }
 }

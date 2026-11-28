@@ -30,6 +30,10 @@ const RESOURCE_PLANNER: &str = "connected_room_resources_v1";
 const RESOURCE_RESIDUAL_PLANNER: &str = "connected_room_resources_residual_v1";
 const RESOURCE_STAIRS_PLANNER: &str = "connected_room_stairs_resources_v1";
 const RESOURCE_STAIRS_RESIDUAL_PLANNER: &str = "connected_room_stairs_resources_residual_v1";
+const STAGED_PLANNER: &str = "connected_room_staged_resources_v1";
+const STAGED_RESIDUAL_PLANNER: &str = "connected_room_staged_resources_residual_v1";
+const STAGED_STAIRS_PLANNER: &str = "connected_room_stairs_staged_resources_v1";
+const STAGED_STAIRS_RESIDUAL_PLANNER: &str = "connected_room_stairs_staged_resources_residual_v1";
 const ROUTING_POLICY: &str = "laboratory-room-mining-cardinal/1";
 const MAX_REQUEST_BYTES: usize = 64 * 1_024;
 const MAX_CELLS: u64 = 1_024;
@@ -138,11 +142,18 @@ impl ConnectedRoomRequest {
             ));
         }
         let room = input.room;
-        let paired_stairs = match (input.planner.as_deref(), room.is_resource_aware(), current) {
-            (Some(PLANNER), false, _) | (None, false, true) => false,
-            (Some(STAIRS_PLANNER), false, _) => true,
-            (Some(RESOURCE_PLANNER), true, _) | (None, true, true) => false,
-            (Some(RESOURCE_STAIRS_PLANNER), true, _) => true,
+        let paired_stairs = match (
+            input.planner.as_deref(),
+            room.is_resource_aware(),
+            room.is_staged(),
+            current,
+        ) {
+            (Some(PLANNER), false, false, _) | (None, false, false, true) => false,
+            (Some(STAIRS_PLANNER), false, false, _) => true,
+            (Some(RESOURCE_PLANNER), true, false, _) | (None, true, false, true) => false,
+            (Some(RESOURCE_STAIRS_PLANNER), true, false, _) => true,
+            (Some(STAGED_PLANNER), true, true, _) | (None, true, true, true) => false,
+            (Some(STAGED_STAIRS_PLANNER), true, true, _) => true,
             _ => {
                 return Err(invalid(
                     "connected room compiler must match the original room resource policy and access model; archives retain both exact generations",
@@ -183,6 +194,13 @@ impl ConnectedRoomRequest {
     }
 
     pub(crate) fn planner(&self) -> &'static str {
+        if self.is_staged() {
+            return if self.paired_stairs {
+                STAGED_STAIRS_PLANNER
+            } else {
+                STAGED_PLANNER
+            };
+        }
         match (self.is_resource_aware(), self.paired_stairs) {
             (false, false) => PLANNER,
             (false, true) => STAIRS_PLANNER,
@@ -192,6 +210,13 @@ impl ConnectedRoomRequest {
     }
 
     pub(crate) fn residual_planner(&self) -> &'static str {
+        if self.is_staged() {
+            return if self.paired_stairs {
+                STAGED_STAIRS_RESIDUAL_PLANNER
+            } else {
+                STAGED_RESIDUAL_PLANNER
+            };
+        }
         match (self.is_resource_aware(), self.paired_stairs) {
             (false, false) => RESIDUAL_PLANNER,
             (false, true) => STAIRS_RESIDUAL_PLANNER,
@@ -202,6 +227,10 @@ impl ConnectedRoomRequest {
 
     pub(crate) fn is_resource_aware(&self) -> bool {
         self.room.is_resource_aware()
+    }
+
+    pub(crate) fn is_staged(&self) -> bool {
+        self.room.is_staged()
     }
 
     /// Current completion of the retained room and access request is distinct
@@ -269,11 +298,19 @@ impl ConnectedRoomRequest {
         let (mut intent, mut analysis) =
             self.room
                 .compile_with_access(id, snapshot, residual, &build_access)?;
-        let mut source = match (self.is_resource_aware(), residual) {
-            (false, false) => b"dfmcp-connected-room-source/1\0".to_vec(),
-            (false, true) => b"dfmcp-connected-room-residual-source/1\0".to_vec(),
-            (true, false) => b"dfmcp-connected-room-source/2\0".to_vec(),
-            (true, true) => b"dfmcp-connected-room-residual-source/2\0".to_vec(),
+        let mut source = if self.is_staged() {
+            if residual {
+                b"dfmcp-connected-room-residual-source/3\0".to_vec()
+            } else {
+                b"dfmcp-connected-room-source/3\0".to_vec()
+            }
+        } else {
+            match (self.is_resource_aware(), residual) {
+                (false, false) => b"dfmcp-connected-room-source/1\0".to_vec(),
+                (false, true) => b"dfmcp-connected-room-residual-source/1\0".to_vec(),
+                (true, false) => b"dfmcp-connected-room-source/2\0".to_vec(),
+                (true, true) => b"dfmcp-connected-room-residual-source/2\0".to_vec(),
+            }
         };
         source.extend_from_slice(self.canonical_json().as_bytes());
         let digest = Digest32::of_bytes(&source);
@@ -318,11 +355,19 @@ impl ConnectedRoomRequest {
         if self.is_resource_aware() {
             analysis["semantic_room_goal"] = semantic_goal.clone();
         }
-        if classify_room_stage(&intent) == RoomCompileStage::ResourceAcquisition {
-            analysis["access"]["deferred_scope"] =
-                json!("separately_reviewed_room_and_access_pursuit");
-        } else {
-            analysis["goal"] = semantic_goal;
+        match classify_room_stage(&intent) {
+            RoomCompileStage::ResourceAcquisition => {
+                analysis["access"]["deferred_scope"] =
+                    json!("separately_reviewed_room_and_access_pursuit");
+            }
+            RoomCompileStage::FurnitureProduction if self.is_staged() => {
+                analysis["access"]["deferred_scope"] =
+                    json!("separately_reviewed_room_and_access_pursuit");
+            }
+            RoomCompileStage::RoomExcavation if self.is_staged() => {
+                analysis["access"]["furnishing_requires_separate_review"] = json!(true);
+            }
+            _ => analysis["goal"] = semantic_goal,
         }
         Ok((intent, analysis))
     }

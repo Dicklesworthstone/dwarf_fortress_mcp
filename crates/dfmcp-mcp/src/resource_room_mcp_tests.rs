@@ -167,10 +167,11 @@ fn assert_stage(proposal: &Json, stage: &str, continuation: bool) {
         }
     );
     assert_eq!(proposal["room"]["resource_workflow"]["stage"], stage);
-    let goal_scope = if stage == "acquire_resources" {
-        "resource_acquisition_stage"
-    } else {
-        "reviewed_room_pursuit"
+    let goal_scope = match stage {
+        "acquire_resources" => "resource_acquisition_stage",
+        "produce_furniture" => "furniture_production_stage",
+        "excavate_room" => "room_excavation_stage",
+        _ => "reviewed_room_pursuit",
     };
     assert_eq!(proposal["goal_scope"], goal_scope);
     assert_eq!(proposal["room"]["goal_scope"], goal_scope);
@@ -957,5 +958,99 @@ fn resource_room_comparison_preserves_complete_room_and_limits_forecasts_to_revi
     );
     assert_eq!(effects_before(&session)?, before);
     assert_eq!(wood(&session)?, 0);
+    Ok(())
+}
+
+#[test]
+fn staged_resource_rooms_review_observed_production_excavation_and_furnishing_separately()
+-> TestResult {
+    let _serial = serialized_durable_tests();
+    for (connected, missing_workshop, selector) in [
+        (false, false, "9654191"),
+        (false, true, "9654192"),
+        (true, false, "9654193"),
+        (true, true, "9654194"),
+    ] {
+        let session = open_resources(selector, false, false)?;
+        require_finite_stock(&session, missing_workshop)?;
+        let mut request = if connected {
+            original_connected_room()
+        } else {
+            original_room()
+        };
+        if connected {
+            request["planner"] = json!("connected_room_staged_resources_v1");
+            request["room"]["planner"] = json!("provisioned_room_staged_resources_v1");
+        } else {
+            request["planner"] = json!("provisioned_room_staged_resources_v1");
+        }
+        let wood_units = if missing_workshop { 3 } else { 2 };
+        let (root, original_history) =
+            complete_acquisition_units(&session, &request, wood_units)?;
+        let mut parent = root.clone();
+        for stage in ["produce_furniture", "excavate_room", "room"] {
+            let before = effects_before(&session)?;
+            let proposal = continuation(&session, &parent)?;
+            assert_stage(&proposal, stage, true);
+            assert_eq!(effects_before(&session)?, before, "{stage}");
+            let plan = pending_plan(&session)?;
+            assert!(!plan.steps.iter().any(|step| {
+                matches!(&step.action, Action::HarvestResource { .. })
+            }));
+            let has_order = plan.steps.iter().any(|step| {
+                matches!(&step.action, Action::CreateWorkOrder { .. })
+            });
+            let has_dig = plan.steps.iter().any(|step| {
+                matches!(&step.action, Action::DesignateDig { .. })
+            });
+            let placements = plan.steps.iter().filter(|step| {
+                matches!(&step.action, Action::PlaceFurniture { .. })
+            }).count();
+            match stage {
+                "produce_furniture" => {
+                    assert!(has_order, "{plan:?}");
+                    assert_eq!(placements, 0, "{plan:?}");
+                }
+                "excavate_room" => {
+                    assert!(has_dig, "{plan:?}");
+                    assert!(!has_order, "{plan:?}");
+                    assert_eq!(placements, 0, "{plan:?}");
+                }
+                _ => {
+                    assert!(!has_order, "{plan:?}");
+                    assert!(!has_dig, "{plan:?}");
+                    assert_eq!(placements, 2, "{plan:?}");
+                }
+            }
+            let child = identity(&proposal, "plan_digest")?;
+            commit_ok(&session, &proposal)?;
+            let complete = finish_stage(&session, &child)?;
+            assert_eq!(complete["predicate_truth"], "true", "{complete}");
+            assert_eq!(complete["goal_scope"], proposal["goal_scope"]);
+            assert_eq!(
+                complete["semantic_room_goal"]["truth"],
+                if stage == "room" { "true" } else { "false" },
+                "{complete}"
+            );
+            if stage != "room" {
+                assert_eq!(complete["needs_replan"], true, "{complete}");
+                assert!(complete["continuation_request"].is_object(), "{complete}");
+            }
+            parent = child;
+        }
+        let final_root = goal(&session, &root)?;
+        assert_eq!(final_root["semantic_room_goal"]["truth"], "true");
+        assert_eq!(
+            final_root["historical_achievement_scope"],
+            "resource_acquisition_stage"
+        );
+        assert_history_unchanged(&original_history, &final_root);
+        let prior = pending_digest(&session)?;
+        let effects = effects_before(&session)?;
+        let already_complete = continuation(&session, &parent)?;
+        assert_eq!(already_complete["ok"], false, "{already_complete}");
+        assert_eq!(pending_digest(&session)?, prior);
+        assert_eq!(effects_before(&session)?, effects);
+    }
     Ok(())
 }

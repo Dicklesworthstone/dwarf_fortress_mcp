@@ -10,7 +10,7 @@ use dfmcp_core::{
 };
 use dfmcp_intent::blueprint::{BlueprintLayout, ExcavationRole};
 use dfmcp_intent::{
-    Action, BlueprintPlanner, BlueprintTemplate, Constraint, FurnitureKind, Intent,
+    Action, BlueprintPlanner, BlueprintTemplate, Constraint, FurnitureKind, Intent, PreparedPlan,
     RequestedAction, StaticPlanner, derive_step_idempotency_key, effects,
 };
 use dfmcp_world::{
@@ -31,6 +31,8 @@ const PLANNER: &str = "provisioned_room_v1";
 const RESIDUAL_PLANNER: &str = "provisioned_room_residual_v1";
 const RESOURCE_PLANNER: &str = "provisioned_room_resources_v1";
 const RESOURCE_RESIDUAL_PLANNER: &str = "provisioned_room_resources_residual_v1";
+const STAGED_PLANNER: &str = "provisioned_room_staged_resources_v1";
+const STAGED_RESIDUAL_PLANNER: &str = "provisioned_room_staged_resources_residual_v1";
 const MAX_REQUEST_BYTES: usize = 64 * 1_024;
 const MAX_SLOTS: usize = 16;
 const MAX_STEPS: usize = 64;
@@ -86,7 +88,11 @@ impl RoomLayout {
                     room_size: (room_size[0], room_size[1]),
                 },
             ),
-            Self::OfficeCluster { origin, rooms, room_size } => (
+            Self::OfficeCluster {
+                origin,
+                rooms,
+                room_size,
+            } => (
                 coordinate(*origin),
                 BlueprintTemplate::OfficeCluster {
                     rooms_count: *rooms,
@@ -139,7 +145,11 @@ impl RoomLayout {
                 "template":"bedroom_cluster", "origin":origin,
                 "rooms":rooms, "room_size":room_size,
             }),
-            Self::OfficeCluster { origin, rooms, room_size } => json!({
+            Self::OfficeCluster {
+                origin,
+                rooms,
+                room_size,
+            } => json!({
                 "template":"office_cluster", "origin":origin,
                 "rooms":rooms, "room_size":room_size,
             }),
@@ -172,7 +182,9 @@ impl RoomLayout {
         match self {
             Self::OfficeCluster { .. } => &[FurnitureKind::Chair],
             Self::BedroomCluster { .. } | Self::Dormitory { .. } => &[FurnitureKind::Bed],
-            Self::DiningHall { .. } | Self::DiningPairs { .. } => &[FurnitureKind::Table, FurnitureKind::Chair],
+            Self::DiningHall { .. } | Self::DiningPairs { .. } => {
+                &[FurnitureKind::Table, FurnitureKind::Chair]
+            }
         }
     }
 }
@@ -185,6 +197,7 @@ pub(crate) struct ProvisionedRoomRequest {
     prerequisites: Option<Json>,
     setup_workforce: Option<bool>,
     acquire_resources: Option<RoomResourcePolicy>,
+    staged: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -227,18 +240,39 @@ impl<'de> Deserialize<'de> for ProvisionedRoomRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RoomCompileStage {
     ResourceAcquisition,
+    FurnitureProduction,
+    RoomExcavation,
     FurnishRoom,
 }
 
-/// Only trusted room compiler outputs are classified here. The acquisition
-/// branch is structurally restricted to the core's finite harvest program.
+/// Classify only trusted room programs. Owners gate the two intermediate room
+/// phases on the explicit staged source generation; older repair plans retain
+/// their original whole-room interpretation.
 pub(crate) fn classify_room_stage(intent: &Intent) -> RoomCompileStage {
-    if intent
-        .requested_actions
-        .iter()
-        .any(|step| matches!(step.action, Action::HarvestResource { .. }))
-    {
+    classify_room_actions(intent.requested_actions.iter().map(|step| &step.action))
+}
+
+pub(crate) fn classify_room_plan_stage(plan: &PreparedPlan) -> RoomCompileStage {
+    classify_room_actions(plan.steps.iter().map(|step| &step.action))
+}
+
+fn classify_room_actions<'a>(actions: impl IntoIterator<Item = &'a Action>) -> RoomCompileStage {
+    let (mut harvest, mut production, mut excavation, mut placement) = (false, false, false, false);
+    for action in actions {
+        match action {
+            Action::HarvestResource { .. } => harvest = true,
+            Action::CreateWorkOrder { .. } => production = true,
+            Action::DesignateDig { .. } => excavation = true,
+            Action::PlaceFurniture { .. } => placement = true,
+            _ => {}
+        }
+    }
+    if harvest {
         RoomCompileStage::ResourceAcquisition
+    } else if production && !placement {
+        RoomCompileStage::FurnitureProduction
+    } else if excavation && !placement {
+        RoomCompileStage::RoomExcavation
     } else {
         RoomCompileStage::FurnishRoom
     }
@@ -304,7 +338,7 @@ impl ProvisionedRoomRequest {
 
     fn from_input(input: RoomRequestInput, current: bool) -> Result<Self> {
         let supported_planner = match (input.planner.as_deref(), input.acquire_resources) {
-            (Some(PLANNER), None) | (Some(RESOURCE_PLANNER), Some(_)) => true,
+            (Some(PLANNER), None) | (Some(RESOURCE_PLANNER | STAGED_PLANNER), Some(_)) => true,
             (None, _) => current,
             _ => false,
         };
@@ -345,6 +379,7 @@ impl ProvisionedRoomRequest {
             prerequisites,
             setup_workforce,
             acquire_resources: input.acquire_resources,
+            staged: input.planner.as_deref() == Some(STAGED_PLANNER),
         })
     }
 
@@ -352,8 +387,14 @@ impl ProvisionedRoomRequest {
         self.acquire_resources.is_some()
     }
 
+    pub(crate) fn is_staged(&self) -> bool {
+        self.staged
+    }
+
     pub(crate) fn planner(&self) -> &'static str {
-        if self.is_resource_aware() {
+        if self.is_staged() {
+            STAGED_PLANNER
+        } else if self.is_resource_aware() {
             RESOURCE_PLANNER
         } else {
             PLANNER
@@ -361,7 +402,9 @@ impl ProvisionedRoomRequest {
     }
 
     pub(crate) fn residual_planner(&self) -> &'static str {
-        if self.is_resource_aware() {
+        if self.is_staged() {
+            STAGED_RESIDUAL_PLANNER
+        } else if self.is_resource_aware() {
             RESOURCE_RESIDUAL_PLANNER
         } else {
             RESIDUAL_PLANNER
@@ -396,10 +439,14 @@ impl ProvisionedRoomRequest {
         let retained = retained_installations(snapshot, &layout, &slots, true)?;
         let mut terrain_complete = true;
         let mut terrain_unknown = false;
-        let terrain = layout.excavations().iter().map(|part| Predicate::RegionTerrain {
-            area: part.area,
-            tile_code: effects::dig_target_tile_code(part.mode),
-        }).chain(layout.office_wall_conditions());
+        let terrain = layout
+            .excavations()
+            .iter()
+            .map(|part| Predicate::RegionTerrain {
+                area: part.area,
+                tile_code: effects::dig_target_tile_code(part.mode),
+            })
+            .chain(layout.office_wall_conditions());
         for condition in terrain {
             match evidence.evaluate(&condition)? {
                 PredicateTruth::True => {}
@@ -417,11 +464,19 @@ impl ProvisionedRoomRequest {
     }
 
     fn source_digest(&self, residual: bool) -> Digest32 {
-        let domain: &[u8] = match (self.is_resource_aware(), residual) {
-            (false, false) => b"dfmcp-provisioned-room-source/1\0",
-            (false, true) => b"dfmcp-provisioned-room-residual-source/1\0",
-            (true, false) => b"dfmcp-provisioned-room-source/2\0",
-            (true, true) => b"dfmcp-provisioned-room-residual-source/2\0",
+        let domain: &[u8] = if self.is_staged() {
+            if residual {
+                b"dfmcp-provisioned-room-residual-source/3\0"
+            } else {
+                b"dfmcp-provisioned-room-source/3\0"
+            }
+        } else {
+            match (self.is_resource_aware(), residual) {
+                (false, false) => b"dfmcp-provisioned-room-source/1\0",
+                (false, true) => b"dfmcp-provisioned-room-residual-source/1\0",
+                (true, false) => b"dfmcp-provisioned-room-source/2\0",
+                (true, true) => b"dfmcp-provisioned-room-residual-source/2\0",
+            }
         };
         let mut source_bytes = domain.to_vec();
         source_bytes.extend_from_slice(self.canonical_json().as_bytes());
@@ -431,17 +486,24 @@ impl ProvisionedRoomRequest {
     fn resource_workflow(&self, stage: &str, production: &Json) -> Result<Json> {
         let original_request: Json = serde_json::from_str(&self.canonical_json())
             .map_err(|_| invariant("canonical original room request could not be decoded"))?;
-        Ok(json!({
-            "schema":"dfmcp.resource-room/1", "stage":stage,
+        let mut workflow = json!({
+            "schema":if self.is_staged() { "dfmcp.staged-resource-room/1" } else { "dfmcp.resource-room/1" },
+            "stage":stage,
             "planner":self.planner(), "original_request":original_request,
             "requirements":production.get("resource_workflow")
                 .and_then(|workflow| workflow.get("requirements"))
                 .cloned().unwrap_or_else(|| json!([])),
-            "next_stage_requires_separate_review":stage == "acquire_resources",
+            "next_stage_requires_separate_review":stage != "room",
             "automatic_continuation":false,
             "acquisition_proves_room_goal":false,
             "future_inventory_is_not_credit":true,
-        }))
+        });
+        if self.is_staged() {
+            workflow["stage_policy"] =
+                json!("observed_materials_then_furniture_then_terrain_then_installation");
+            workflow["stage_completion_is_project_completion"] = json!(false);
+        }
+        Ok(workflow)
     }
 
     pub(crate) fn compile(
@@ -504,7 +566,9 @@ impl ProvisionedRoomRequest {
             let evidence = PredicateEvidence::laboratory(snapshot)?;
             for condition in layout.office_wall_conditions() {
                 if evidence.evaluate(&condition)? != PredicateTruth::True {
-                    return Err(invalid("private office requires observed solid walls around each room"));
+                    return Err(invalid(
+                        "private office requires observed solid walls around each room",
+                    ));
                 }
             }
         }
@@ -595,15 +659,18 @@ impl ProvisionedRoomRequest {
         let mut requested_actions = Vec::new();
         let mut production_analysis = Json::Null;
         let mut acquisition_stage = None;
+        let mut furniture_terminal = None;
         let mut deferred_production_steps = 0;
         if !quotas.is_empty() {
             let mut source = json!({"template":"production", "quotas":quotas});
             if let Some(options) = &self.prerequisites {
                 source["prerequisites"] = options.clone();
-                // The complete room owns one setup staffing decision, including
-                // its mining and installation. Avoid a second constructor
-                // prefix inside the intermediate furniture procurement.
+                // The legacy complete room owns one setup staffing decision.
+                // A staged factory retains the production compiler's own setup
+                // policy and exact capacity-bound program; room labor is
+                // enabled only in a later reviewed terrain/furnishing stage.
                 if self.setup_workforce.is_some()
+                    && !self.is_staged()
                     && let Some(options) = source["prerequisites"].as_object_mut()
                 {
                     options.remove("workforce");
@@ -633,6 +700,9 @@ impl ProvisionedRoomRequest {
                     requested_actions: parse_steps(&compiled.actions)?,
                 };
                 compiled.apply_capacity_horizon(&mut procurement)?;
+                if self.is_staged() {
+                    furniture_terminal = Some(procurement.terminal_condition.clone());
+                }
                 requested_actions = procurement.requested_actions;
             }
             production_analysis = compiled.analysis;
@@ -646,7 +716,7 @@ impl ProvisionedRoomRequest {
             .transpose()?;
         let mut excavation_parts = Vec::new();
         for requested in excavations.requested_actions {
-            excavation_parts.push(if residual {
+            excavation_parts.push(if residual || self.is_staged() {
                 residual_excavations(snapshot, requested, retained.values())?
             } else {
                 vec![requested]
@@ -657,9 +727,9 @@ impl ProvisionedRoomRequest {
         // Before depleting a finite source, prove the downstream room can be
         // staffed too. Without explicit complete-project setup permission this
         // may reuse observed labor, but may not synthesize any labor enable.
-        let setup_policy = self
-            .setup_workforce
-            .or_else(|| acquisition_stage.as_ref().map(|_| false));
+        let setup_policy = self.setup_workforce.or_else(|| {
+            (acquisition_stage.is_some() || furniture_terminal.is_some()).then_some(false)
+        });
         let setup_staffing = if let Some(allow_assign) = setup_policy {
             use dfmcp_intent::workforce_planning::{ProjectSetupLabor, ProjectSetupStaffing};
             let mut required = Vec::new();
@@ -695,37 +765,40 @@ impl ProvisionedRoomRequest {
                 required.push(ProjectSetupLabor::Construction);
             }
             let staffing = ProjectSetupStaffing::plan(snapshot, &required, allow_assign)?;
-            mining_dependency =
-                crate::project_staffing::dependency(&staffing, ProjectSetupLabor::Mining);
-            construction_dependency =
-                crate::project_staffing::dependency(&staffing, ProjectSetupLabor::Construction);
-            let offset = step_number(staffing.actions.len())?;
-            for requested in &mut requested_actions {
-                for dependency in &mut requested.depends_on {
-                    *dependency = dependency
-                        .checked_add(offset)
-                        .ok_or_else(|| bounds("project setup dependency overflow"))?;
-                }
-                match requested.action {
-                    Action::DesignateDig { .. } => {
-                        crate::project_staffing::require_dependency(requested, mining_dependency)
+            if furniture_terminal.is_none() {
+                mining_dependency =
+                    crate::project_staffing::dependency(&staffing, ProjectSetupLabor::Mining);
+                construction_dependency =
+                    crate::project_staffing::dependency(&staffing, ProjectSetupLabor::Construction);
+                let offset = step_number(staffing.actions.len())?;
+                for requested in &mut requested_actions {
+                    for dependency in &mut requested.depends_on {
+                        *dependency = dependency
+                            .checked_add(offset)
+                            .ok_or_else(|| bounds("project setup dependency overflow"))?;
                     }
-                    Action::Build { .. } => crate::project_staffing::require_dependency(
-                        requested,
-                        construction_dependency,
-                    ),
-                    _ => {}
+                    match requested.action {
+                        Action::DesignateDig { .. } => crate::project_staffing::require_dependency(
+                            requested,
+                            mining_dependency,
+                        ),
+                        Action::Build { .. } => crate::project_staffing::require_dependency(
+                            requested,
+                            construction_dependency,
+                        ),
+                        _ => {}
+                    }
+                    // These are generated procurement defaults, never caller
+                    // deadlines. Seal them only after the complete room program
+                    // exists, so mining and placement share its finite queue and
+                    // every created-entity predicate uses the final step identity.
+                    requested.obligation = None;
                 }
-                // These are generated procurement defaults, never caller
-                // deadlines. Seal them only after the complete room program
-                // exists, so mining and placement share its finite queue and
-                // every created-entity predicate uses the final step identity.
-                requested.obligation = None;
+                let mut actions = staffing.actions.clone();
+                actions.extend(requested_actions);
+                requested_actions = actions;
+                crate::project_staffing::shift_production_report(&mut production_analysis, offset)?;
             }
-            let mut actions = staffing.actions.clone();
-            actions.extend(requested_actions);
-            requested_actions = actions;
-            crate::project_staffing::shift_production_report(&mut production_analysis, offset)?;
             Some(staffing)
         } else {
             None
@@ -860,6 +933,80 @@ impl ProvisionedRoomRequest {
                 _ => {}
             }
         }
+        // This generation waits for observed manufactured items before it
+        // derives any room placement identity. The original request remains
+        // the semantic goal; this executable plan owns only procurement.
+        if let Some(terminal_condition) = furniture_terminal {
+            let deferred_steps = requested_actions.len()
+                + setup_staffing.as_ref().map_or(0, |staffing| staffing.actions.len())
+                + excavation_parts.iter().map(Vec::len).sum::<usize>()
+                + access.as_ref().map_or(0, |part| part.excavations.len())
+                + slots.len().saturating_sub(retained.len());
+            if deferred_steps > MAX_STEPS
+                || !requested_actions
+                    .iter()
+                    .any(|step| matches!(step.action, Action::CreateWorkOrder { .. }))
+                || requested_actions.iter().any(|step| {
+                    !matches!(
+                        step.action,
+                        Action::CreateWorkOrder { .. }
+                            | Action::Build { .. }
+                            | Action::DesignateDig { .. }
+                            | Action::SetLabor { enabled: true, .. }
+                    )
+                })
+            {
+                return Err(bounds(
+                    "staged room procurement requires a bounded complete setup and furniture program",
+                ));
+            }
+            let digest = self.source_digest(residual);
+            let label = if summary.is_empty() {
+                "produce observed furnishings for the complete original room"
+            } else {
+                summary
+            };
+            let workflow = self.resource_workflow("produce_furniture", &production_analysis)?;
+            let mut analysis = json!({
+                "template":"provisioned_room",
+                "planner":if residual { self.residual_planner() } else { self.planner() },
+                "source_binding":{"room_source_digest":digest.to_hex(), "original_request_preserved":true},
+                "layout":self.layout.canonical_value(), "inventory":inventory,
+                "production":production_analysis, "allocation":[],
+                "excavation":{"parts":layout.excavations().len(), "tiles":layout.tile_count(), "deferred":true},
+                "goal":"the observed furniture stock required by this production stage",
+                "goal_scope":"furniture_production_stage",
+                "semantic_room_goal":"all original excavation regions and every exact installed furnishing",
+                "resource_workflow":workflow,
+                "downstream_preflight":{"geometry":true, "workshops":true, "staffing":true,
+                    "deferred_steps":deferred_steps, "execution_deferred":true},
+                "intermediate_stock_quotas_are_final_goals":false,
+                "room_assignment_created":false, "native_admission_changed":false,
+                "retained_placements":retained.len(), "new_placements":0,
+            });
+            if residual {
+                analysis["source_planner"] = json!(self.planner());
+                analysis["proves_old_exact_action_goal"] = json!(false);
+            }
+            if let Some(access) = access {
+                analysis["access"] = access.analysis;
+                analysis["downstream_preflight"]["access"] = json!(true);
+            }
+            if let Some(staffing) = setup_staffing {
+                analysis["deferred_setup_workforce"] = crate::project_staffing::report(&staffing);
+            }
+            return Ok((
+                Intent {
+                    id,
+                    anchor: snapshot.anchor(),
+                    summary: seal_summary(label, digest)?,
+                    terminal_condition,
+                    constraints: vec![Constraint::MaxRisk(RiskTier::Guarded)],
+                    requested_actions,
+                },
+                analysis,
+            ));
+        }
         let excavation_offset = step_number(requested_actions.len())?;
         let mut terminal = vec![excavations.terminal_condition];
         let mut excavation_steps: Vec<Vec<u32>> = Vec::new();
@@ -873,7 +1020,7 @@ impl ProvisionedRoomRequest {
                 if matches!(requested.action, Action::DesignateDig { .. }) {
                     requested.obligation = None;
                 }
-                if residual {
+                if residual || self.is_staged() {
                     let mut dependencies = Vec::new();
                     for dependency in &requested.depends_on {
                         dependencies.extend_from_slice(
@@ -920,6 +1067,75 @@ impl ProvisionedRoomRequest {
                 });
             }
             terminal.push(access.terminal.clone());
+        }
+        // A separately reviewed terrain stage precedes installation. A
+        // completed terrain region is omitted only from this new generation's
+        // action program; every original terrain requirement remains terminal.
+        if self.is_staged()
+            && requested_actions
+                .iter()
+                .any(|step| matches!(step.action, Action::DesignateDig { .. }))
+        {
+            let deferred_steps =
+                requested_actions.len() + slots.len().saturating_sub(retained.len());
+            if deferred_steps > MAX_STEPS
+                || requested_actions.iter().any(|step| {
+                    !matches!(
+                        step.action,
+                        Action::DesignateDig { .. } | Action::SetLabor { enabled: true, .. }
+                    )
+                })
+            {
+                return Err(bounds(
+                    "staged room excavation escaped its complete terrain program",
+                ));
+            }
+            let digest = self.source_digest(residual);
+            let label = if summary.is_empty() {
+                "excavate observed terrain for the complete original room"
+            } else {
+                summary
+            };
+            let terminal_condition = Predicate::All(terminal).normalized();
+            terminal_condition.validate_shape()?;
+            let workflow = self.resource_workflow("excavate_room", &production_analysis)?;
+            let mut analysis = json!({
+                "template":"provisioned_room",
+                "planner":if residual { self.residual_planner() } else { self.planner() },
+                "source_binding":{"room_source_digest":digest.to_hex(), "original_request_preserved":true},
+                "layout":self.layout.canonical_value(), "inventory":inventory,
+                "production":production_analysis, "allocation":[],
+                "excavation":{"parts":layout.excavations().len(), "tiles":layout.tile_count()},
+                "goal":"all original room terrain and this stage's connected access",
+                "goal_scope":"room_excavation_stage",
+                "semantic_room_goal":"all original excavation regions and every exact installed furnishing",
+                "resource_workflow":workflow,
+                "intermediate_stock_quotas_are_final_goals":false,
+                "room_assignment_created":false, "native_admission_changed":false,
+                "retained_placements":retained.len(), "new_placements":0,
+                "remaining_furnishings":slots.len().saturating_sub(retained.len()),
+            });
+            if residual {
+                analysis["source_planner"] = json!(self.planner());
+                analysis["proves_old_exact_action_goal"] = json!(false);
+            }
+            if let Some(access) = access {
+                analysis["access"] = access.analysis;
+            }
+            if let Some(staffing) = setup_staffing {
+                analysis["setup_workforce"] = crate::project_staffing::report(&staffing);
+            }
+            return Ok((
+                Intent {
+                    id,
+                    anchor: snapshot.anchor(),
+                    summary: seal_summary(label, digest)?,
+                    terminal_condition,
+                    constraints: vec![Constraint::MaxRisk(RiskTier::Guarded)],
+                    requested_actions,
+                },
+                analysis,
+            ));
         }
         let mut allocation = Vec::new();
         let mut allocated_ids = BTreeSet::new();
@@ -1082,9 +1298,14 @@ fn reject_workshop_overlap(layout: &BlueprintLayout, actions: &[RequestedAction]
             Action::Build { footprint, .. } => footprint,
             _ => return false,
         };
-        layout.office_walls().iter().any(|wall| overlap(area, *wall))
+        layout
+            .office_walls()
+            .iter()
+            .any(|wall| overlap(area, *wall))
     }) {
-        return Err(precondition("workshop preparation would breach an original office wall"));
+        return Err(precondition(
+            "workshop preparation would breach an original office wall",
+        ));
     }
     if actions.iter().any(|step| {
         matches!(step.action, Action::Build { footprint, .. }

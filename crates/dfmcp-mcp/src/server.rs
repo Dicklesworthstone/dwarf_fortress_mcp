@@ -1969,6 +1969,24 @@ impl PlanSource {
         }
     }
 
+    fn is_staged_room(&self) -> bool {
+        match self {
+            Self::Blueprint { raw, .. } if room_provisioning::is_provisioned_room(raw) => {
+                room_provisioning::ProvisionedRoomRequest::parse(raw)
+                    .is_ok_and(|request| request.is_staged())
+            }
+            Self::RoomContinuation { raw, .. } => room_continuation::RoomContinuation::parse(raw)
+                .is_ok_and(|source| source.is_staged()),
+            Self::ConnectedRoom { raw, .. } => connected_room::ConnectedRoomRequest::parse(raw)
+                .is_ok_and(|request| request.is_staged()),
+            Self::ConnectedRoomContinuation { raw, .. } => {
+                connected_room_continuation::ConnectedRoomContinuation::parse(raw)
+                    .is_ok_and(|source| source.is_staged())
+            }
+            _ => false,
+        }
+    }
+
     fn resource_room_goal_truth(&self, snapshot: &WorldSnapshot) -> Result<PredicateTruth> {
         match self {
             Self::Blueprint { raw, .. } if room_provisioning::is_provisioned_room(raw) => {
@@ -4095,6 +4113,9 @@ fn is_resource_aware_room_request(raw: &str) -> bool {
                 || room["planner"] == "provisioned_room_resources_v1"
                 || request["planner"] == "connected_room_resources_v1"
                 || request["planner"] == "connected_room_stairs_resources_v1"
+                || room["planner"] == "provisioned_room_staged_resources_v1"
+                || request["planner"] == "connected_room_staged_resources_v1"
+                || request["planner"] == "connected_room_stairs_staged_resources_v1"
         })
 }
 

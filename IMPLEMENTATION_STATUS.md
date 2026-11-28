@@ -1,5 +1,13 @@
 # Implementation Status
 
+## Unreleased — Review room production, excavation and furnishing separately
+
+Explicit staged room planners retain the complete original room across finite
+harvesting, furniture production, terrain preparation and exact installation.
+Each needed phase requires fresh review and commit; intermediate success stays
+separate from complete room truth. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-11-28-staged-room-phases.md).
+
 ## Unreleased — Observe laboratory terrain completion
 
 Laboratory conditions can count named terrain types across an exact requested

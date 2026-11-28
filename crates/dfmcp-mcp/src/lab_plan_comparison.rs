@@ -549,12 +549,15 @@ struct Compiled {
     intent: Intent,
     reserve_until: Option<u64>,
     resource_room_request: Option<String>,
+    staged_room: bool,
 }
 
-fn room_goal_scope(intent: &Intent) -> &'static str {
+fn room_goal_scope(intent: &Intent, staged: bool) -> &'static str {
     match classify_room_stage(intent) {
         RoomCompileStage::ResourceAcquisition => "resource_acquisition_stage",
-        RoomCompileStage::FurnishRoom => "reviewed_room_pursuit",
+        RoomCompileStage::FurnitureProduction if staged => "furniture_production_stage",
+        RoomCompileStage::RoomExcavation if staged => "room_excavation_stage",
+        _ => "reviewed_room_pursuit",
     }
 }
 
@@ -721,6 +724,7 @@ pub(super) fn compare_with_owned_work(
                 intent,
                 reserve_until,
                 resource_room_request,
+                staged_room: source.is_staged_room(),
             })
         });
         let value = match result {
@@ -765,7 +769,7 @@ pub(super) fn compare_with_owned_work(
     let resource_room_scope = compiled
         .first()
         .filter(|candidate| candidate.resource_room_request.is_some())
-        .map(|candidate| room_goal_scope(&candidate.intent));
+        .map(|candidate| room_goal_scope(&candidate.intent, candidate.staged_room));
     // Establish the entire common objective before a single candidate fork.
     let mut prepared: Vec<(Compiled, PreparedPlan)> = Vec::with_capacity(compiled.len());
     for candidate in compiled {
@@ -841,7 +845,7 @@ pub(super) fn compare_with_owned_work(
             "next_step": selection_step(snapshot, context, &candidate.candidate)?,
         });
         if candidate.resource_room_request.is_some() {
-            row["goal_scope"] = json!(room_goal_scope(&candidate.intent));
+            row["goal_scope"] = json!(room_goal_scope(&candidate.intent, candidate.staged_room));
             row["forecast_scope"] = json!("current_reviewed_stage_only");
         }
         rows.push(row);

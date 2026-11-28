@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Build complete rooms through separately reviewed phases
+
+Opt into staged furnished, connected or paired-stair rooms to review only the
+next required harvest, production, excavation or installation phase. Observed
+completed work is retained and the original room goal persists. See
+[room phases](CHANGELOG.d/2026-11-28-staged-room-phases.md).
+
 ## Unreleased — Monitor laboratory excavation through conditions
 
 Use `laboratory_terrain_count` to inspect or watch exact terrain regions through

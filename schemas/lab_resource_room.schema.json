@@ -2,7 +2,7 @@
   "$id": "https://dwarf-fortress-mcp.org/schemas/0.1.0/lab_resource_room.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Laboratory furnished and connected rooms with finite resource acquisition",
-  "description": "Decoded fortress.plan blueprint. Only resource-aware room generations are described here. Every stage requires separate review and commit; archives require explicit matching planner markers.",
+  "description": "Decoded fortress.plan blueprint. Only resource-aware room generations are described here. Every stage requires separate review and commit; archives require explicit matching planner markers. Explicit staged resource generations separate furniture production, terrain preparation and exact installation; omitted room planner keeps the original generation.",
   "oneOf": [
     {
       "$ref": "#/$defs/room"
@@ -96,7 +96,11 @@
           "const": "provisioned_room"
         },
         "planner": {
-          "const": "provisioned_room_resources_v1"
+          "enum": [
+            "provisioned_room_resources_v1",
+            "provisioned_room_staged_resources_v1"
+          ],
+          "description": "The staged generation is explicit. Omitting this marker keeps provisioned_room_resources_v1."
         },
         "layout": {
           "oneOf": [
@@ -198,8 +202,11 @@
         "planner": {
           "enum": [
             "connected_room_resources_v1",
-            "connected_room_stairs_resources_v1"
-          ]
+            "connected_room_stairs_resources_v1",
+            "connected_room_staged_resources_v1",
+            "connected_room_stairs_staged_resources_v1"
+          ],
+          "description": "An omitted outer marker follows the inner room generation with same-level access. Paired stairs require an explicit matching generation."
         },
         "room": {
           "$ref": "#/$defs/room"
@@ -233,7 +240,64 @@
             }
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "planner"
+            ],
+            "properties": {
+              "planner": {
+                "enum": [
+                  "connected_room_staged_resources_v1",
+                  "connected_room_stairs_staged_resources_v1"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "room": {
+                "required": [
+                  "planner"
+                ],
+                "properties": {
+                  "planner": {
+                    "const": "provisioned_room_staged_resources_v1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "planner"
+            ],
+            "properties": {
+              "planner": {
+                "enum": [
+                  "connected_room_resources_v1",
+                  "connected_room_stairs_resources_v1"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "room": {
+                "properties": {
+                  "planner": {
+                    "const": "provisioned_room_resources_v1"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "dormitory": {
       "type": "object",

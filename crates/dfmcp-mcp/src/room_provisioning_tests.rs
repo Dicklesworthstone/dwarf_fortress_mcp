@@ -14,6 +14,9 @@ mod residual;
 #[path = "room_resource_tests.rs"]
 mod resources;
 
+#[path = "staged_room_tests.rs"]
+mod staged;
+
 #[path = "room_pending_furniture_tests.rs"]
 mod pending_furniture;
 
@@ -158,7 +161,8 @@ fn private_offices_produce_and_install_chairs_and_keep_their_walls() -> Result<(
     let request = ProvisionedRoomRequest::parse_current(
         &json!({"template":"provisioned_room","layout":{
             "template":"office_cluster", "origin":[2,6,10], "rooms":2, "room_size":[3,3],
-        }}).to_string(),
+        }})
+        .to_string(),
     )?;
     let original = ProvisionedRoomRequest::parse(&request.canonical_json())?;
     let (layout, targets) = original.access_geometry()?;
@@ -167,21 +171,37 @@ fn private_offices_produce_and_install_chairs_and_keep_their_walls() -> Result<(
     let (intent, analysis) = original.compile(IntentId::new(976), &source, "")?;
     assert_eq!(analysis["inventory"][0]["item"], "CHAIR");
     assert_eq!(analysis["inventory"][0]["new_items_required"], 2);
-    assert_eq!(original.semantic_goal_truth(&source)?, PredicateTruth::False);
+    assert_eq!(
+        original.semantic_goal_truth(&source)?,
+        PredicateTruth::False
+    );
     let (mut finished, _) = execute(source, &intent)?;
-    assert_eq!(original.semantic_goal_truth(&finished)?, PredicateTruth::True);
+    assert_eq!(
+        original.semantic_goal_truth(&finished)?,
+        PredicateTruth::True
+    );
     let wall = layout.office_walls()[0].min;
     finished.set_tile_code(wall, tile_codes::FLOOR)?;
     finished.refresh_hash();
-    assert_eq!(original.semantic_goal_truth(&finished)?, PredicateTruth::False);
+    assert_eq!(
+        original.semantic_goal_truth(&finished)?,
+        PredicateTruth::False
+    );
     assert_eq!(
         PredicateEvidence::laboratory(&finished)?.evaluate(&intent.terminal_condition)?,
         PredicateTruth::False
     );
-    assert!(original.compile_residual(IntentId::new(977), &finished, "").is_err());
+    assert!(
+        original
+            .compile_residual(IntentId::new(977), &finished, "")
+            .is_err()
+    );
     finished.set_tile_code(wall, tile_codes::SOLID_WALL)?;
     finished.refresh_hash();
-    assert_eq!(original.semantic_goal_truth(&finished)?, PredicateTruth::True);
+    assert_eq!(
+        original.semantic_goal_truth(&finished)?,
+        PredicateTruth::True
+    );
     Ok(())
 }
 
@@ -443,7 +463,10 @@ fn dining_pairs_reuse_inventory_and_install_the_complete_original_count() -> Res
     assert_eq!(analysis["allocation"].as_array().map(Vec::len), Some(6));
     assert_eq!(request.semantic_goal_truth(&source)?, PredicateTruth::False);
     let (completed, _) = execute(source, &intent)?;
-    assert_eq!(request.semantic_goal_truth(&completed)?, PredicateTruth::True);
+    assert_eq!(
+        request.semantic_goal_truth(&completed)?,
+        PredicateTruth::True
+    );
     assert_eq!(material(&completed)?, 14);
     Ok(())
 }

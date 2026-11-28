@@ -701,3 +701,80 @@ fn true_exact_reserve_can_precede_later_stable_verification() -> Result<()> {
     assert_eq!(format!("{adapter:?}"), original);
     Ok(())
 }
+
+
+#[test]
+fn staged_room_forecasts_retain_the_original_goal_across_four_explicit_reviews() -> Result<()> {
+    for connected in [false, true] {
+        let mut snapshot = scenario_snapshot(
+            if connected {
+                "starter_fortress_multilevel_resources"
+            } else {
+                "starter_fortress_resources"
+            },
+            FortressId::new(103_709),
+            false,
+        )?;
+        snapshot.graph.entities.remove(&starter::CARPENTERS);
+        write_stock(&mut snapshot, effects::STOCK_WOOD_FIELD, 0)?;
+        let mut room = room_value(connected);
+        room["planner"] = json!("provisioned_room_staged_resources_v1");
+        let request = if connected {
+            json!({
+                "template":"connected_room",
+                "planner":"connected_room_stairs_staged_resources_v1",
+                "room":room,
+                "access":{"entry":[0,2,10],"region":{"min":[0,0,9],"max":[12,12,10]}},
+            })
+        } else {
+            room
+        };
+        let raw = request.to_string();
+        let legacy_raw = raw
+            .replace("provisioned_room_staged_resources_v1", "provisioned_room_resources_v1")
+            .replace(
+                "connected_room_stairs_staged_resources_v1",
+                "connected_room_stairs_resources_v1",
+            );
+        let (source, legacy) = if connected {
+            (
+                ProjectSource::parse_connected_room(&raw)?,
+                ProjectSource::parse_connected_room(&legacy_raw)?,
+            )
+        } else {
+            (
+                ProjectSource::parse_room(&raw)?,
+                ProjectSource::parse_room(&legacy_raw)?,
+            )
+        };
+        assert_eq!(source.semantic_key(&snapshot)?, legacy.semantic_key(&snapshot)?);
+        let adapter = MemoryAdapter::new(snapshot);
+        let original = format!("{adapter:?}");
+        let current = context(&adapter);
+        let plan = prepare(&adapter, &source, &current)?;
+        let original_plan = plan.clone();
+        let (report, work) = predict(&adapter, &source, &plan, &current, 5_000)?;
+        assert_eq!(report["available"], true, "{report}");
+        assert_eq!(report["predicted_complete"], true, "{report}");
+        assert_eq!(report["predicted_goal_truth"], "true");
+        let stages = report["stages"]
+            .as_array()
+            .ok_or_else(|| invariant("staged project forecast omitted its stages"))?;
+        assert_eq!(stages.len(), 4, "{report}");
+        for (stage, expected) in stages.iter().zip([
+            "acquire_resources",
+            "produce_furniture",
+            "excavate_room",
+            "room",
+        ]) {
+            assert_eq!(stage["stage"], expected, "{report}");
+            assert_eq!(stage["predicted_stage_complete"], true, "{report}");
+        }
+        assert_eq!(work["source_forks"], 4);
+        assert_eq!(stock(&report, "WOOD")?, 0);
+        assert_eq!(stock(&report, "BED")?, 0);
+        assert_eq!(plan, original_plan);
+        assert_eq!(format!("{adapter:?}"), original);
+    }
+    Ok(())
+}
