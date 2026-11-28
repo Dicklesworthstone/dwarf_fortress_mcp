@@ -1,5 +1,9 @@
 # Implementation Status
 
+## Native Carpenter workshop site and material discovery
+
+Development source now finds the material ID and center needed to open the original Workshop MCP flow. The decoder, bounded site search and log inventory suites passed 20 CPython tests, including a child CLI with both native profiles on one loopback endpoint. Checked-in native Workshop capture vectors exercised the decoder. A fresh C++ Workshop fixture build exceeded the available memory. Workshop construction and productive furniture output on a live fortress remain open.
+
 ## Multi-level mining target discovery
 
 The read-only locator and single-window survey passed 32 CPython tests across the locator and designation client suites, including a joined loopback CLI, independent raw captures, 882 distinct origins, and changes between discovery and the exact target read. The dig engine and handler passed 5,818 assertions under GCC with UBSan and reproduced four wire vectors using SDK doubles. Live excavation through the original MCP workflow remains open.

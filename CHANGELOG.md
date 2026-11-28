@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Find the first Carpenter workshop site from observed stock and terrain
+
+The read-only workshop locator can discover ground logs from a complete operations inventory, search candidate 3×3 footprints, and return host configuration fields after verifying the same site, material and eligible carpenter in two Workshop/1.20 reads. See [workshop construction](docs/WORKSHOP_CONSTRUCTION_MCP.md).
+
 ## Unreleased — Locate a reviewable mining target across a region
 
 The dig client can search a bounded area across multiple z-levels, then reacquire the chosen target for its own designation witness. A window budget and deterministic resume position support larger searches. See [dig designation client](docs/DIG_DESIGNATION_CLIENT.md).

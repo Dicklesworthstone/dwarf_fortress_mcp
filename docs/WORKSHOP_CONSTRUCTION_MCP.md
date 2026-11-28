@@ -28,6 +28,59 @@ does not turn historical native facts into current fortress observations.
 
 ## Operator configuration
 
+### Find a Carpenter workshop site and a ground log
+
+On a paused fortress, the operator can search a region for the first usable
+combination of a 3×3 workshop footprint, an existing log, and an eligible
+carpenter. The discovery client reads the same Workshop/1.20 capture used by the
+construction profile. With `--discover-logs` it also reads the complete paged
+operations/1.4 inventory, so the operator can start without knowing an item ID.
+
+Run the discovery client in its own environment with the Workshop development
+opt-in, the operator's `DFMCP_WORKSHOP_TOKEN`, and (for automatic log discovery)
+`DFMCP_OPERATIONS_PAGED_TOKEN`. Both plugins must be available at the same
+numeric loopback endpoint. `DFMCP_WORKSHOP_ENDPOINT` defaults to
+`127.0.0.1:5000`. Provide the scope and protected areas configured for the
+intended workshop project. For example, these coordinates search eight by eight
+possible **centers**, each with a nine-tile footprint:
+
+```sh
+python3 scripts/locate_workshop_site.py --discover-logs \
+  --x 12 --y 12 --z 2 --width 8 --height 8 --max-pairs 64 \
+  --scope 0 0 0 63 63 3 --world-folder region1 --site-id 1
+```
+
+Use `--levels` for additional z-levels and repeat `--protected` for excluded
+cuboids. If candidate logs are already known, pass one or more `--item-id`
+arguments in place of `--discover-logs`. That mode needs only the Workshop
+credential. Coordinates, source names and IDs in these examples are illustrative.
+
+The inventory supplies possible IDs. Each native workshop read checks whether
+the selected item is an available plant-WOOD log on visible dry ground,
+whether every footprint tile is clear, and whether a currently eligible
+carpenter has walk-group connectivity to the center. When using the host scope,
+the worker must also lie inside it. The chosen pair is read a second time and
+must reproduce the exact capture witness. In inventory mode the clients check
+the named fortress, software, paused tick, and selected item's type, position,
+and material across both observations. Each plugin has its own generation.
+
+On `site_found`, copy `config_fields` into the host configuration below. It
+contains the selected center and item ID plus the observed source pins.
+`selection` includes the verified witness, the log's position and the eligible
+workers. The Workshop MCP session acquires a fresh observation and reviews the
+actual construction goal before any build. Discovery neither reserves the log
+nor assigns a worker.
+
+On `pair_budget_exhausted`, repeat the request with `--start-index` set to
+`next_index` and `--expect-anchor` set to the returned `anchor_sha256`.
+The default limit is 64 center/log pairs per invocation, up to 256, with one
+additional read for a successful pair. Rejection counts show which footprint,
+material, worker or scope checks failed during that page. An inventory with no
+candidate logs returns `no_candidate_logs_observed` after the verified inventory
+release.
+
+### Open the Workshop profile
+
 The explicit process environment is:
 
 ```text
