@@ -2,8 +2,8 @@
 
 `scripts/dig_designation_client.py` makes the isolated native designation handler
 usable from a POSIX development host. It adds no dependency, Rust/MCP entry,
-production runner or compatibility admission. Its fixed commands are `observe`,
-`start`, `inspect`, `query` and `cancel`. There is no resume-commit command, generic
+production runner or compatibility admission. Its commands are `survey`, `observe`,
+`start`, `inspect`, `records`, `query` and `cancel`. There is no resume-commit command, generic
 DFHack command, arbitrary Lua, automatic reconnect, background task or unpause.
 Use disposable fortresses until an exact real DFHack SDK build and live campaign
 establish compatibility and behavior.
@@ -35,6 +35,22 @@ replacement for the future Rust capability/lease/checkpoint coordinator.
 Read `DIG_DESIGNATION.md` before selecting a region. Normal mining only, at most
 8 by 8 target tiles on one level, with a complete one-cell 3D halo. The game must
 be paused. No call starts miners, advances time or actually excavates a tile.
+
+To find a 2 by 2 mining target inside a chosen window, run:
+
+```sh
+python3 scripts/dig_designation_client.py survey \
+  --x 100 --y 100 --z 20 --width 8 --height 8
+```
+
+One native terrain read covers all 49 placements in this window. Each candidate
+must pass the strict designation checks across its own complete three-level halo.
+The response lists exact rectangles in row-major order and counts rejected origins
+by blocker. An origin can count toward several blockers. `--target-width` and
+`--target-height` select other sizes that fit the window. The survey requires
+read access only. Its witness identifies the entire observed window. Run
+`observe` on a chosen rectangle for its own witness and confirmation digest.
+An empty list describes only the selected window at the reported tick.
 
 ```sh
 umask 077
@@ -145,7 +161,7 @@ is never truncated JSON. Each command writes one structured JSON result, exit 0
 on an acknowledged operation or 2 on refusal. Argument-parser syntax diagnostics
 remain on stderr. Exit 0 alone never proves a known or completed game effect.
 
-Run `python3 scripts/test_dig_designation_client.py`. Twenty-three groups execute
+Run `python3 scripts/test_dig_designation_client.py`. The tests execute
 actual Python code, POSIX custody, joined fragmented loopback TCP peers, and the
 actual CLI in child processes. Coverage includes independent file/directory sync
 failures before preparation, lost reply followed by a new connection querying the

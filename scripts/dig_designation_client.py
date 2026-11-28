@@ -729,6 +729,44 @@ def observed_result(result: dict, allow_hidden: bool) -> dict:
             'excavation_safety_proven': False, 'game_mutation_dispatched': False}
 
 
+
+def survey_result(result: dict, target_width: int, target_height: int) -> dict:
+    """Find strictly eligible origins in one verified native target-plus-halo capture."""
+    observation = result['observation']
+    window = observation['region']
+    x, y, z, width, height = region(window)
+    integer(target_width, 1, width)
+    integer(target_height, 1, height)
+    cells = {tuple(cell['coordinate']): cell for cell in observation['cells']}
+    candidates = []
+    rejected = {}
+    examined = 0
+    for top in range(y, y + height - target_height + 1):
+        for left in range(x, x + width - target_width + 1):
+            candidate = {'x': left, 'y': top, 'z': z, 'width': target_width, 'height': target_height}
+            halo = [cells[px, py, pz]
+                    for pz in range(z - 1, z + 2)
+                    for py in range(top - 1, top + target_height + 1)
+                    for px in range(left - 1, left + target_width + 1)]
+            reasons = blockers({**observation, 'region': candidate, 'cells': halo}, False)
+            examined += 1
+            if reasons:
+                for reason in reasons:
+                    rejected[reason] = rejected.get(reason, 0) + 1
+            else:
+                candidates.append(candidate)
+    return {
+        'ok': True, 'profile': 'dig/1.16', 'read_only': True, 'manifest': result['manifest'],
+        'window': window, 'window_witness': observation['witness'], 'site': observation['site'],
+        'folder': observation['folder'], 'dimensions': observation['dimensions'],
+        'tick': observation['tick'], 'sequence': observation['sequence'], 'paused': observation['paused'],
+        'target_width': target_width, 'target_height': target_height, 'allow_hidden_neighbors': False,
+        'origins_examined': examined, 'eligible_count': len(candidates), 'candidates': candidates,
+        'rejected_origin_counts_by_blocker': rejected, 'game_mutation_dispatched': False,
+        'excavation_safety_proven': False,
+    }
+
+
 def recovered_result(result: dict, dispatched: bool, prepared_replay: bool = False) -> dict:
     record = result.get('effect')
     return {'ok': True, 'profile': 'dig/1.16', 'manifest': result['manifest'], 'effect': record,
@@ -765,13 +803,17 @@ def environment(control: bool, saved_endpoint: str | None = None) -> tuple[str, 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name in ('observe', 'start', 'inspect', 'query', 'cancel'):
+    for name in ('observe', 'survey', 'start', 'inspect', 'query', 'cancel'):
         p = sub.add_parser(name)
-        if name in ('observe', 'start'):
+        if name in ('observe', 'survey', 'start'):
             for k in REGION_KEYS:
                 p.add_argument('--' + k, type=int, required=True)
+        if name == 'survey':
+            p.add_argument('--target-width', type=int, default=2)
+            p.add_argument('--target-height', type=int, default=2)
+        if name in ('observe', 'start'):
             p.add_argument('--allow-hidden-neighbors', action='store_true')
-        if name != 'observe':
+        if name not in ('observe', 'survey'):
             p.add_argument('--record', type=Path, required=True)
         if name != 'inspect':
             p.add_argument('--timeout-ms', type=int, default=10000)
@@ -811,10 +853,18 @@ def main(argv: list[str] | None = None) -> int:
                         result = finish_recovery(owner, native, False)
         else:
             selected = {k: getattr(args, k) for k in REGION_KEYS}; region(selected)
+            if args.command == 'survey':
+                integer(args.target_width, 1, selected['width'])
+                integer(args.target_height, 1, selected['height'])
             address, token = environment(args.command == 'start')
             with Client(address, token, args.timeout_ms) as client:
-                result = observed_result(client.observe(selected), args.allow_hidden_neighbors) if args.command == 'observe' else start(
-                    client, args.record, args.key, selected, args.allow_hidden_neighbors, args.expected_witness, args.confirm_plan)
+                if args.command == 'survey':
+                    result = survey_result(client.observe(selected), args.target_width, args.target_height)
+                elif args.command == 'observe':
+                    result = observed_result(client.observe(selected), args.allow_hidden_neighbors)
+                else:
+                    result = start(client, args.record, args.key, selected, args.allow_hidden_neighbors,
+                                   args.expected_witness, args.confirm_plan)
         data = canonical(result)
         require(len(data) <= MAX_OUTPUT, 'complete developer response exceeds 128 KiB; query retained intent')
         print(data.decode('ascii')); return 0

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Survey native terrain for mining targets
+
+The dig client can now identify eligible mining rectangles in a single captured window. An 8×8 survey checks all 49 placements of a 2×2 target, including the complete three-level surroundings of each placement. See [dig designation client](docs/DIG_DESIGNATION_CLIENT.md).
+
 ## Unreleased — Bind bounded clock control to the observed fortress
 
 Run/1.13 checks the save folder and site before reading the clock or changing pause state. A silent switch retires the original operation. A fresh observation can establish control of the replacement fortress.

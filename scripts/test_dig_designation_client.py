@@ -217,6 +217,83 @@ class DigClientTests(unittest.TestCase):
         value = intent(client.address)
         return d.start(client, self.path, 'dig-001', REGION, False, value['witness'], value['plan_digest'])
 
+    def test_survey_cli_reads_one_capture_without_designation_authority(self):
+        game = FakeGame()
+        with Peer(game) as peer:
+            env = {k: v for k, v in os.environ.items() if not k.startswith('DFMCP_')}
+            env.update(DFMCP_ALLOW_UNADMITTED_DIG_V1_16='1', DFMCP_DIG_TOKEN=TOKEN.decode(),
+                       DFMCP_DIG_ENDPOINT=peer.address)
+            command = [sys.executable, str(ROOT / 'scripts/dig_designation_client.py'), 'survey',
+                       '--target-width', '1', '--target-height', '1']
+            for key, value in REGION.items():
+                command.extend(['--' + key, str(value)])
+            run = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        result = json.loads(run.stdout)
+        self.assertEqual(game.calls, ['Handshake', 'ReadDesignation'])
+        self.assertEqual(result['manifest'], MANIFEST)
+        captured = d.observation(game.observation, REGION)
+        for field in ('folder', 'site', 'dimensions', 'tick', 'sequence', 'paused'):
+            self.assertEqual(result[field], captured[field])
+        self.assertEqual(result['window_witness'], hashlib.sha256(game.observation).hexdigest())
+        self.assertEqual(result['origins_examined'], 4)
+        self.assertEqual(result['candidates'], [
+            dict(REGION, x=x, y=y, width=1, height=1) for y in (15, 16) for x in (15, 16)])
+        self.assertFalse(result['game_mutation_dispatched'])
+        self.assertFalse(result['allow_hidden_neighbors'])
+        self.assertNotIn('plan_digest_for_confirmation', result)
+
+    def test_survey_crops_the_complete_3d_halo_and_reclassifies_targets(self):
+        window = dict(REGION, width=8, height=8)
+        x, y, z, width, height = d.region(window)
+        floor = (x + 2, y + 2, z)
+        hidden = (x - 1, y - 1, z - 1)
+        hazard = (x + width, y + height, z + 1)
+        def capture(selected, paused=True):
+            # Encode the exact selected coordinates independently for both a large
+            # window and each small native selection beneath it.
+            sx, sy, sz, w, h = d.region(selected)
+            raw = bytearray(b'DFMDG016' + struct.pack('>QQQIIII', 7, 5, 90, 1, 64, 64, 16))
+            raw += d.region_bytes(selected) + bytes([paused]) + d.text(b'site') + struct.pack('>H', (w + 2) * (h + 2) * 3)
+            for pz in range(sz - 1, sz + 2):
+                for py in range(sy - 1, sy + h + 1):
+                    for px in range(sx - 1, sx + w + 1):
+                        coord = (px, py, pz)
+                        if coord == hidden:
+                            raw.append(1)
+                        else:
+                            raw.append(2)
+                            raw += struct.pack('>IIIIIIHHBBB', 1, 0, 0, 0, 0, 0, 10015, 10015,
+                                               0, int(coord == hazard), int(coord != floor))
+            return d.observation(bytes(raw), selected)
+        source = {'manifest': MANIFEST, 'observation': capture(window)}
+        summary = d.survey_result(source, 2, 2)
+        expected = []
+        for top in range(y, y + height - 1):
+            for left in range(x, x + width - 1):
+                candidate = dict(window, x=left, y=top, width=2, height=2)
+                if not d.blockers(capture(candidate), False):
+                    expected.append(candidate)
+        self.assertEqual(summary['origins_examined'], 49)
+        self.assertEqual(summary['eligible_count'], 43)
+        self.assertEqual(summary['candidates'], expected)
+        self.assertEqual(summary['rejected_origin_counts_by_blocker'], {
+            'not_natural_wall': 4, 'known_visible_hazard': 1, 'unacknowledged_hidden_context': 1})
+        unpaused = d.survey_result(dict(source, observation=capture(window, False)), 2, 2)
+        self.assertEqual(unpaused['candidates'], [])
+        self.assertEqual(unpaused['rejected_origin_counts_by_blocker']['unpaused'], 49)
+
+    def test_survey_refuses_unfittable_targets_before_contact(self):
+        for width, height in [(3, 2), (2, 3), (0, 1)]:
+            with self.subTest(width=width, height=height), patch.object(d, 'environment') as environment:
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    status = d.main(['survey', '--x', '15', '--y', '15', '--z', '2', '--width', '2',
+                                     '--height', '2', '--target-width', str(width), '--target-height', str(height)])
+                self.assertEqual(status, 2)
+                self.assertFalse(json.loads(output.getvalue())['ok'])
+                environment.assert_not_called()
+
     def test_actual_cpp_vectors_and_precise_expected_readback(self):
         for name, raw in VECTORS.items():
             self.assertEqual(bytes.fromhex((ROOT / f'tests/native/dig_designation/vectors/{name}.hex').read_text()), raw)

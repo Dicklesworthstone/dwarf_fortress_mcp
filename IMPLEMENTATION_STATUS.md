@@ -1,5 +1,9 @@
 # Implementation Status
 
+## Mining target discovery from one native capture
+
+The development dig client can search an observed window for mineable rectangles, a prerequisite for the Mine2x2 live campaign. Regression cases exercise the command, strict halo projection, and preflight bounds. Live campaign verification remains open. See [dig designation client](docs/DIG_DESIGNATION_CLIENT.md).
+
 ## Bounded simulation clock source identity
 
 Development source for Run/1.13 checks the named fortress on both the observation and raw pause paths. The native fixture covers replacement between prepare and commit and during a pending stop. Compilation, fixture execution, and live qualification of this change remain outstanding. See [bounded simulation runs](docs/BOUNDED_SIMULATION_RUN.md).
