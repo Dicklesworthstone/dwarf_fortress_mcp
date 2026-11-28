@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Preserve clock ownership through an unavailable world pointer
+
+Bounded clock control checks that the underlying world still exists before consulting the save folder. The active owner can retry a pending stop if the same fortress becomes available again.
+
 ## Unreleased — Site planned rooms where the most furniture can be supplied
 
 `--minimize-missing-items` compares complete layouts by the minimum number of extra furniture items required. An existing distance or excavation objective breaks ties. The report identifies whether the search proved the stock minimum. See [automatic room layout](docs/AUTOMATIC_ROOM_LAYOUT.md).

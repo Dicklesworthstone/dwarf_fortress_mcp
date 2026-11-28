@@ -1,5 +1,9 @@
 # Implementation Status
 
+## Bounded clock source checks exercised in the native harness
+
+The Run/1.13 handler passed 559 assertions and three wire vectors against SDK and protobuf doubles, including silent fortress replacement and a temporarily missing world pointer. The shared native engine passed 393 assertions. The Python client, outcome, and recovery suites passed 52 tests. Real SDK compilation and live fortress evidence remain outstanding.
+
 ## Stock-aware room siting
 
 Inventory-only and terrain-backed room siting can minimize the shortage of distinct furniture before applying the requested geometry objective. A bounded search can return a whole-layout incumbent and report its proof status separately. New development fixtures cover complete and capped searches, competing layouts, and archived terrain. The Python integration suite has not been executed for this increment.

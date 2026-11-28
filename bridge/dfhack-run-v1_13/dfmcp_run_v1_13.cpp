@@ -43,8 +43,10 @@ std::optional<FortressSource> source;
 bool source_drifted = false;
 
 bool loaded_fortress() {
+    // Core's lifecycle flags describe the last observed world/map pointers.
+    // ReadWorldFolder dereferences the current world, including during unload.
     return Core::getInstance().isWorldLoaded() && Core::getInstance().isMapLoaded()
-        && World::isFortressMode();
+        && df::global::world != nullptr && World::isFortressMode();
 }
 FortressSource current_source() {
     const auto site = World::GetCurrentSiteId();

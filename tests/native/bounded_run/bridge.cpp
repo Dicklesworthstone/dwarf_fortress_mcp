@@ -190,6 +190,31 @@ void silent_source_replacement() {
         fake::paused = true; // Operator pauses the replacement; start the next case.
     }
 }
+void missing_world_during_transition() {
+    const auto before = prepare("world-gone-before-commit");
+    auto *world = df::global::world;
+    df::global::world = nullptr; // Core still reports the cached world/map as loaded.
+    const auto empty = run::decode_snapshot(invoke(ObserveRun, base()).observation());
+    check(!empty.loaded && !empty.clock_valid && empty.tick == 0);
+    const int unpauses = fake::unpauses;
+    invoke(CommitRun, identity(before));
+    check(record(before).phase == run::Phase::Refused && fake::unpauses == unpauses);
+    df::global::world = world;
+
+    const auto active = prepare("world-gone-while-stopping");
+    invoke(CommitRun, identity(active));
+    const int pauses = fake::pauses;
+    df::global::world = nullptr;
+    invoke(CancelRun, identity(active));
+    check(engine.active() && record(active).phase == run::Phase::Stopping);
+    check(!record(active).pause_verified && !record(active).tick_known && fake::pauses == pauses);
+    update();
+    check(engine.active() && !fake::paused && fake::pauses == pauses);
+    df::global::world = world;
+    update();
+    check(!engine.active() && record(active).pause_verified && fake::pauses == pauses + 1);
+    check(fake::unpauses == unpauses + 1 && fake::paused);
+}
 void unload_veto_and_racing_commit() {
     const auto prepared = prepare("unload-race");
     fake::on_unpause = [] {
@@ -210,6 +235,7 @@ int main() {
     generation = 41;
     std::vector<PluginCommand> commands; check(plugin_init(output, commands) == CR_OK);
     authorization_and_shapes(); bounds_and_seals(); callback_after_disconnect_and_retries();
-    cancellation_and_ambiguous_delivery(); clock_source_and_wall(); silent_source_replacement(); unload_veto_and_racing_commit();
+    cancellation_and_ambiguous_delivery(); clock_source_and_wall(); silent_source_replacement();
+    missing_world_during_transition(); unload_veto_and_racing_commit();
     std::cout << "bridge_assertions=" << assertions << '\n';
 }

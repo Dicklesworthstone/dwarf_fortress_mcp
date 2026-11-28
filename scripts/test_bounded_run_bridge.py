@@ -75,7 +75,11 @@ inline bool fail_pause = false, fail_after_unpause = false, ignore_unpause = fal
 inline std::function<void()> on_unpause;
 inline void suspended() { if (depth <= 0) throw std::logic_error("native access without suspension"); }
 }
-namespace df::global { inline bool *pause_state = &fake::paused; }
+namespace df::global {
+inline bool *pause_state = &fake::paused;
+inline int loaded_world = 0;
+inline int *world = &loaded_world;
+}
 #define DFHACK_PLUGIN(name) static_assert(true, name)
 #define DFhackCExport extern "C"
 namespace DFHack {
@@ -95,7 +99,11 @@ namespace Version { inline const char *dfhack_version() { return "fake-dfhack"; 
 namespace World {
 inline bool isFortressMode() { fake::suspended(); return fake::fortress; }
 inline std::int32_t GetCurrentSiteId() { fake::suspended(); return fake::site; }
-inline std::string ReadWorldFolder() { fake::suspended(); return fake::folder; }
+inline std::string ReadWorldFolder() {
+    fake::suspended();
+    if (!df::global::world) throw std::logic_error("ReadWorldFolder on a missing native world");
+    return fake::folder;
+}
 inline bool ReadPauseState() { fake::suspended(); return fake::paused || fake::modal; }
 inline std::int32_t ReadCurrentYear() { fake::suspended(); return fake::year; }
 inline std::uint32_t ReadCurrentTick() { fake::suspended(); return fake::tick; }
