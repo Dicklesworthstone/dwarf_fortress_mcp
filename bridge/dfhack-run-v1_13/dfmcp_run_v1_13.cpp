@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 #include "Core.h"
@@ -29,6 +30,43 @@ enum class Gate : unsigned char { Idle, Busy, Closing };
 std::atomic<Gate> gate{Gate::Idle};
 std::atomic<bool> drain_requested{false};
 
+// Run/1.13 exposes only its incarnation number. Bind that number to the
+// named fortress locally, including when DFHack supplies no lifecycle event.
+struct FortressSource {
+    std::string folder;
+    std::int32_t site;
+    bool operator==(const FortressSource &other) const {
+        return site == other.site && folder == other.folder;
+    }
+};
+std::optional<FortressSource> source;
+bool source_drifted = false;
+
+bool loaded_fortress() {
+    return Core::getInstance().isWorldLoaded() && Core::getInstance().isMapLoaded()
+        && World::isFortressMode();
+}
+FortressSource current_source() {
+    const auto site = World::GetCurrentSiteId();
+    auto folder = World::ReadWorldFolder();
+    run::require(site >= 0 && site <= INT32_MAX && !folder.empty() && folder.size() <= 512
+        && folder.find('\0') == std::string::npos, 5);
+    return {std::move(folder), static_cast<std::int32_t>(site)};
+}
+bool same_source() {
+    if (source_drifted) return false;
+    auto current = current_source();
+    if (!source) source = std::move(current);
+    else if (!(*source == current)) source_drifted = true;
+    return !source_drifted;
+}
+void reset_source() {
+    if (generation != UINT64_MAX) ++generation;
+    engine.source_changed();
+    source.reset();
+    source_drifted = false;
+}
+
 void release_idle_gate() {
     if (!engine.active()) {
         auto expected = Gate::Busy;
@@ -38,9 +76,9 @@ void release_idle_gate() {
 run::Snapshot read_native() {
     run::Snapshot value;
     value.generation = generation;
-    value.loaded = Core::getInstance().isWorldLoaded() && Core::getInstance().isMapLoaded()
-        && World::isFortressMode();
+    value.loaded = loaded_fortress();
     if (!value.loaded) return value;
+    if (!same_source()) return {}; // Internal source-loss sentinel. Never encoded.
     value.paused = World::ReadPauseState();
     const auto year = static_cast<std::int64_t>(World::ReadCurrentYear());
     const auto tick = World::ReadCurrentTick();
@@ -51,8 +89,7 @@ run::Snapshot read_native() {
 void write_native(std::uint64_t expected_generation, bool paused) {
     // Independent of read_native(): a failing read must not accidentally allow
     // the safety setter to operate on a different local-map incarnation.
-    run::require(expected_generation == generation && Core::getInstance().isWorldLoaded()
-        && Core::getInstance().isMapLoaded() && World::isFortressMode(), 4);
+    run::require(expected_generation == generation && loaded_fortress() && same_source(), 4);
     run::require(df::global::pause_state != nullptr, 5);
     World::SetPauseState(paused);
     run::require(*df::global::pause_state == paused, 5);
@@ -111,7 +148,13 @@ void check_shape(const wire::Request &in, Operation op) {
 }
 void execute(const wire::Request &in, wire::Reply &out, Operation op) {
     check_shape(in, op);
-    if (op == Operation::Observe) out.set_observation(run::encode_snapshot(engine.observe(read_native)));
+    if (op == Operation::Observe) {
+        // Retire the old incarnation outside engine callbacks. Query stays
+        // historical. An ordinary observation can bootstrap the new source.
+        if (loaded_fortress() && !same_source()) reset_source();
+        out.set_observation(run::encode_snapshot(engine.observe(read_native)));
+        out.set_bridge_generation(generation);
+    }
     else if (op == Operation::Prepare) {
         run::require(!drain_requested.load() && gate.load() != Gate::Closing, 8);
         const run::Spec spec{in.game_ticks(), in.wall_ms()};
@@ -187,8 +230,7 @@ DFhackCExport command_result plugin_onstatechange(color_ostream &, state_change_
     if (event == SC_WORLD_LOADED || event == SC_WORLD_UNLOADED
         || event == SC_MAP_LOADED || event == SC_MAP_UNLOADED) {
         CoreSuspender suspend;
-        if (generation != UINT64_MAX) ++generation;
-        engine.source_changed(); release_idle_gate();
+        reset_source(); release_idle_gate();
     }
     return CR_OK;
 }

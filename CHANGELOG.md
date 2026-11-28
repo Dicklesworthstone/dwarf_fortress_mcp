@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Bind bounded clock control to the observed fortress
+
+Run/1.13 checks the save folder and site before reading the clock or changing pause state. A silent switch retires the original operation. A fresh observation can establish control of the replacement fortress.
+
 ## Unreleased — Resume laboratory sessions and preserve clock evidence
 
 Large session handoffs can be read in digest-bound UTF-8 pages. The replay

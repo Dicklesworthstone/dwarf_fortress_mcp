@@ -1,5 +1,9 @@
 # Implementation Status
 
+## Bounded simulation clock source identity
+
+Development source for Run/1.13 checks the named fortress on both the observation and raw pause paths. The native fixture covers replacement between prepare and commit and during a pending stop. Compilation, fixture execution, and live qualification of this change remain outstanding. See [bounded simulation runs](docs/BOUNDED_SIMULATION_RUN.md).
+
 ## Unreleased — Bounded handoffs, journal compaction and run clock evidence
 
 The laboratory handoff resource checks current Observe authority and the full

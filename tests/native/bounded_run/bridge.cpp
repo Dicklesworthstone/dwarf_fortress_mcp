@@ -148,6 +148,48 @@ void clock_source_and_wall() {
     check(record(prepared).phase == run::Phase::SourceLost && !record(prepared).pause_verified && fake::pauses == pauses);
     invoke(CommitRun, identity(prepared)); check(!fake::paused); fake::paused = true;
 }
+void silent_source_replacement() {
+    for (int change = 0; change < 2; ++change) {
+        const auto prepared = prepare("silent-prepared-" + std::to_string(change));
+        const auto old_generation = generation, old_sequence = engine.sequence();
+        const int unpauses = fake::unpauses;
+        if (change == 0) ++fake::site; else fake::folder += "-next";
+        // Query is historical and does not discover the new source or touch it.
+        invoke(QueryRun, identity(prepared, false));
+        check(generation == old_generation && engine.sequence() == old_sequence);
+        invoke(CommitRun, identity(prepared));
+        check(record(prepared).phase == run::Phase::Refused && fake::unpauses == unpauses);
+        {
+            // Even a safety setter reached after an unavailable observation
+            // must not touch the replacement.
+            CoreSuspender suspended;
+            int pauses = fake::pauses;
+            bool refused = false;
+            try { write_native(old_generation, true); }
+            catch (const run::Failure &e) { refused = e.code == 4; }
+            check(refused && fake::pauses == pauses);
+        }
+        auto obs = invoke(ObserveRun, base());
+        auto next = run::decode_snapshot(obs.observation());
+        check(next.generation == obs.bridge_generation() && next.generation > old_generation);
+        check(next.sequence > old_sequence);
+        const auto active = prepare("silent-active-" + std::to_string(change));
+        invoke(CommitRun, identity(active));
+        fake::fail_pause = true;
+        invoke(CancelRun, identity(active));
+        check(engine.active() && record(active).phase == run::Phase::Stopping);
+        const int pauses = fake::pauses;
+        if (change == 0) fake::folder += "-other"; else ++fake::site;
+        fake::fail_pause = false;
+        update();
+        check(!engine.active() && record(active).phase == run::Phase::SourceLost);
+        check(!fake::paused && !record(active).pause_verified && fake::pauses == pauses);
+        invoke(QueryRun, identity(active, false));
+        invoke(CommitRun, identity(active));
+        check(fake::unpauses == unpauses + 1 && fake::pauses == pauses);
+        fake::paused = true; // Operator pauses the replacement; start the next case.
+    }
+}
 void unload_veto_and_racing_commit() {
     const auto prepared = prepare("unload-race");
     fake::on_unpause = [] {
@@ -168,6 +210,6 @@ int main() {
     generation = 41;
     std::vector<PluginCommand> commands; check(plugin_init(output, commands) == CR_OK);
     authorization_and_shapes(); bounds_and_seals(); callback_after_disconnect_and_retries();
-    cancellation_and_ambiguous_delivery(); clock_source_and_wall(); unload_veto_and_racing_commit();
+    cancellation_and_ambiguous_delivery(); clock_source_and_wall(); silent_source_replacement(); unload_veto_and_racing_commit();
     std::cout << "bridge_assertions=" << assertions << '\n';
 }

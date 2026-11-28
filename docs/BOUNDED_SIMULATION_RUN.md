@@ -55,6 +55,14 @@ must still be paused when a later query arrives.
 
 World/map changes retire preparations and mark an active run `source_lost`
 without pausing a replacement fortress. Source loss is not a verified stop.
+The plugin also checks the local save-folder name and site ID before each clock
+read and pause setter. If either changes without a lifecycle notification, an
+old preparation cannot start the replacement fortress. A running or stopping
+owner that observes the replacement records source loss. The next ObserveRun
+opens a new incarnation and retires old preparations. QueryRun reads only the
+retained record. The wire witness identifies the plugin incarnation; folder
+and site remain local to the plugin.
+
 Native records survive connection loss but not plugin unload or process death.
 Absence after restart does not prove that a prior unpause never happened.
 

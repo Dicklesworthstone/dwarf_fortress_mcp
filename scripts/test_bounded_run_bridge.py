@@ -68,6 +68,8 @@ def generate_doubles(build: Path) -> None:
 namespace fake {
 inline int depth = 0, year = 2, pauses = 0, unpauses = 0;
 inline std::uint32_t tick = 100;
+inline std::int32_t site = 7;
+inline std::string folder = "fort";
 inline bool world_loaded = true, map_loaded = true, fortress = true, paused = true, modal = false;
 inline bool fail_pause = false, fail_after_unpause = false, ignore_unpause = false;
 inline std::function<void()> on_unpause;
@@ -92,6 +94,8 @@ struct CoreSuspender { CoreSuspender() { ++fake::depth; } ~CoreSuspender() { --f
 namespace Version { inline const char *dfhack_version() { return "fake-dfhack"; } }
 namespace World {
 inline bool isFortressMode() { fake::suspended(); return fake::fortress; }
+inline std::int32_t GetCurrentSiteId() { fake::suspended(); return fake::site; }
+inline std::string ReadWorldFolder() { fake::suspended(); return fake::folder; }
 inline bool ReadPauseState() { fake::suspended(); return fake::paused || fake::modal; }
 inline std::int32_t ReadCurrentYear() { fake::suspended(); return fake::year; }
 inline std::uint32_t ReadCurrentTick() { fake::suspended(); return fake::tick; }
