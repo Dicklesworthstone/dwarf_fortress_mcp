@@ -26,6 +26,15 @@ pub(super) fn initial_sample(runtime: &mut Runtime, goal: &ProjectStockGoal) -> 
         anchor.tick.get() + goal.poll_interval_ticks()
     );
     assert_eq!(sample_count(runtime)?, 0);
+    // One census after a long interval counts only once. Preserve the ticks
+    // required by the other original samples, for both scalar and joint watches.
+    let remaining_after_next = u64::from(goal.stable_samples() - 1);
+    let latest = goal.deadline_tick() - remaining_after_next * goal.poll_interval_ticks();
+    let full_interval = u32::try_from(latest - anchor.tick.get())?;
+    assert!(first.check_interval(1).is_ok());
+    assert!(first.check_interval(full_interval).is_ok());
+    assert!(first.check_interval(full_interval + 1).is_err());
+    assert!(first.check_interval(0).is_err());
     assert_eq!(first.goal_witness, retained_witness);
     assert!(runtime.no_work_goal_json()["sample"]["last_counted_tick"].is_null());
     assert!(!runtime.project_status(goal)?.original_goal_proven);

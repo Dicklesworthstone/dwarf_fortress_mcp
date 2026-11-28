@@ -1,13 +1,38 @@
 //! A resource parent's separate clock may advance only its unchanged no-order
 //! stock watch. These typed checks cannot turn a native receipt into stock proof.
 use super::*;
+use dfmcp_core::{DfmcpError, ErrorCode};
 use dfmcp_world::PredicateTruth;
+
+#[path = "stock_sample_window.rs"]
+mod stock_sample_window;
+use stock_sample_window::SampleWindow;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StockWatchClockBasis {
     pub(crate) anchor: StateAnchor,
     pub(crate) goal_witness: Digest32,
     pub(crate) next_sample_tick: u64,
+    latest_sample_tick: u64,
+}
+
+impl StockWatchClockBasis {
+    pub(crate) fn check_interval(&self, ticks: u32) -> Result<()> {
+        if ticks == 0
+            || self
+                .anchor
+                .tick
+                .get()
+                .checked_add(u64::from(ticks))
+                .is_none_or(|end| end > self.latest_sample_tick)
+        {
+            return Err(DfmcpError::new(
+                ErrorCode::PreconditionsFailed,
+                "this stock-watch interval leaves too little time for the remaining original samples",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl Runtime {
@@ -155,17 +180,24 @@ impl Runtime {
                 "stock-watch time needs current complete stock truth with stability still outstanding",
             ));
         }
-        let next_sample_tick = counted_from
-            .get()
-            .checked_add(goal.poll_interval_ticks())
-            .filter(|tick| *tick > anchor.tick.get() && *tick <= goal.deadline_tick())
-            .ok_or_else(|| {
-                denied("the original stock cadence has no remaining bounded interval")
-            })?;
+        let window = SampleWindow::remaining(
+            anchor.tick.get(),
+            counted_from.get(),
+            goal.poll_interval_ticks(),
+            goal.stable_samples() - samples,
+            goal.deadline_tick(),
+        )
+        .ok_or_else(|| {
+            DfmcpError::new(
+                ErrorCode::VerificationTimeout,
+                "the remaining stock samples cannot fit before the original deadline",
+            )
+        })?;
         Ok(StockWatchClockBasis {
             anchor,
             goal_witness: witness,
-            next_sample_tick,
+            next_sample_tick: window.earliest,
+            latest_sample_tick: window.latest,
         })
     }
 

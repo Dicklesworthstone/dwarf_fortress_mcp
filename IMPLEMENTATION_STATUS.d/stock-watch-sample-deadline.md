@@ -1,0 +1,1 @@
+The resource-project stock clock checks the remaining sampling window during review and again at native dispatch. The isolated schedule tests cover exact deadlines, overflow and exhaustive short schedules. Scalar and portfolio adapter assertions exercise the shared basis in source. Native and live qualification remain open under `df-combined-order-clock-c8m`.

@@ -763,6 +763,14 @@ observed Run/1.13 tick. Full census work, native work and the closing parent
 checkpoint are reserved before native contact. One original foreground wall
 deadline bounds the entire call.
 
+Each proposed interval must leave enough ticks for every outstanding stock
+sample at the original cadence. For example, with three samples still due,
+a ten-tick cadence and a deadline of 130, the first interval can end no later
+than tick 110. A shorter advance remains possible. One census after a long
+advance earns at most one sample. The public recommendation aims for the next
+eligible sample within the parent and production child allowances. Prepare,
+re-review and Commit check the requested endpoint against the fresh sample count.
+
 Pending or uncertain time control withholds stock proof and production
 continuation. A successful intentional interval hides the old current sample
 while preserving its authentic counted history; it does not create another

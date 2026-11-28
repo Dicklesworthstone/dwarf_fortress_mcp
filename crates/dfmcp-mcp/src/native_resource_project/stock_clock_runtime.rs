@@ -302,24 +302,29 @@ impl Runtime {
             .target()
             .clone();
         self.validate_stock_target(&target)?;
-        if let StockClockAction::Commit { seal, confirmed } = &action {
-            if !confirmed
-                || self
+        let interval_ticks = match &action {
+            StockClockAction::Plan(request) => Some(request.game_ticks),
+            StockClockAction::Commit { seal, confirmed } => {
+                let clock = self
                     .stock_clock
                     .as_ref()
-                    .and_then(StockClock::current_review)
-                    != Some(*seal)
-            {
-                return Err(denied(
-                    "prepare and confirm the current stock-watch clock review",
-                ));
+                    .filter(|clock| *confirmed && clock.current_review() == Some(*seal))
+                    .ok_or_else(|| {
+                        denied("prepare and confirm the current stock-watch clock review")
+                    })?;
+                let active = clock
+                    .latest()
+                    .and_then(ClockView::active)
+                    .ok_or_else(|| denied("the reviewed stock-watch interval is missing"))?;
+                Some(active.entry.plan().spec().game_ticks())
             }
-        }
+            StockClockAction::Wait | StockClockAction::Cancel => None,
+        };
         let goal = self.config.goal.clone();
         // Reserve both complete censuses, final parent verification and native
         // work before any live contact. Unused reservations are not recycled.
-        let initial_sample = if forward {
-            Some(self.stock_context(work, SAMPLE_BYTES, true)?)
+        let initial_sample = if let Some(ticks) = interval_ticks {
+            Some((self.stock_context(work, SAMPLE_BYTES, true)?, ticks))
         } else {
             None
         };
@@ -338,7 +343,7 @@ impl Runtime {
         if work.remaining()?.max_bytes < journal::WORK_BYTES {
             return Err(exhausted());
         }
-        if let Some(mut sample) = initial_sample {
+        if let Some((mut sample, ticks)) = initial_sample {
             sample.budget.max_wall_millis = sample
                 .budget
                 .max_wall_millis
@@ -352,6 +357,7 @@ impl Runtime {
                     "stock clock fresh basis differs from its original source",
                 ));
             }
+            basis.check_interval(ticks)?;
             canonical.anchor = basis.anchor;
             source_context.anchor = basis.anchor;
         }
@@ -437,6 +443,9 @@ impl Runtime {
                         "native clock and fresh complete stock census do not share one paused tick",
                     ));
                 }
+                basis.check_interval(interval_ticks.ok_or_else(|| {
+                    denied("stock clock effect guard has no reviewed interval")
+                })?)?;
                 self.config.current()?;
                 work.remaining()?;
                 Ok(())
@@ -622,12 +631,13 @@ impl Runtime {
                 Some(Child::Production(child)) => {
                     match child.project_stock_clock_basis(&self.config.goal) {
                         Ok(basis) => {
+                            let allowance = narrowed(self.budget, child.budget());
                             let ticks = basis
                                 .next_sample_tick
                                 .saturating_sub(basis.anchor.tick.get())
-                                .min(self.budget.max_game_ticks)
+                                .min(allowance.max_game_ticks)
                                 .min(1200);
-                            let wall = self.budget.max_wall_millis.min(60_000);
+                            let wall = allowance.max_wall_millis.min(60_000);
                             if ticks == 0
                                 || wall == 0
                                 || clock.latest().is_none_or(|view| view.runs.len() >= 64)
@@ -647,6 +657,11 @@ impl Runtime {
                                 None
                             }
                         }
+                        Err(error) if error.code == ErrorCode::VerificationTimeout => Some((
+                            "stock_watch_stability_unreachable",
+                            "The remaining stock samples cannot fit at the original cadence before the deadline. Inspect the original goal and its timing.",
+                            "inspect",
+                        )),
                         Err(_) => Some((
                             "stock_watch_sample_required",
                             "Take a fresh complete stock sample; only True stock with unfinished stability can justify time.",
