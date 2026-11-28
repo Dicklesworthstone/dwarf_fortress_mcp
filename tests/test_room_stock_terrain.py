@@ -153,3 +153,20 @@ class StockTerrainTests(unittest.TestCase):
             run = self.command(peer, 'room-handoff')
             self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
             self.assertNotIn(b'dfmcp.room-furniture-handoff/1', run.stdout)
+
+    def test_furniture_score_precedes_observed_excavation_and_reuses_archived_map(self):
+        self.document['objective'] = 'minimum-observed-excavation/1'
+        with Peer(self.stock) as peer:
+            self.archive(peer.endpoint, floor=True)
+            run = self.command(peer, 'report', '--minimize-missing-items', '--max-missing-items', '2')
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            report = json.loads(run.stdout)
+            goal = report['stock_optimization']
+            self.assertGreater(goal['first_feasible_missing'], goal['selected_missing'])
+            self.assertEqual(goal['selected_missing'], 0)
+            self.assertTrue(goal['minimum_missing_in_domain_proven'])
+            self.assertTrue(report['optimization']['minimum_in_compiler_domain_proven'])
+            self.assertEqual(report['optimization']['observed_wall_targets'], 0)
+            self.assertEqual(goal['selected_plan_digest'], report['optimization']['selected_plan_digest'])
+            self.assertEqual(RoomFurnitureHandoff.from_json(report['room_handoff']).room_plan.request(), self.slots)
+            self.assertEqual((peer.connections, peer.releases), (1, 1))

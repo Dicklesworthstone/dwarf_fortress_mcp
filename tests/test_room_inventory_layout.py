@@ -187,3 +187,82 @@ class InventoryLayoutTests(unittest.TestCase):
         document['search'] = {'max_work': 1500}
         with self.assertRaises(WorkLimit):
             evaluate(document, raw)
+
+    def test_minimum_shortage_precedes_distance_and_preserves_one_native_capture(self):
+        document = project()
+        wanted = stock(document)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, 'layout.json')
+            path.write_bytes(canonical(document))
+            with Peer(capture(wanted)) as peer:
+                def report(*options):
+                    run = invoke('site-and-allocate', '--request-file', str(path), *options,
+                                 env=peer.environment())
+                    self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                    return json.loads(run.stdout)
+                first = report('--max-missing-items', '2')
+                self.assertEqual(first['status'], 'layout_requires_furniture')
+                self.assertNotIn('stock_optimization', first)
+                for objective in (None, MINIMUM_TARGETS_OBJECTIVE):
+                    if objective:
+                        document['objective'] = objective
+                        path.write_bytes(canonical(document))
+                    selected = report('--minimize-missing-items')
+                    goal = selected['stock_optimization']
+                    self.assertGreater(goal['first_feasible_missing'], 0)
+                    self.assertEqual(goal['selected_missing'], 0)
+                    self.assertTrue(goal['minimum_missing_in_domain_proven'])
+                    handoff = RoomFurnitureHandoff.from_json(selected['room_handoff'])
+                    self.assertEqual(handoff.room_plan.request(), wanted)
+                    self.assertEqual(goal['selected_plan_digest'], handoff.room_plan.digest)
+                    if objective:
+                        self.assertTrue(selected['optimization']['minimum_in_compiler_domain_proven'])
+                        self.assertEqual(goal['selected_plan_digest'], selected['optimization']['selected_plan_digest'])
+                self.assertEqual((peer.connections, peer.releases), (3, 3))
+
+    def test_minimum_shortage_distinguishes_stock_lower_bound_and_capped_incumbent(self):
+        document = project()
+        wanted = stock(document)
+        raw = capture(wanted, omit=[wanted.slots[1].name])
+        def run(**options):
+            return siting.evaluate(siting.prepare(canonical(document), lambda: None), raw,
+                                   Manifest(100, 'test-df', 'test-dfhack'), '127.0.0.1:5000',
+                                   minimize_missing_items=True, **options)
+
+        exact = run()
+        goal = exact['stock_optimization']
+        self.assertEqual((goal['domain_lower_bound'], goal['selected_missing']), (1, 1))
+        self.assertTrue(goal['minimum_missing_in_domain_proven'])
+        self.assertEqual(goal['stop_reason'], 'domain_lower_bound_attained')
+        self.assertEqual(exact['status'], 'layout_requires_furniture')
+        self.assertIsNone(exact['room_handoff'])
+        self.assertEqual(exact['stock_shortfall']['replenishment']['minimum_additional_items'], 1)
+        refused = run(max_missing_items=0)
+        self.assertEqual(refused['stock_optimization']['stop_reason'], 'domain_lower_bound_exceeds_allowance')
+        self.assertIsNone(refused['stock_optimization']['selected_missing'])
+        document['search'] = {'max_nodes': 2}
+        limited = run()
+        goal = limited['stock_optimization']
+        self.assertEqual(goal['selected_missing'], 2)
+        self.assertEqual(goal['stop_reason'], 'node_limit_reached')
+        self.assertFalse(goal['minimum_missing_in_domain_proven'])
+        self.assertEqual(limited['stock_shortfall']['room_plan']['plan_digest'], goal['selected_plan_digest'])
+        document['search'] = {'max_nodes': 1}
+        no_candidate = run()
+        self.assertEqual(no_candidate['status'], 'search_limit_reached')
+        self.assertIsNone(no_candidate['stock_optimization']['selected_plan_digest'])
+
+    def test_exhaustion_can_prove_a_minimum_above_the_relaxed_stock_bound(self):
+        from dataclasses import replace
+        from furniture_allocation import Request
+        document = request({'name': 'sleep', 'template': {'kind': 'dormitory', 'bed_count': 1},
+                            'item_constraints': {'bed': {'max_distance': 1}}}, size=(2, 2, 1))
+        source = solve(document).room_plan().request()
+        inventory = capture(Request(source.folder, source.site, (replace(source.slots[0], target=(9, 10, 2)),)))
+        report = siting.evaluate(siting.prepare(canonical(document), lambda: None), inventory,
+                                 Manifest(100, 'test-df', 'test-dfhack'), '127.0.0.1:5000',
+                                 minimize_missing_items=True)
+        proof = report['stock_optimization']
+        self.assertEqual((proof['domain_lower_bound'], proof['selected_missing']), (0, 1))
+        self.assertTrue(proof['minimum_missing_in_domain_proven'])
+        self.assertEqual(proof['stop_reason'], 'search_complete')

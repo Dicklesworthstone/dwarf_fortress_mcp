@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Site planned rooms where the most furniture can be supplied
+
+`--minimize-missing-items` compares complete layouts by the minimum number of extra furniture items required. An existing distance or excavation objective breaks ties. The report identifies whether the search proved the stock minimum. See [automatic room layout](docs/AUTOMATIC_ROOM_LAYOUT.md).
+
 ## Unreleased — Survey native terrain for mining targets
 
 The dig client can now identify eligible mining rectangles in a single captured window. An 8×8 survey checks all 49 placements of a 2×2 target, including the complete three-level surroundings of each placement. See [dig designation client](docs/DIG_DESIGNATION_CLIENT.md).

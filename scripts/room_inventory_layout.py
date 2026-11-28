@@ -51,9 +51,14 @@ def _domain_supply(request, profiles, candidates, work):
             'shortage': witness}
 
 
+def _shortfall_cap(maximum, minimize):
+    require(type(minimize) is bool, 'minimize_missing_items must be boolean')
+    return integer((MAX_STEPS if minimize else 0) if maximum is None else maximum, 0, MAX_STEPS)
+
+
 def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=None,
-             *, max_missing_items: int = 0) -> dict:
-    integer(max_missing_items, 0, MAX_STEPS)
+             *, max_missing_items: int | None = None, minimize_missing_items: bool = False) -> dict:
+    max_missing_items = _shortfall_cap(max_missing_items, minimize_missing_items)
     request, profiles, work = prepared
     observed = decode_operations(capture, work)
     require((observed.folder, observed.site) == (request['world_folder'], request['site']),
@@ -66,12 +71,13 @@ def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=No
     candidates, counts = inventory.eligible_items(observed, request['excluded_items'], work)
     tested = shortages = terrain_refusals = 0
 
-    def reject_site(plan: RoomPlan) -> str | None:
+    def reject_site(plan: RoomPlan) -> str | int | None:
         nonlocal tested, shortages, terrain_refusals
         slots = plan.request()
         allocation = allocate(slots, candidates, work)
         tested += 1
-        if len(slots.slots) - allocation['maximum_assignable'] > max_missing_items:
+        missing = len(slots.slots) - allocation['maximum_assignable']
+        if missing > max_missing_items:
             shortages += 1
             return 'inventory_shortage'
         if site is not None:
@@ -79,12 +85,13 @@ def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=No
             if survey['status'] == 'blocked':
                 terrain_refusals += 1
                 return 'terrain_blocked'
-        return None
+        return missing if minimize_missing_items else None
 
     supply = _domain_supply(request, profiles, candidates, work)
     domain_missing = supply['requested_slots'] - supply['maximum_assignable_in_relaxed_domain']
     if domain_missing <= max_missing_items:
-        result = layout._search(request, profiles, work, reject_site)
+        result = layout._search(request, profiles, work, reject_site,
+                                stock_floor=domain_missing if minimize_missing_items else None)
     else:
         result = {'status': 'inventory_shortage_in_domain',
                   'search': {'nodes_visited': 0, 'domain_exhausted': False,
@@ -96,6 +103,9 @@ def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=No
         plan = RoomPlan.decode(canonical(result['room_plan']), work)
         slots = plan.request()
         selection = allocate(slots, candidates, work)
+        if minimize_missing_items:
+            require(result['stock_optimization']['selected_missing'] == len(slots.slots) - selection['maximum_assignable'],
+                    'replayed allocation differs from selected stock score')
         if selection['status'] == 'allocated':
             allocation = inventory.bind_allocation(slots, selection, observed, address, manifest, work)
             handoff = RoomFurnitureHandoff(plan, allocation, checkpoint=work).json()
@@ -120,12 +130,20 @@ def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=No
               'layouts_rejected_for_inventory_shortage': shortages,
               'room_handoff': handoff, 'terrain_observed': False, 'items_reserved': False,
               'game_effect_performed': False, 'production_admitted': False}
-    if max_missing_items:
+    if minimize_missing_items:
+        report['stock_optimization'] = result.get('stock_optimization') or {
+            'objective': 'minimum-missing-furniture/1', 'domain_lower_bound': domain_missing,
+            'first_feasible_missing': None, 'selected_missing': None, 'selected_plan_digest': None,
+            'minimum_missing_in_domain_proven': False, 'stop_reason': 'domain_lower_bound_exceeds_allowance',
+            'tie_break': request.get('objective', 'first_in_deterministic_search_order')}
+    if max_missing_items or minimize_missing_items:
         report.update(max_missing_items=max_missing_items, stock_shortfall=shortfall)
     if 'optimization' in result:
         report['optimization'] = dict(result['optimization'])
         report['optimization']['scope'] += ('_within_captured_stock_shortfall_allowance'
                                             if max_missing_items else '_with_complete_captured_inventory_assignment')
+        if minimize_missing_items:
+            report['optimization']['scope'] += '_at_selected_furniture_shortage'
     if 'residual_partition' in result:
         report['residual_partition'] = result['residual_partition']
     if site is not None:
@@ -155,8 +173,8 @@ def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=No
 
 
 def acquire(raw: bytes, authority: inventory.Authority, budget: inventory.Budget, emit: str,
-            *, terrain_archive: bool = False, max_missing_items: int = 0) -> bytes:
-    integer(max_missing_items, 0, MAX_STEPS)
+            *, terrain_archive: bool = False, max_missing_items: int | None = None, minimize_missing_items: bool = False) -> bytes:
+    max_missing_items = _shortfall_cap(max_missing_items, minimize_missing_items)
     authority.guard()
 
     def guard():
@@ -176,7 +194,8 @@ def acquire(raw: bytes, authority: inventory.Authority, budget: inventory.Budget
         prepared = prepare(raw, guard)
     with inventory.InventoryClient(authority, budget) as client:
         manifest, capture = client.capture_once()
-    report = evaluate(prepared, capture, manifest, address, site, max_missing_items=max_missing_items)
+    report = evaluate(prepared, capture, manifest, address, site, max_missing_items=max_missing_items,
+                      minimize_missing_items=minimize_missing_items)
     report.update(native_capture_established=True, capture_release_verified=True)
     if emit == 'room-handoff':
         require(report['room_handoff'] is not None, 'a complete room allocation is required for export')

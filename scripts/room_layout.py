@@ -448,7 +448,9 @@ def prepare_request(raw: bytes, guard: Guard) -> tuple[dict, tuple[_Profile, ...
 
 
 def _search(request: dict, profiles: tuple[_Profile, ...], work: _Work,
-            rejection_reason: Callable[[RoomPlan], str | None] | None = None) -> dict:
+            rejection_reason: Callable[[RoomPlan], str | int | None] | None = None,
+            *, stock_floor: int | None = None) -> dict:
+    """With a stock floor, the site check returns a missing-item count or a refusal."""
     low, size = _region(request['region'], domain=True)
     regions = [_region(row) for row in request['excluded_regions']]
     forbidden = 0
@@ -485,6 +487,7 @@ def _search(request: dict, profiles: tuple[_Profile, ...], work: _Work,
     chosen: dict[int, _Candidate] = {}
     solution = None
     ranking = None
+    best_missing = first_missing = stock_plan = None
     if request.get('objective') == COST_OBJECTIVE:
         from room_layout_costs import CostRanking
         ranking = CostRanking(profiles, request, work)
@@ -494,12 +497,13 @@ def _search(request: dict, profiles: tuple[_Profile, ...], work: _Work,
 
     def search_tree(floors: int, walls: int) -> RoomPlan | None:
         nonlocal nodes, leaves, rejected, backtracks, capacity_tested, capacity_refused
+        nonlocal best_missing, first_missing, stock_plan
         work()
         if nodes >= request['search']['max_nodes']:
             raise _NodeLimit()
         nodes += 1
         if len(chosen) == len(profiles):
-            if ranking is not None:
+            if ranking is not None and (stock_floor is None or best_missing == stock_floor):
                 bound = ranking.cannot_improve(chosen, [])
                 if bound is not None:
                     trace.update(canonical(['objective_bound', bound]))
@@ -555,11 +559,23 @@ def _search(request: dict, profiles: tuple[_Profile, ...], work: _Work,
                 if not capacity['within_profile_limits']:
                     capacity_refused += 1
                     return None
-            if rejection_reason is not None:
-                reason = rejection_reason(plan)
-                if reason is not None:
-                    trace.update(canonical([reason, plan.digest]))
+            decision = rejection_reason(plan) if rejection_reason is not None else None
+            if decision is not None and (stock_floor is None or isinstance(decision, str)):
+                trace.update(canonical([decision, plan.digest]))
+                return None
+            if stock_floor is not None:
+                require(type(decision) is int and decision >= stock_floor,
+                        'site stock score violates the domain matching lower bound')
+                trace.update(canonical(['missing_items', decision, plan.digest]))
+                if first_missing is None:
+                    first_missing = decision
+                if best_missing is not None and decision > best_missing:
                     return None
+                if best_missing is None or decision < best_missing:
+                    best_missing, stock_plan = decision, plan
+                    # Geometry compares only candidates with this new shortage.
+                    if ranking is not None:
+                        ranking.best_score = None
             trace.update(bytes.fromhex(plan.digest))
             if ranking is not None:
                 ranking.consider(plan)
@@ -577,7 +593,8 @@ def _search(request: dict, profiles: tuple[_Profile, ...], work: _Work,
                 trace.update(canonical(['empty_domain', index]))
                 return None
             available.append((len(fits), index, fits))
-        if ranking is not None:
+        # A geometric bound cannot eliminate a site with better furniture supply.
+        if ranking is not None and (stock_floor is None or best_missing == stock_floor):
             bound = ranking.cannot_improve(chosen, available)
             if bound is not None:
                 trace.update(canonical(['objective_bound', bound]))
@@ -594,7 +611,7 @@ def _search(request: dict, profiles: tuple[_Profile, ...], work: _Work,
             trace.update(canonical(event))
             chosen[index] = candidate
             plan = search_tree(floors | candidate.floors, walls | candidate.walls)
-            if plan is not None and ranking is None:
+            if plan is not None and ranking is None and (stock_floor is None or best_missing == stock_floor):
                 return plan
             del chosen[index]
             backtracks += 1
@@ -606,12 +623,16 @@ def _search(request: dict, profiles: tuple[_Profile, ...], work: _Work,
         complete = True
         if ranking is not None:
             solution = ranking.best
+        elif stock_floor is not None:
+            solution = stock_plan
         status = 'layout_found' if solution is not None else 'no_layout_in_domain'
     except _NodeLimit:
         # Only a compiler-validated whole project is an incumbent. Exhausting
         # nodes can limit optimality, but never turns partial rooms into a plan.
         if ranking is not None:
             solution = ranking.best
+        elif stock_floor is not None:
+            solution = stock_plan
         status = 'layout_found' if solution is not None else 'search_limit_reached'
         trace.update(b'node_limit\0')
     work()
@@ -639,6 +660,16 @@ def _search(request: dict, profiles: tuple[_Profile, ...], work: _Work,
             'native_pathfinding_proven': False, 'existing_fort_access_proven': False,
             'items_reserved': False, 'prepared_mutation_plan_created': False,
             'game_effect_performed': False, 'production_admitted': False}
+    if stock_floor is not None:
+        attained = best_missing is not None and best_missing == stock_floor
+        body['stock_optimization'] = {
+            'objective': 'minimum-missing-furniture/1', 'domain_lower_bound': stock_floor,
+            'first_feasible_missing': first_missing, 'selected_missing': best_missing,
+            'selected_plan_digest': solution.digest if solution is not None else None,
+            'minimum_missing_in_domain_proven': solution is not None and (complete or attained),
+            'stop_reason': ('node_limit_reached' if not complete else
+                            'domain_lower_bound_attained' if attained and ranking is None else 'search_complete'),
+            'tie_break': request.get('objective', 'first_in_deterministic_search_order')}
     if ranking is not None:
         body['optimization'] = ranking.summary(complete)
         if request.get('connection_strategy') in COST_CONNECTION_STRATEGIES:

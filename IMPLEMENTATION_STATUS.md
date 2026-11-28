@@ -1,5 +1,9 @@
 # Implementation Status
 
+## Stock-aware room siting
+
+Inventory-only and terrain-backed room siting can minimize the shortage of distinct furniture before applying the requested geometry objective. A bounded search can return a whole-layout incumbent and report its proof status separately. New development fixtures cover complete and capped searches, competing layouts, and archived terrain. The Python integration suite has not been executed for this increment.
+
 ## Mining target discovery from one native capture
 
 The development dig client can search an observed window for mineable rectangles, a prerequisite for the Mine2x2 live campaign. Regression cases exercise the command, strict halo projection, and preflight bounds. Live campaign verification remains open. See [dig designation client](docs/DIG_DESIGNATION_CLIENT.md).

@@ -256,3 +256,32 @@ need the plan. After the items arrive, pass the saved plan to
 a fresh allocation for the exact selected geometry. Placement requires all
 original slots to be filled. A request without a terrain archive can plan a
 shortfall but provides no excavation handoff.
+
+### Choose the site that needs the fewest new items
+
+Use `--minimize-missing-items` to compare complete room layouts against the
+same captured inventory. The primary score counts how many distinct items would
+have to be added for every original slot to receive a compatible assignment.
+The request's geometry objective breaks ties. Without one, the first site in
+deterministic search order wins a tie.
+
+```sh
+python3 scripts/plan_rooms.py site-and-allocate \
+  --request-file rooms.json --minimize-missing-items --max-missing-items 2
+```
+
+With the new flag, the default allowance is 32 and an explicit cap still
+applies. Use `--max-missing-items 0` to require a complete allocation.
+Archived terrain requests use the same ranking after the site passes terrain
+survey. The furniture score and any geometry tie-break share one node and work
+budget.
+
+`stock_optimization` gives the relaxed domain lower bound, the first feasible
+shortage, the selected shortage, the plan digest and the reason the search
+stopped. Reaching the lower bound proves the minimum shortage. Exhausting the
+compiler domain can also prove it when the bound is optimistic. A node-limited
+search can return an incumbent with its actual shortage. Check
+`minimum_missing_in_domain_proven` before treating that count as the minimum,
+and check `optimization.minimum_in_compiler_domain_proven` separately for a
+requested geometry tie-break. Only a fully stocked project can export a
+furniture handoff.
