@@ -49,9 +49,12 @@ def _verify_target(window, exact, target):
 
 
 def search(client, domain, target_width=2, target_height=2, levels=1,
-           max_windows=64, start_window=0):
+           max_windows=64, start_window=0, *, scope=None):
     columns, rows, x_step, y_step = window_grid(
         domain, target_width, target_height, levels, max_windows, start_window)
+    if scope is not None:
+        scope.domain(domain, levels, client.address)
+        scope.manifest(client.manifest)
     total = columns * rows * levels
     end = min(start_window + max_windows, total)
     source = None
@@ -63,6 +66,9 @@ def search(client, domain, target_width=2, target_height=2, levels=1,
               'target_height': target_height, 'start_window': start_window, 'total_windows': total,
               'next_window': None, 'target': None, 'allow_hidden_neighbors': False,
               'game_mutation_dispatched': False, 'excavation_safety_proven': False}
+    if scope is not None:
+        result.update(semantic_config_sha256=scope.digest, endpoint=scope.address, mcp_target=None,
+                      spatial_observation_acquired=False)
     for index in range(start_window, end):
         level, within_level = divmod(index, rows * columns)
         row, column = divmod(within_level, columns)
@@ -73,6 +79,8 @@ def search(client, domain, target_width=2, target_height=2, levels=1,
         reply = client.observe(window)
         current = _source(reply)
         if source is None:
+            if scope is not None:
+                scope.verify_source(current)
             source = current
             sx, sy, sz = source['dimensions']
             dig.require(domain['x'] + domain['width'] < sx and domain['y'] + domain['height'] < sy
@@ -83,15 +91,25 @@ def search(client, domain, target_width=2, target_height=2, levels=1,
         origins += survey['origins_examined']
         for reason, count in survey['rejected_origin_counts_by_blocker'].items():
             blockers[reason] = blockers.get(reason, 0) + count
-        if survey['candidates']:
-            target = survey['candidates'][0]
+        target = None
+        for candidate in survey['candidates']:
+            reason = scope.blocker(candidate) if scope is not None else None
+            if reason is None:
+                target = candidate
+                break
+            blockers[reason] = blockers.get(reason, 0) + 1
+        if target is not None:
             exact = client.observe(target)
             dig.require(_source(exact) == source, 'fortress or clock changed before target review')
             obs = exact['observation']
             _verify_target(reply['observation'], obs, target)
             result.update(status='target_found', target=target, selected_window=index,
-                          window_witness=survey['window_witness'], expected_witness=obs['witness'],
-                          confirm_plan=dig.plan_for(target, False, bytes.fromhex(obs['witness'])).hex())
+                          window_witness=survey['window_witness'])
+            if scope is None:
+                result.update(expected_witness=obs['witness'],
+                              confirm_plan=dig.plan_for(target, False, bytes.fromhex(obs['witness'])).hex())
+            else:
+                result.update(mcp_target=list(dig.region(target)), native_dig_witness=obs['witness'])
             break
     else:
         result.update(status='no_eligible_target_observed' if end == total else 'window_budget_exhausted',

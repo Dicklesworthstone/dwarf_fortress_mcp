@@ -809,6 +809,7 @@ def main(argv: list[str] | None = None) -> int:
             for k in REGION_KEYS:
                 p.add_argument('--' + k, type=int, required=True)
         if name == 'locate':
+            p.add_argument('--semantic-config', type=Path, help='filter reads and candidate scheduling blocks by host config')
             p.add_argument('--levels', type=int, default=1)
             p.add_argument('--max-windows', type=int, default=64)
             p.add_argument('--start-window', type=int, default=0)
@@ -861,8 +862,13 @@ def main(argv: list[str] | None = None) -> int:
             options = (args.target_width, args.target_height, args.levels, args.max_windows, args.start_window)
             locator.window_grid(domain, *options)
             address, token = environment(False)
+            scope = None
+            if args.semantic_config is not None:
+                from dig_locator_scope import read_config
+                scope = read_config(args.semantic_config)
+                scope.domain(domain, args.levels, address)
             with Client(address, token, args.timeout_ms) as client:
-                result = locator.search(client, domain, *options)
+                result = locator.search(client, domain, *options, scope=scope)
         else:
             selected = {k: getattr(args, k) for k in REGION_KEYS}; region(selected)
             if args.command == 'survey':

@@ -1,5 +1,9 @@
 # Implementation Status
 
+## Scope-aware Mine target discovery and room siting verification
+
+Thirteen focused CPython locator tests passed across the generic and semantic-config search, including protected blocks, boundary-crossing rectangles, source mismatch and host-compatible target output. The room inventory, archived-terrain and geometry suites passed 36 tests. A separate exhaustive comparison of 24 small room searches agreed with independently allocating every compiler-accepted placement. These checks exercise planning and native read interfaces with fixtures. Original Mine excavation and first-workshop production on a live fortress remain open.
+
 ## Native Carpenter workshop site and material discovery
 
 Development source now finds the material ID and center needed to open the original Workshop MCP flow. The decoder, bounded site search and log inventory suites passed 20 CPython tests, including a child CLI with both native profiles on one loopback endpoint. Checked-in native Workshop capture vectors exercised the decoder. A fresh C++ Workshop fixture build exceeded the available memory. Workshop construction and productive furniture output on a live fortress remain open.

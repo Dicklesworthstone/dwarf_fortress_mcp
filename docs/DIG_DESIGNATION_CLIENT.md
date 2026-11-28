@@ -67,7 +67,7 @@ windows from north to south and west to east. All reads in the invocation share
 one deadline, one connection, and the same paused fortress, tick and designation
 sequence. On finding a candidate, the client reads its exact target and halo
 again and checks every observed field under the narrow request's native job
-semantics. `target_found` contains the rectangle and the exact `expected_witness`
+semantics. In standalone mode, `target_found` contains the rectangle and the exact `expected_witness`
 and `confirm_plan` for reviewing a subsequent developer-client designation.
 Discovery reads leave the game paused.
 
@@ -81,8 +81,17 @@ domain. A negative final page describes the windows read on that page.
 For the original mining MCP workflow, use the selected rectangle as
 `[x, y, z, width, height]` in the Mine goal. Obtain the `expected_observation`
 seal from the MCP session's own `fortress.observe`. The native locator checks
-terrain. The MCP host separately checks its scope, protected areas, lease and
-original plan before designation. See [original mining](SEMANTIC_DIG_DEVELOPMENT.md).
+terrain. To limit discovery to the same host policy, add `--semantic-config`
+with the path to a file containing the existing semantic-dig host configuration
+JSON. The search checks the endpoint and source pins and requires the complete
+read domain, including its halo, to fit the configured scope. It skips targets
+whose affected 16×16 scheduling blocks leave that scope or touch a protected
+area, even when the target tiles themselves are clear. The result provides
+`mcp_target` in the original MCP request format and `native_dig_witness` for
+the exact native read. A rejected placement
+does not end the search for another eligible rectangle in the window. The MCP
+session obtains its own observation and rechecks its lease and original plan
+before designation. See [original mining](SEMANTIC_DIG_DEVELOPMENT.md).
 
 ```sh
 umask 077

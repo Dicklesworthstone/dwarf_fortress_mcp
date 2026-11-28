@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Choose mining targets the original MCP host can review
+
+The dig locator accepts the semantic mining host's configuration. It checks the native source and observation scope and searches past candidates whose full scheduling blocks overlap protected terrain. It returns target coordinates for the original Mine request. See [dig designation client](docs/DIG_DESIGNATION_CLIENT.md).
+
 ## Unreleased — Find the first Carpenter workshop site from observed stock and terrain
 
 The read-only workshop locator can discover ground logs from a complete operations inventory, search candidate 3×3 footprints, and return host configuration fields after verifying the same site, material and eligible carpenter in two Workshop/1.20 reads. See [workshop construction](docs/WORKSHOP_CONSTRUCTION_MCP.md).
