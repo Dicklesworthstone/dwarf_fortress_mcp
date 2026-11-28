@@ -1,5 +1,23 @@
 # Implementation Status
 
+## Unreleased — Bounded handoffs, journal compaction and run clock evidence
+
+The laboratory handoff resource checks current Observe authority and the full
+escaped response budget on each read. Oversized packets use digest-bound pages.
+A complete packet can be exported with the replay example. See
+[resource semantics](docs/RESOURCE_URIS.md) and [client usage](docs/LAB_REPLAY_RESULTS.md).
+
+Laboratory journal compaction now schedules its next rewrite from the retained
+record count. Reopen accounts for obsolete history. The journal format and the
+byte ceiling are preserved.
+
+In the shared native bounded-run engine, a game tick below the observed high
+water mark invalidates elapsed-time reporting for the run. Safety-pause and
+predicate evidence retain their separate observations. Six C++ engine and bridge
+harnesses passed with UBSan and SDK doubles, including 11 canonical wire
+vectors. The three Python reference-client suites passed 71 tests. Real-fortress
+campaign qualification and production admission remain open.
+
 ## Unreleased — Share complete action preconditions in bounded reviews
 
 Repeated action guards can share one same-response table while preserving their

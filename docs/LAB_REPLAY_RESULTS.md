@@ -72,6 +72,22 @@ verifies the original export, then independently changes the query limit and a
 wait duration. It recomputes the calls checksum so each failure must come from
 execution comparison, localizing the changed read to `result_commitment` and the
 changed wait to `anchor_after`. `--output bundle.json` saves the untouched verified
-original. Execution evidence and remaining full-MCP limits are recorded in
+original. Add `--handoff-output handoff.json` to export the full handoff from the
+same open laboratory session. Either output can be selected independently.
+
+```sh
+python3 scripts/lab_replay_roundtrip.py target/debug/dwarf-fortress-mcp \
+  --output bundle.json --handoff-output handoff.json
+```
+
+For paged resources the client validates each session-scoped continuation, UTF-8
+byte offset, total length and SHA-256 digest. It checks the handoff packet's
+session ID, root URI and work catalog before saving it. Each complete export
+has a 32 MiB client-side limit. Both destinations must be distinct. Each file
+is staged and replaced only after the replay and its divergence checks pass.
+The handoff is a historical snapshot of that session. Replay verification
+covers the replay bundle.
+
+Execution evidence and remaining full-MCP limits are recorded in
 `IMPLEMENTATION_STATUS.md`; this profile does not complete the broader fourteen
 domain replay campaign or establish live-game determinism.

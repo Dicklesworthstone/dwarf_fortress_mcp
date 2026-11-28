@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Resume laboratory sessions and preserve clock evidence
+
+Large session handoffs can be read in digest-bound UTF-8 pages. The replay
+example can save the same session’s complete handoff with `--handoff-output`.
+Bounded, order and excavation runs preserve verified pause evidence if the game
+clock moves backwards. Long-running laboratory journals amortize compaction
+after the live record count reaches 1,024.
+
 ## Unreleased — Share repeated action guards in complete plan reviews
 
 Complete room and production reviews can reduce repeated preconditions without
