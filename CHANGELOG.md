@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Room provisioning, production recovery and search
+
+- Plan excavation for a room while sourcing a bounded furniture shortfall. [Room provisioning](CHANGELOG.d/room-stock-shortfalls.md)
+- Preserve time for every outstanding stock sample. [Stock-watch clock](CHANGELOG.d/stock-watch-sample-deadline.md)
+- Reject work-order queue rollback across recovery. [Work-order queues](CHANGELOG.d/work-order-queue-floor.md)
+- Page ranked matches against the same retained snapshot. [Laboratory search](CHANGELOG.d/lexical-search-pages.md)
+
 ## Unreleased — Forecast recovered originals in the current stage
 
 - Admit exact recovered excavation, harvesting and production originals into

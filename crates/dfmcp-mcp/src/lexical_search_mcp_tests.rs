@@ -409,3 +409,86 @@ fn public_lexical_search_uses_selected_source_time_and_preserves_current_authori
     assert!(denied.get("hits").is_none());
     Ok(())
 }
+
+
+#[test]
+fn public_lexical_pages_bind_ranked_results_to_the_original_authorized_source() -> TestResult {
+    let _serial = crate::test_serial();
+    let (session_id, initial) = open_fixture()?;
+    let session = crate::server::resolve_session(Some(session_id.clone()))?;
+    let before = {
+        let mut guard = session.lock().map_err(|_| "session poisoned")?;
+        let mut snapshot = initial;
+        for id in [1, 2, 3] {
+            let event = WorldEvent {
+                id: EventId::new(id),
+                tick: snapshot.tick,
+                kind: WorldEventKind::Announcement,
+                subject: None,
+                summary: "named historical report".to_owned(),
+                fields: BTreeMap::new(),
+            };
+            snapshot.graph.events.insert(event.id, event);
+        }
+        snapshot.cursor = snapshot.cursor.checked_next().ok_or("cursor exhausted")?;
+        snapshot.refresh_hash();
+        guard.adapter.inject_snapshot(snapshot.clone())?;
+        snapshot
+    };
+    let page = |request: &Value| {
+        parsed(&fortress_query(
+            Some(session_id.clone()),
+            Some(request.to_string()),
+        ))
+    };
+    let first = page(&json!({"mode":"search","text":"historical","limit":1}))?;
+    assert_eq!(first["ok"], true, "{first}");
+    assert_eq!(first["matched"], 3);
+    assert_eq!(first["offset"], 0);
+    assert_eq!(first["hits"][0]["event_id"], "1");
+    assert_eq!(first["hits"][0]["event_tick"], before.tick.0);
+    assert_eq!(first["hits"][0]["matched_terms"], json!(["historical"]));
+    assert_eq!(first["agent_turn"]["continuity"]["status"], "partial");
+    let mut next = first["continuation"].clone();
+    assert_eq!(next["at"], before.state_hash.to_hex());
+    next["limit"] = json!(10);
+    let after = {
+        let mut guard = session.lock().map_err(|_| "session poisoned")?;
+        let mut snapshot = before.clone();
+        snapshot.graph.events.clear();
+        snapshot.cursor = snapshot.cursor.checked_next().ok_or("cursor exhausted")?;
+        snapshot.refresh_hash();
+        guard.adapter.inject_snapshot(snapshot.clone())?;
+        snapshot
+    };
+    let mut wrong = next.clone();
+    wrong["at"] = json!(after.state_hash.to_hex());
+    assert_eq!(page(&wrong)?["error"]["code"], "stale_anchor");
+    wrong = next.clone();
+    wrong["text"] = json!("report");
+    assert_eq!(page(&wrong)?["error"]["code"], "stale_anchor");
+    let last = page(&next)?;
+    assert_eq!(last["ok"], true, "{last}");
+    assert_eq!(last["offset"], 1);
+    assert_eq!(last["returned"], 2);
+    assert_eq!(last["hits"][0]["event_id"], "2");
+    assert_eq!(last["hits"][1]["event_id"], "3");
+    assert_eq!(last["continuation"], Value::Null);
+    assert_eq!(last["truncated"], false);
+    assert_eq!(last["eligible_as_mutation_evidence"], false);
+    assert_eq!(last["agent_turn"]["continuity"]["status"], "stale");
+    assert_eq!(last["epistemic_state"], "certified_derived");
+    assert_eq!(
+        last["agent_turn"]["coverage"]["absence_proof_scope"],
+        json!([])
+    );
+    session
+        .lock()
+        .map_err(|_| "session poisoned")?
+        .grants
+        .retain(|grant| grant.capability != Capability::Query);
+    let denied = page(&next)?;
+    assert_eq!(denied["error"]["code"], "capability_denied");
+    assert!(denied.get("hits").is_none());
+    Ok(())
+}

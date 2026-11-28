@@ -438,11 +438,11 @@ fn cursor_digest(offset: u32, identity: Digest32) -> Digest32 {
     Digest32::of_bytes(&bytes)
 }
 
-fn encode_cursor(offset: u32, identity: Digest32) -> String {
+pub(crate) fn encode_cursor(offset: u32, identity: Digest32) -> String {
     format!("{PREFIX}:{offset}:{}", cursor_digest(offset, identity))
 }
 
-fn decode_cursor(token: &str, identity: Digest32) -> Result<u32> {
+pub(crate) fn decode_cursor(token: &str, identity: Digest32) -> Result<u32> {
     if token.starts_with("cont:") || token.starts_with("offset:") {
         return Err(DfmcpError::new(
             ErrorCode::CursorGap,

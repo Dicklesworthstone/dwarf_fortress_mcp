@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dfmcp_core::{
     DfmcpError, Digest32, EdgeId, EntityId, ErrorCode, FortressId, GameTick, MapCoord, MapCuboid,
-    ObservationCursor, Result,
+    ObservationCursor, Result, SessionId,
 };
 use dfmcp_intent::effects;
 use dfmcp_intent::{
@@ -3564,6 +3564,7 @@ enum QuerySpec {
     Search {
         text: String,
         limit: Option<usize>,
+        continuation: Option<String>,
     },
     Terrain {
         min: [i32; 3],
@@ -3574,6 +3575,14 @@ enum QuerySpec {
 /// Answer the structured laboratory query modes. `raw` is either the bare
 /// word `entities` or a closed JSON object naming one of the query modes.
 pub(crate) fn query(snapshot: &WorldSnapshot, raw: &str) -> Result<Json> {
+    query_for_session(snapshot, raw, SessionId::NIL)
+}
+
+pub(crate) fn query_for_session(
+    snapshot: &WorldSnapshot,
+    raw: &str,
+    session: SessionId,
+) -> Result<Json> {
     if raw.len() > MAX_QUERY_JSON_BYTES {
         return Err(DfmcpError::new(
             ErrorCode::BudgetExceeded,
@@ -3620,7 +3629,11 @@ pub(crate) fn query(snapshot: &WorldSnapshot, raw: &str) -> Result<Json> {
             limit,
             offset,
         } => observation_page(snapshot, &completeness_profile, section, limit, offset),
-        QuerySpec::Search { text, limit } => search(snapshot, &text, limit),
+        QuerySpec::Search {
+            text,
+            limit,
+            continuation,
+        } => search(snapshot, session, &text, limit, continuation.as_deref()),
         QuerySpec::Path { from, to } => path(snapshot, from, to),
         QuerySpec::Terrain { min, max } => terrain(snapshot, coord(min), coord(max)),
     }
@@ -3867,7 +3880,13 @@ fn path(snapshot: &WorldSnapshot, from: [i32; 3], to: [i32; 3]) -> Result<Json> 
     }))
 }
 
-fn search(snapshot: &WorldSnapshot, text: &str, limit: Option<usize>) -> Result<Json> {
+fn search(
+    snapshot: &WorldSnapshot,
+    session: SessionId,
+    text: &str,
+    limit: Option<usize>,
+    continuation: Option<&str>,
+) -> Result<Json> {
     let limit = limit.unwrap_or(10);
     if limit == 0
         || limit > MAX_ENTITY_PAGE
@@ -3878,15 +3897,39 @@ fn search(snapshot: &WorldSnapshot, text: &str, limit: Option<usize>) -> Result<
             "search needs non-empty text of at most {MAX_NAME_BYTES} bytes and a limit of 1..={MAX_ENTITY_PAGE}"
         )));
     }
-    let mut engine = dfmcp_world::FrankenSearchEngine::new();
-    engine.index_snapshot(snapshot)?;
-    let hits = engine.search(text, limit)?;
+    let page =
+        dfmcp_world::search::search_snapshot_page(snapshot, session, text, limit, continuation)?;
+    let next = page.continuation.as_ref().map(|token| {
+        json!({
+            "mode":"search", "text":text, "limit":limit,
+            "at":snapshot.state_hash.to_hex(), "continuation":token
+        })
+    });
+    let complete_page = page.offset == 0 && next.is_none();
     Ok(json!({
         "mode": "search",
         "text": text,
-        "returned": hits.len(),
-        "ranking": "lexical (BM25-style) over labels, kinds and field values; ties by identity",
-        "hits": hits.iter().map(|hit| json!({
+        "matched": page.matched,
+        "offset": page.offset,
+        "returned": page.hits.len(),
+        "truncated": next.is_some(),
+        "continuation": next,
+        "eligible_as_mutation_evidence": false,
+        "epistemic_state": "certified_derived",
+        "ranking": "lexical (BM25-style) over eligible entity facts, labels, kinds and retained events; ties by document identity",
+        "observation_coverage": {
+            "status": if complete_page { "complete_for_named_projection" } else { "partial" },
+            "complete_domains": if complete_page { vec!["laboratory.lexical_matches"] } else { vec![] },
+            "partial_domains": if complete_page { vec![] } else { vec!["laboratory.lexical_matches"] },
+            "scope": "indexed text from eligible entity fields and retained events through the selected tick",
+            "absence_proof_scope": [],
+            "continuation": next,
+        },
+        "hits": page.hits.iter().map(|hit| json!({
+            "generation": hit.entity_id.and_then(|id| snapshot.graph.entities.get(&id)).map(|entity| entity.generation),
+            "revision": hit.entity_id.and_then(|id| snapshot.graph.entities.get(&id)).map(|entity| entity.revision),
+            "event_tick": hit.event_id.and_then(|id| snapshot.graph.events.get(&id)).map(|event| event.tick.0),
+            "matched_terms": hit.matched_terms,
             "entity_id": hit.entity_id.map(|id| id.get().to_string()),
             "event_id": hit.event_id.map(|id| id.get().to_string()),
             "title": hit.title,

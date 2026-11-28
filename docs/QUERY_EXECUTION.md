@@ -104,6 +104,14 @@ terms. Equal scores retain canonical snapshot record order: ascending entity
 identity, then ascending retained event identity. The scorer and existing count,
 byte, token, query and result limits are unchanged.
 
+The response includes the total number of matches, the page offset and the
+number returned. When more hits remain, pass the returned `continuation`
+object as the next `fortress_query` query. It includes the original text, the
+exact retained state hash and a cursor bound to that session. The page size
+can change between calls. If the whole page cannot fit the output budget,
+lower the limit and retry the same cursor. A collected snapshot requires a new
+search on an available source.
+
 The public laboratory route rechecks current Query authority and names the
 source anchor in its normal Agent Turn. Search results are advisory retrieval
 over the supplied projection. Neither an empty result nor a known value alone

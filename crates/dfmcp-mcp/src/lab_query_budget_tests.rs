@@ -378,3 +378,25 @@ fn comparison_finalizer_never_clips_rows_or_summarizes_an_unpublished_page() -> 
     }
     Ok(())
 }
+
+#[test]
+fn lexical_page_budget_never_skips_hits_behind_a_bound_continuation() -> TestResult {
+    let (_, mut context) = fixture();
+    context.budget.max_bytes = 4096;
+    let mut payload = page("search");
+    payload["hits"] = payload
+        .as_object_mut()
+        .and_then(|object| object.remove("rows"))
+        .ok_or("missing test hits")?;
+    payload["continuation"] = json!({"mode":"search","text":"bounded","at":"exact-retained-source","continuation":"q1:16:bound"});
+    let result: Value = serde_json::from_str(&finish_response(
+        response(Ok(payload), &context, false),
+        Duration::ZERO,
+    ))?;
+    assert_eq!(result["ok"], false, "{result}");
+    assert_eq!(result["error"]["code"], "budget_exceeded");
+    assert!(result.get("hits").is_none());
+    assert!(result.get("continuation").is_none());
+    assert!(result["agent_turn"]["coverage"]["continuation"].is_null());
+    Ok(())
+}

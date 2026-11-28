@@ -197,17 +197,22 @@ pub(crate) fn finish_response(response: String, elapsed: Duration) -> String {
     if payload["ok"] != true {
         return fitted;
     }
-    let structured = matches!(
+    let bound_page = matches!(
         payload["mode"].as_str(),
         Some(
-            "structured" | "query_changes" | "condition_replay" | "history" | "forecast_originals"
+            "structured"
+                | "search"
+                | "query_changes"
+                | "condition_replay"
+                | "history"
+                | "forecast_originals"
         )
     );
     let publishable = serde_json::from_str::<Value>(&fitted).is_ok_and(|value| {
         matches!(
             value["output_budget"]["tier"].as_str(),
             Some("full" | "compact_turn")
-        ) || (!structured && value["output_budget"]["tier"] == "truncated")
+        ) || (!bound_page && value["output_budget"]["tier"] == "truncated")
     });
     let wall_expired = elapsed.saturating_add(finishing.elapsed())
         >= Duration::from_millis(
@@ -228,8 +233,8 @@ pub(crate) fn finish_response(response: String, elapsed: Duration) -> String {
     turn["continuity"]["status"] = json!("stale");
     let message = if wall_expired {
         "query and its Agent Turn exceeded the negotiated wall-time budget"
-    } else if structured {
-        "the complete structured query and Agent Turn exceed the response budget; reduce limit, fields, metrics, or graph scope"
+    } else if bound_page {
+        "the complete query page and Agent Turn exceed the response budget; reduce limit, fields, metrics, or graph scope"
     } else {
         "a complete query page and its Agent Turn exceed the response budget; narrow the request or negotiate a larger budget"
     };

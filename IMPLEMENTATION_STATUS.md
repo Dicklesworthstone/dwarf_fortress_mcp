@@ -1,5 +1,9 @@
 # Implementation Status
 
+## Unreleased — Room provisioning, production recovery and search
+
+The development room planner can keep excavation and furniture procurement on the same selected plan. The resource-project clock preserves the remaining stability schedule, and the order journal checks queue progress after restart. Laboratory search can retrieve later pages of a retained ranking. Verification details are recorded for [room siting](IMPLEMENTATION_STATUS.d/room-stock-shortfalls.md), [stock watches](IMPLEMENTATION_STATUS.d/stock-watch-sample-deadline.md), [work-order recovery](IMPLEMENTATION_STATUS.d/work-order-queue-floor.md) and [search](IMPLEMENTATION_STATUS.d/lexical-search-pages.md).
+
 ## Unreleased — Forecast recovered work without recreating action handles
 
 Default current-stage joint forecasts can select authenticated recovered

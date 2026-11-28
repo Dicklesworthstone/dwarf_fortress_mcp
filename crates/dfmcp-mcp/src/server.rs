@@ -3741,7 +3741,7 @@ fn legacy_query(
     let snapshot = guard.adapter.snapshot();
     let source_work = query_budget::admit_sources(&[snapshot], context)?;
     if mode != "summary" {
-        let mut payload = crate::lab_world::query(snapshot, mode)?;
+        let mut payload = crate::lab_world::query_for_session(snapshot, mode, guard.session_id)?;
         crate::resources::link_entity_resources(&mut payload, guard.session_id, snapshot.anchor())?;
         payload["ok"] = json!(true);
         payload["session_id"] = json!(guard.session_id.to_string());
@@ -3839,7 +3839,8 @@ fn historical_query(
         retained(&at)?
     };
     let source_work = query_budget::admit_sources(&[version], context)?;
-    let mut payload = crate::lab_world::query(version, &spec.to_string())?;
+    let mut payload =
+        crate::lab_world::query_for_session(version, &spec.to_string(), guard.session_id)?;
     payload["ok"] = json!(true);
     payload["session_id"] = json!(format!("{}", guard.session_id));
     payload["anchor"] = anchor_json(&version.anchor());
@@ -3847,7 +3848,9 @@ fn historical_query(
     payload["historical"] = json!(version.state_hash != current.state_hash);
     payload["current_anchor"] = anchor_json(&current.anchor());
     payload["source_work"] = source_work;
-    payload["epistemic_state"] = json!("observed");
+    if payload["epistemic_state"].is_null() {
+        payload["epistemic_state"] = json!("observed");
+    }
     Ok(Some(payload))
 }
 

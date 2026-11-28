@@ -541,3 +541,79 @@ fn direct_document_title_and_body_limits_remain_atomic() -> Result<(), Box<dyn s
     assert_eq!(engine.search("beforemarker", 5)?, before);
     Ok(())
 }
+
+
+#[test]
+fn paged_snapshot_search_keeps_baseline_order_and_reads_beyond_one_result_limit()
+-> Result<(), Box<dyn std::error::Error>> {
+    use dfmcp_core::{ErrorCode, SessionId};
+    use dfmcp_world::search::search_snapshot_page;
+
+    let mut snapshot = snapshot_with_fields(BTreeMap::new());
+    for id in (1..=1040).rev() {
+        let event = WorldEvent {
+            id: EventId::new(id),
+            tick: snapshot.tick,
+            kind: WorldEventKind::Announcement,
+            subject: None,
+            summary: "Urist arrives".to_owned(),
+            fields: BTreeMap::new(),
+        };
+        snapshot.graph.events.insert(event.id, event);
+    }
+    snapshot.refresh_hash();
+    let session = SessionId::new(274);
+    let mut engine = FrankenSearchEngine::new();
+    engine.index_snapshot(&snapshot)?;
+    let baseline = engine.search("Urist", 1024)?;
+    let duplicates = search_snapshot_page(&snapshot, session, "Urist urist", 10, None)?;
+    for (single, repeated) in baseline.iter().zip(&duplicates.hits) {
+        assert_eq!(single.event_id, repeated.event_id);
+        assert_eq!(single.entity_id, repeated.entity_id);
+        assert_eq!(single.score_micros * 2, repeated.score_micros);
+        assert_eq!(single.matched_terms, repeated.matched_terms);
+    }
+    let first = search_snapshot_page(&snapshot, session, "Urist", 1024, None)?;
+    assert_eq!(first.hits, baseline);
+    assert_eq!(first.matched, 1041);
+    let cursor = first.continuation.as_deref().ok_or("missing next page")?;
+    let last = search_snapshot_page(&snapshot, session, "Urist", 32, Some(cursor))?;
+    assert_eq!(last.offset, 1024);
+    assert_eq!(last.hits.len(), 17);
+    assert_eq!(last.continuation, None);
+    let events: Vec<_> = first
+        .hits
+        .iter()
+        .chain(&last.hits)
+        .filter_map(|hit| hit.event_id)
+        .collect();
+    assert_eq!(events, (1..=1040).map(EventId::new).collect::<Vec<_>>());
+    assert_eq!(
+        search_snapshot_page(&snapshot, session, "arrives", 32, Some(cursor))
+            .unwrap_err()
+            .code,
+        ErrorCode::StaleAnchor
+    );
+    assert_eq!(
+        search_snapshot_page(&snapshot, SessionId::new(275), "Urist", 32, Some(cursor))
+            .unwrap_err()
+            .code,
+        ErrorCode::StaleAnchor
+    );
+    let tampered = cursor.replacen(":1024:", ":1023:", 1);
+    assert_eq!(
+        search_snapshot_page(&snapshot, session, "Urist", 32, Some(&tampered))
+            .unwrap_err()
+            .code,
+        ErrorCode::StaleAnchor
+    );
+    snapshot.tick.0 += 1;
+    snapshot.refresh_hash();
+    assert_eq!(
+        search_snapshot_page(&snapshot, session, "Urist", 32, Some(cursor))
+            .unwrap_err()
+            .code,
+        ErrorCode::StaleAnchor
+    );
+    Ok(())
+}
