@@ -4,7 +4,7 @@ from __future__ import annotations
 from construction_receipt import Manifest, decode_operations
 import furniture_inventory as inventory
 from furniture_allocation import _maximum_matching, allocate, compatible_item
-from furniture_plan import canonical, require
+from furniture_plan import MAX_STEPS, canonical, integer, require
 import room_layout as layout
 from room_furniture_handoff import RoomFurnitureHandoff
 from room_provisioning import RoomPlan
@@ -51,7 +51,9 @@ def _domain_supply(request, profiles, candidates, work):
             'shortage': witness}
 
 
-def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=None) -> dict:
+def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=None,
+             *, max_missing_items: int = 0) -> dict:
+    integer(max_missing_items, 0, MAX_STEPS)
     request, profiles, work = prepared
     observed = decode_operations(capture, work)
     require((observed.folder, observed.site) == (request['world_folder'], request['site']),
@@ -66,12 +68,12 @@ def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=No
 
     def reject_site(plan: RoomPlan) -> str | None:
         nonlocal tested, shortages, terrain_refusals
-        allocation = allocate(plan.request(), candidates, work)
+        slots = plan.request()
+        allocation = allocate(slots, candidates, work)
         tested += 1
-        if allocation['status'] == 'shortage':
+        if len(slots.slots) - allocation['maximum_assignable'] > max_missing_items:
             shortages += 1
             return 'inventory_shortage'
-        require(allocation['status'] == 'allocated', 'unrecognized allocation outcome')
         if site is not None:
             survey, _ = site.survey(plan, work)
             if survey['status'] == 'blocked':
@@ -80,21 +82,31 @@ def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=No
         return None
 
     supply = _domain_supply(request, profiles, candidates, work)
-    if supply['shortage'] is None:
+    domain_missing = supply['requested_slots'] - supply['maximum_assignable_in_relaxed_domain']
+    if domain_missing <= max_missing_items:
         result = layout._search(request, profiles, work, reject_site)
     else:
         result = {'status': 'inventory_shortage_in_domain',
                   'search': {'nodes_visited': 0, 'domain_exhausted': False,
-                             'stop_reason': 'insufficient_distinct_furniture_for_any_layout',
+                             'stop_reason': ('inventory_shortfall_exceeds_allowance' if max_missing_items
+                                             else 'insufficient_distinct_furniture_for_any_layout'),
                              'work_limit': work.maximum, 'node_limit': request['search']['max_nodes']}}
-    handoff = survey = dig = None
+    handoff = survey = dig = shortfall = None
     if result['status'] == 'layout_found':
         plan = RoomPlan.decode(canonical(result['room_plan']), work)
         slots = plan.request()
         selection = allocate(slots, candidates, work)
-        require(selection['status'] == 'allocated', 'selected room lost its complete inventory allocation')
-        allocation = inventory.bind_allocation(slots, selection, observed, address, manifest, work)
-        handoff = RoomFurnitureHandoff(plan, allocation, checkpoint=work).json()
+        if selection['status'] == 'allocated':
+            allocation = inventory.bind_allocation(slots, selection, observed, address, manifest, work)
+            handoff = RoomFurnitureHandoff(plan, allocation, checkpoint=work).json()
+        else:
+            needs = selection['replenishment']
+            require(0 < needs['minimum_additional_items'] <= max_missing_items,
+                    'selected room exceeds the original stock shortfall allowance')
+            result['status'] = 'layout_requires_furniture'
+            shortfall = {'room_plan': plan.json(), 'furniture_request_digest': slots.digest,
+                         'maximum_assignable': selection['maximum_assignable'],
+                         'shortage': selection['shortage'], 'replenishment': needs}
         if site is not None:
             survey, dig = site.summarize(plan, work)
 
@@ -108,9 +120,12 @@ def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=No
               'layouts_rejected_for_inventory_shortage': shortages,
               'room_handoff': handoff, 'terrain_observed': False, 'items_reserved': False,
               'game_effect_performed': False, 'production_admitted': False}
+    if max_missing_items:
+        report.update(max_missing_items=max_missing_items, stock_shortfall=shortfall)
     if 'optimization' in result:
         report['optimization'] = dict(result['optimization'])
-        report['optimization']['scope'] += '_with_complete_captured_inventory_assignment'
+        report['optimization']['scope'] += ('_within_captured_stock_shortfall_allowance'
+                                            if max_missing_items else '_with_complete_captured_inventory_assignment')
     if 'residual_partition' in result:
         report['residual_partition'] = result['residual_partition']
     if site is not None:
@@ -140,7 +155,8 @@ def evaluate(prepared, capture: bytes, manifest: Manifest, address: str, site=No
 
 
 def acquire(raw: bytes, authority: inventory.Authority, budget: inventory.Budget, emit: str,
-            *, terrain_archive: bool = False) -> bytes:
+            *, terrain_archive: bool = False, max_missing_items: int = 0) -> bytes:
+    integer(max_missing_items, 0, MAX_STEPS)
     authority.guard()
 
     def guard():
@@ -160,11 +176,15 @@ def acquire(raw: bytes, authority: inventory.Authority, budget: inventory.Budget
         prepared = prepare(raw, guard)
     with inventory.InventoryClient(authority, budget) as client:
         manifest, capture = client.capture_once()
-    report = evaluate(prepared, capture, manifest, address, site)
+    report = evaluate(prepared, capture, manifest, address, site, max_missing_items=max_missing_items)
     report.update(native_capture_established=True, capture_release_verified=True)
     if emit == 'room-handoff':
         require(report['room_handoff'] is not None, 'a complete room allocation is required for export')
         result = canonical(report['room_handoff'])
+    elif emit == 'room-plan':
+        selected = report['room_handoff'] or report.get('stock_shortfall')
+        require(selected is not None, 'a complete sited room plan is required for export')
+        result = canonical(selected['room_plan'])
     elif emit == 'excavation-handoff':
         require(report['excavation_handoff'] is not None, 'site has no complete residual excavation proposal')
         result = canonical(report['excavation_handoff'])

@@ -228,3 +228,31 @@ condition and the furniture handoff remains available. Both artifacts can be
 taken directly from this single report. The two captures have independent
 provenance; matching ticks cannot attest an atomic snapshot or a restore epoch.
 The existing dig and placement workflows still require separate review.
+
+### Excavate while furniture is still being sourced
+
+Pass `--max-missing-items N` to `site-and-allocate` to allow up to N of the
+original furniture slots to await procurement. N ranges from 0 through 32 and
+defaults to 0. For example, a project awaiting one table can retain its selected
+dining room and propose excavation from the matching map capture.
+
+```sh
+python3 scripts/plan_rooms.py site-and-allocate \
+  --excavation-layout-file terrain-layout.json --max-missing-items 1 > siting.json
+```
+
+A result with `status: layout_requires_furniture` contains the entire sited
+`stock_shortfall.room_plan`, a minimum replenishment list for its fixed slots,
+and a null `room_handoff`. Where the selected terrain has remaining dig targets,
+the same report contains the matching `excavation_handoff`. The allowance is
+a feasibility threshold. The existing search order or requested geometry
+objective decides between sites within it, so an allowed shortfall can win over
+a farther fully stocked site. A limited search retains its normal proof limits.
+
+Save the plan and excavation handoff from **one report** to keep both tied to
+that selection. The CLI also supports `--emit room-plan` for callers that only
+need the plan. After the items arrive, pass the saved plan to
+`plan_rooms.py allocate --plan-file room.json --emit room-handoff`. This makes
+a fresh allocation for the exact selected geometry. Placement requires all
+original slots to be filled. A request without a terrain archive can plan a
+shortfall but provides no excavation handoff.

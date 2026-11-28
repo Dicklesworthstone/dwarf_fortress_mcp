@@ -44,9 +44,9 @@ class StockTerrainTests(unittest.TestCase):
         self.path.write_bytes(archive.encode())
         return archive, raw_map
 
-    def command(self, peer, emit='report'):
+    def command(self, peer, emit='report', *options):
         return invoke('site-and-allocate', '--excavation-layout-file', str(self.path),
-                      '--emit', emit, env=peer.environment())
+                      '--emit', emit, *options, env=peer.environment())
 
     def test_reselects_and_exports_the_same_original_room_for_stock_and_excavation(self):
         # Padding forces multiple native pages even though only two items fit the request.
@@ -73,6 +73,37 @@ class StockTerrainTests(unittest.TestCase):
                 self.assertEqual(exported.returncode, 0, exported.stdout + exported.stderr)
                 self.assertEqual(type(expected).decode(exported.stdout), expected)
             self.assertEqual((peer.connections, peer.releases), (3, 3))
+
+    def test_shortfall_allows_excavation_then_complete_allocation_of_the_exact_sited_room(self):
+        missing = self.slots.slots[1]
+        short_stock = inventory_capture(self.slots, omit=[missing.name])
+        options = ('--max-missing-items', '1')
+        with Peer(short_stock) as peer:
+            self.archive(peer.endpoint)
+            self.assertEqual(json.loads(self.command(peer).stdout)['status'], 'inventory_shortage_in_domain')
+            result = self.command(peer, 'report', *options)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            report = json.loads(result.stdout)
+            self.assertEqual(report['status'], 'layout_requires_furniture')
+            self.assertEqual(report['max_missing_items'], 1)
+            self.assertIsNone(report['room_handoff'])
+            self.assertEqual(self.command(peer, 'room-handoff', *options).returncode, 2)
+            plan = RoomPlan.decode(self.command(peer, 'room-plan', *options).stdout)
+            dig = RoomExcavationHandoff.decode(self.command(peer, 'excavation-handoff', *options).stdout)
+            self.assertEqual(dig.plan(), plan)
+            self.assertEqual(plan.json(), report['stock_shortfall']['room_plan'])
+            self.assertEqual(plan.request().digest, report['stock_shortfall']['furniture_request_digest'])
+            self.assertEqual(report['stock_shortfall']['replenishment']['additional_items_by_kind'],
+                             {missing.kind: 1})
+            self.assertEqual((peer.connections, peer.releases), (5, 5))
+            self.assertEqual(peer.methods, ['Handshake', 'ReadObservation'] * 5)
+        # A fresh census can supply the exact selected geometry with no new site search.
+        self.path.write_bytes(plan.encode())
+        with Peer(inventory_capture(plan.request())) as peer:
+            allocated = invoke('allocate', '--plan-file', str(self.path), '--emit', 'room-handoff',
+                               env=peer.environment())
+            self.assertEqual(allocated.returncode, 0, allocated.stdout)
+            self.assertEqual(RoomFurnitureHandoff.decode(allocated.stdout).room_plan, plan)
 
     def test_matching_open_floor_still_exports_exact_furniture_without_a_dig(self):
         self.document['objective'] = 'minimum-observed-excavation/1'

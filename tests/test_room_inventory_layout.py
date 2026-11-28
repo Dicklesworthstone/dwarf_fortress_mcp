@@ -152,6 +152,35 @@ class InventoryLayoutTests(unittest.TestCase):
                 self.assertEqual(run.returncode, 2)
                 self.assertEqual(peer.connections, 0)
 
+    def test_shortfall_cap_is_checked_for_the_complete_site_and_does_not_promise_stock(self):
+        document = project()
+        wanted = stock(document)
+        raw = capture(wanted, omit=[wanted.slots[1].name])
+        args = (raw, Manifest(100, 'test-df', 'test-dfhack'), '127.0.0.1:5000')
+
+        def run(cap):
+            return siting.evaluate(siting.prepare(canonical(document), lambda: None),
+                                   *args, max_missing_items=cap)
+
+        self.assertEqual(run(0)['status'], 'inventory_shortage_in_domain')
+        document['objective'] = MINIMUM_TARGETS_OBJECTIVE
+        result = run(1)
+        self.assertEqual(result['status'], 'layout_requires_furniture')
+        self.assertIsNone(result['room_handoff'])
+        self.assertGreater(result['layouts_rejected_for_inventory_shortage'], 0)
+        self.assertTrue(result['optimization']['minimum_in_compiler_domain_proven'])
+        selected = result['stock_shortfall']
+        self.assertEqual(selected['replenishment']['additional_items_by_kind'], {'bed': 1})
+        self.assertEqual(selected['maximum_assignable'], 1)
+        self.assertEqual(selected['room_plan']['plan_digest'], result['optimization']['selected_plan_digest'])
+        document['search'] = {'max_nodes': 1}
+        limited = run(1)
+        self.assertEqual(limited['status'], 'search_limit_reached')
+        self.assertIsNone(limited['stock_shortfall'])
+        for invalid in (-1, 33, True):
+            with self.assertRaises(ValueError):
+                run(invalid)
+
     def test_budget_exhaustion_cannot_become_a_shortage_or_partial_handoff(self):
         document = project()
         raw = capture(stock(document))

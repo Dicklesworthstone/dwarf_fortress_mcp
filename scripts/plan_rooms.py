@@ -153,7 +153,10 @@ def main(argv: list[str] | None = None) -> int:
         site_source.add_argument('--request-file')
         site_source.add_argument('--excavation-layout-file', help='replay the original padded map and room request')
         site_command.add_argument('--timeout-ms', type=int, default=10000)
-        site_command.add_argument('--emit', choices=('report', 'room-handoff', 'excavation-handoff'), default='report')
+        site_command.add_argument('--max-missing-items', type=int, default=0,
+            help='allow a complete room layout to await this many distinct furniture items (0..32)')
+        site_command.add_argument('--emit', choices=('report', 'room-handoff', 'excavation-handoff', 'room-plan'),
+                                  default='report')
         args = parser.parse_args(argv)
         operation = args.operation
         budget = inventory.Budget(args.timeout_ms)
@@ -166,7 +169,8 @@ def main(argv: list[str] | None = None) -> int:
             raw = read_input(args.excavation_layout_file if archived else args.request_file,
                              MAX_EXCAVATION_LAYOUT if archived else MAX_INPUT, budget)
             authority = inventory.Authority.load()
-            raw = acquire(raw, authority, budget, args.emit, terrain_archive=archived)
+            raw = acquire(raw, authority, budget, args.emit, terrain_archive=archived,
+                          max_missing_items=args.max_missing_items)
         else:
             raw = read_input(args.plan_file if imported else args.request_file,
                              MAX_PLAN_BYTES if imported else MAX_BYTES, budget)
