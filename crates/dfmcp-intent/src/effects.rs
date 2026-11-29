@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use dfmcp_core::{
     DfmcpError, Digest32, EntityId, ErrorCode, FortressId, GameTick, MapCoord, MapCuboid, Result,
 };
+use dfmcp_world::laboratory_civilian::laboratory_entity_identity;
 use dfmcp_world::terrain::{region_tiles, tile_codes, validate_region};
 use dfmcp_world::{
     CompareOp, EntityKind, EntityRecord, Fact, FactSource, Predicate, Value, WorldSnapshot,
@@ -2140,8 +2141,19 @@ impl EffectTimeline {
         let visits = self
             .population_width
             .saturating_add(self.entity_count.saturating_mul(5));
+        // Combat validates each positive squad/burrow reference through the
+        // same keyed identity lookup as the civilian census. Charge bounded
+        // BTreeMap lookup depth before inspecting any such field.
+        let identity_work = if combat {
+            let depth = u64::from(u64::BITS - self.entity_count.leading_zeros()) + 1;
+            self.population_width.saturating_mul(depth)
+        } else {
+            0
+        };
         budget.charge(if combat {
-            visits.saturating_mul(self.hostiles.len() as u64 + 1)
+            visits
+                .saturating_mul(self.hostiles.len() as u64 + 1)
+                .saturating_add(identity_work)
         } else {
             visits
         })
@@ -2274,26 +2286,49 @@ fn require_population_fields(snapshot: &WorldSnapshot, combat: bool) -> Result<(
         if !combat || !is_alive(unit, snapshot.tick) {
             continue;
         }
-        if let Some(fact) = unit.fields.get(SQUAD_FIELD)
-            && !matches!(
-                laboratory_fact_value(fact, snapshot.tick),
-                Some(Value::Entity(_) | Value::Null)
-            )
-        {
-            return Err(precondition(format!(
-                "unit {} has unavailable squad membership before combat progress",
-                unit.id.get()
-            )));
+        if let Some(fact) = unit.fields.get(SQUAD_FIELD) {
+            let qualified = match laboratory_fact_value(fact, snapshot.tick) {
+                Some(Value::Null) => true,
+                Some(Value::Entity(id)) => {
+                    laboratory_entity_identity(snapshot, *id, &EntityKind::Squad).is_some()
+                }
+                _ => false,
+            };
+            if !qualified {
+                return Err(precondition(format!(
+                    "unit {} requires a qualified current squad identity before combat progress",
+                    unit.id.get()
+                )));
+            }
         }
-        if unit.fields.iter().any(|(name, fact)| {
-            name.starts_with(BURROW_FIELD_PREFIX)
-                && !matches!(
-                    laboratory_fact_value(fact, snapshot.tick),
-                    Some(Value::Bool(_))
-                )
-        }) {
+        for (name, fact) in &unit.fields {
+            let Some(suffix) = name.strip_prefix(BURROW_FIELD_PREFIX) else {
+                continue;
+            };
+            match laboratory_fact_value(fact, snapshot.tick) {
+                Some(Value::Bool(false)) => continue,
+                Some(Value::Bool(true)) => {
+                    // Only the exact field spelling emitted by the ordinary
+                    // membership action can name a protective reference. A
+                    // false bit grants no protection and needs no live target.
+                    let id = if suffix.len() <= 20 {
+                        suffix.parse::<u64>().ok().filter(|id| {
+                            *id != 0 && suffix == id.to_string()
+                        })
+                    } else {
+                        None
+                    };
+                    if id.is_some_and(|id| {
+                        laboratory_entity_identity(snapshot, EntityId::new(id), &EntityKind::Burrow)
+                            .is_some()
+                    }) {
+                        continue;
+                    }
+                }
+                _ => {}
+            }
             return Err(precondition(format!(
-                "unit {} has unavailable burrow membership before combat progress",
+                "unit {} requires a qualified current burrow membership before combat progress",
                 unit.id.get()
             )));
         }

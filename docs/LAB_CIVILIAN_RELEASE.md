@@ -20,6 +20,13 @@ population. The entity-map keys must match their record identities. Canonical
 kind names, including reserved-name aliases, are counted consistently so an
 alias cannot hide a unit or creature from the census.
 
+The shared `laboratory_entity_identity` lookup also qualifies defense references
+for reference combat: an existing matching map key and record ID, a nonzero
+generation, and the requested canonical kind name are required. The census and
+combat therefore agree on current Squad and Burrow identities, including their
+canonical kind-name aliases; a dangling reference supplies neither a military
+role nor physical protection.
+
 The classifier consumes only facts admitted by `laboratory_fact_value`: known,
 internally consistent presence, observation time no later than the snapshot,
 and the registered `dfmcp.lab-scenario/1` or `dfmcp.reference-effects/1`

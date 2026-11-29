@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Qualify laboratory combat defense identities
+
+Reference combat resolves positive squad and burrow memberships against current
+world identities and charges the extra lookup work. Seven regression tests are
+authored and source-reviewed; final execution remains pending. See
+[implementation and evidence limits](IMPLEMENTATION_STATUS.d/2026-11-28-lab-defense-membership.md).
+
 ## Unreleased — Select a usable native Workshop site through MCP
 
 An opt-in Workshop host policy searches a bounded domain for the configured

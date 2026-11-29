@@ -12,7 +12,7 @@ use dfmcp_core::{
     DfmcpError, Digest32, EntityId, ErrorCode, FortressId, GameTick, Result, StateAnchor,
 };
 
-use crate::{EntityRecord, PredicateTruth, Value, WorldSnapshot, laboratory_fact_value};
+use crate::{EntityKind, EntityRecord, PredicateTruth, Value, WorldSnapshot, laboratory_fact_value};
 
 pub const LABORATORY_CIVILIAN_RELEASE_POLICY: &str = "dfmcp.laboratory-civilian-release/1";
 pub const MAX_LABORATORY_CIVILIANS: usize = 64;
@@ -113,6 +113,24 @@ fn identity(record: &EntityRecord) -> Option<LaboratoryEntityIdentity> {
     })
 }
 
+/// Resolve a current reference-world entity without accepting a dangling or
+/// aliased lookup key. Kind names follow canonical snapshot semantics, including
+/// reserved-name aliases; a current positive generation is still required.
+/// This lookup grants neither source eligibility nor effect authority.
+#[must_use]
+pub fn laboratory_entity_identity(
+    snapshot: &WorldSnapshot,
+    id: EntityId,
+    kind: &EntityKind,
+) -> Option<LaboratoryEntityIdentity> {
+    snapshot
+        .graph
+        .entities
+        .get(&id)
+        .filter(|record| record.id == id && record.kind.as_str() == kind.as_str())
+        .and_then(identity)
+}
+
 fn field<'a>(record: &'a EntityRecord, name: &str, tick: GameTick) -> Option<&'a Value> {
     record
         .fields
@@ -154,12 +172,7 @@ pub fn laboratory_civilian_census(
             "laboratory civilian census exceeds its complete entity-domain bound",
         ));
     }
-    let burrow = snapshot
-        .graph
-        .entities
-        .get(&selected_burrow)
-        .filter(|record| record.kind.as_str() == "burrow")
-        .and_then(identity);
+    let burrow = laboratory_entity_identity(snapshot, selected_burrow, &EntityKind::Burrow);
     let mut scope = LABORATORY_CIVILIAN_RELEASE_POLICY.as_bytes().to_vec();
     scope.push(0);
     scope.extend_from_slice(&snapshot.fortress_id.get().to_be_bytes());
@@ -217,12 +230,8 @@ pub fn laboratory_civilian_census(
                     (_, Some(Value::Entity(squad_id))) => {
                         scope.push(1);
                         scope.extend_from_slice(&squad_id.get().to_be_bytes());
-                        let squad = snapshot
-                            .graph
-                            .entities
-                            .get(squad_id)
-                            .filter(|record| record.kind.as_str() == "squad")
-                            .and_then(identity);
+                        let squad =
+                            laboratory_entity_identity(snapshot, *squad_id, &EntityKind::Squad);
                         scope.extend_from_slice(
                             &squad.map_or(0, |value| value.generation).to_be_bytes(),
                         );

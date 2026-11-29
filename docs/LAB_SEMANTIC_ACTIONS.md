@@ -1085,6 +1085,18 @@ unknown alive or squad facts remain explicit and suppress a guessed muster.
 Field absence retains the registered legacy laboratory meaning of unassigned,
 while a present unavailable squad field never establishes nonmembership.
 
+Combat consumes the same current entity-identity rule as the civilian census.
+A positive squad reference must resolve to an existing Squad; a true
+`burrow.<id>` membership must use the canonical nonzero decimal ID of an
+existing Burrow. The entity-map key, record ID, canonical kind name and positive
+generation must agree. Invalid, dangling or unavailable positive defense facts
+refuse advancement before combat arrivals, damage or deaths are applied; the
+caller discards the transaction shadow on refusal. They cannot create phantom
+defenders or make a civilian invulnerable. Qualified false memberships remain
+nonprotective even when their former burrow is absent, and dead units do not
+require or supply defense memberships. Present role and membership values must
+retain the ordinary registered laboratory provenance and observation-time checks.
+
 Threat alerts do not depend on the presence of a stock ledger or any living
 dwarves. Unknown arrival times remain unknown. Unknown hostility or status
 produces a threat-coverage warning, including how many creatures are known

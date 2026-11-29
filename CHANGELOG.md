@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Require real defense memberships in laboratory combat
+
+Combat now shares the civilian census's current squad and burrow identity rules,
+so dangling assignments cannot create soldiers or physical protection. See
+[behavior and compatibility](CHANGELOG.d/2026-11-28-lab-defense-membership.md).
+
 ## Unreleased — Search for a usable Carpenter workshop site
 
 The new bounded site-search configuration lets the Workshop MCP workflow skip
