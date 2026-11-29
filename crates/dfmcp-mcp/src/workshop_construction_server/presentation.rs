@@ -259,6 +259,13 @@ fn next_step(
     }
     let observed = &result["observation"];
     if observed.is_null() {
+        if result["site_search"]["complete_negative"] == true {
+            return (
+                "fortress_explain",
+                args,
+                "Every center in the configured search domain was checked at one paused source frontier without an eligible offer. Inspect the recorded blockers before changing game state or operator site/material policy.",
+            );
+        }
         return (
             "fortress_observe",
             args,

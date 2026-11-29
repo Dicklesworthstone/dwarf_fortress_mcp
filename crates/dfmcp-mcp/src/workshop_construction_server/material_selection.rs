@@ -7,6 +7,24 @@ use dfmcp_core::Result;
 
 impl Runtime {
     pub(super) fn observe_material(&mut self, work: &mut Work) -> Result<()> {
+        if self.config.site_search.is_some() {
+            self.observation = None;
+            self.site_search = None;
+            self.guard.selection = None;
+            let outcome = self.config.discover_site(work, self.mode);
+            self.authority_tick = self.authority_tick.max(work.context.anchor.tick.get());
+            let outcome = outcome?;
+            self.anchor = Some(
+                outcome
+                    .selected
+                    .as_ref()
+                    .map_or_else(|| anchor(&outcome.anchor), anchor),
+            );
+            self.guard.selection = outcome.selected.as_ref().map(|capture| capture.selection());
+            self.observation = outcome.selected;
+            self.site_search = Some(outcome.report);
+            return Ok(());
+        }
         let selection = match &mut self.tree_material {
             Some(donor) => donor.refresh(&self.config, work)?,
             None => self

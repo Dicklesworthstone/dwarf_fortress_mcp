@@ -1,5 +1,13 @@
 # Implementation Status
 
+## Unreleased — Select a usable native Workshop site through MCP
+
+An opt-in Workshop host policy searches a bounded domain for the configured
+log, confirms the first eligible site with a second exact native read, and
+feeds that capture into the ordinary immutable Workshop plan. Recovery retains
+the original selected site. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-11-28-mcp-workshop-site-search.md).
+
 ## Unreleased — Advance completed room excavation to furnishing
 
 New explicit staged room v2 planners subtract already completed terrain from

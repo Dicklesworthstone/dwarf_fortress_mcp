@@ -9,9 +9,10 @@ Operations use dotted semantic tags; directly callable MCP tool names use
 underscores, for example `fortress_open_session` and `fortress_commit`.
 No tool accepts a path, endpoint, native address, arbitrary command or Lua.
 
-The operator pins one fixed 3x3 Carpenter workshop center. The original profile
-pins a candidate log; the opt-in Tree material profile below discovers new log
-candidates from acknowledged Tree/1.21 custody.
+The operator pins a fixed 3x3 Carpenter workshop center or a bounded domain of
+possible centers. The original and bounded site-search profiles pin a candidate
+log; the opt-in Tree material profile below discovers new log candidates from
+acknowledged Tree/1.21 custody at one fixed center.
 `open_session(mode="control")` and `observe` expose the actual workshop/1.20
 source, all nine floor witnesses, exact material, bounded complete worker census,
 eligibility blockers and a witness-bound material handle. This is bounded
@@ -78,6 +79,66 @@ additional read for a successful pair. Rejection counts show which footprint,
 material, worker or scope checks failed during that page. An inventory with no
 candidate logs returns `no_candidate_logs_observed` after the verified inventory
 release.
+
+### Let the MCP owner choose a site inside a bounded domain
+
+When a ground log is known but a usable center is not, the MCP owner can perform
+the search directly. Use the same source, material and authority fields shown
+below, replace the schema with `dfmcp.workshop-site-search-mcp-development/1`, and
+add `center_extent`:
+
+```json
+{
+  "schema": "dfmcp.workshop-site-search-mcp-development/1",
+  "center": [12, 12, 2],
+  "center_extent": [8, 8, 1],
+  "item_id": 42
+}
+```
+
+This fragment replaces those fields in the complete configuration; it is not a
+standalone configuration. `center` is the inclusive origin and `center_extent`
+gives positive x/y/z counts. Their product may not exceed **64 centers**. Every
+complete 3×3 footprint in the domain must fit the pinned map and host scope.
+Protected regions still exclude candidate footprints and the exact material.
+An observed eligible carpenter must lie inside the host scope.
+
+Opening a new control session searches centers in z/y/x order, choosing the
+first eligible one for the pinned log. A later `fortress_observe` repeats this
+bounded search only while no immutable Workshop original exists. Each search
+uses one native connection and only `ReadWorkshop` after its handshake. All
+captures must agree on the fortress, software, generation, dimensions, paused
+tick, intervention sequence, allocator horizons, building/zone counts and
+native retention summary. The selected complete capture is read again and must
+match exactly. Source drift refuses the search and withdraws the offer.
+
+The response includes `site_search`, with the exact domain and source frontier,
+candidate/read counts, rejection counts and selected center/witness. A found
+site becomes the ordinary `observation`; the existing `carpenters` Plan request
+selects its exact witness and material handle. Normal native preparation then
+revalidates that exact capture, and construction still requires the independent
+review and Commit. Search itself prepares no native operation, writes no game
+state, reserves no log and assigns no worker.
+
+If every configured center is rejected, `observation` remains null and
+`complete_negative` is true. This result describes only the bounded domain and
+pinned log at the observed frontier. The Agent Turn recommends inspecting the
+recorded blockers. A new observation is useful after relevant game state has
+changed; repeated calls do not enlarge the domain or discover another material.
+
+The whole search prepays one logical allowance of `(center_count + 2) MiB` for
+connection, candidate reads and winner confirmation. Its wall deadline and
+remaining allowance only shrink. The normal 128 MiB request default covers the
+maximum search and original custody initialization; a smaller explicit budget
+can refuse before native contact. Existing output, native capture and worker
+bounds remain in force.
+
+Recovery never runs site discovery. The original selection comes from the
+retained immutable plan and must still match the pinned log and lie inside the
+operator's domain. A center outside that domain cannot be imported, and the
+original native key cannot be replaced. Fixed-center and Tree material schemas
+reject `center_extent`, including null; this search schema accepts a pinned log
+and cannot be combined with Tree material discovery.
 
 ### Open the Workshop profile
 

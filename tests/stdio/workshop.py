@@ -120,6 +120,8 @@ class Peer:
         self.drop_commit = False
         self.active = None
         self.writer_count = 0
+        self.site_search = False
+        self.no_eligible_site = False
         self.thread = threading.Thread(target=self.run, name="owned-workshop-peer")
         self.thread.start()
 
@@ -165,8 +167,15 @@ class Peer:
                         raw += number(12, 0) + number(13, int(self.record is not None))
                         if op == 1:
                             assert set(request) == {1, 2, 3, 4, 5, 6, 7, 8}
-                            assert [request[t] for t in (5, 6, 7, 8)] == [42, 15, 15, 2]
                             capture = bytearray(VECTORS["capture"])
+                            if self.site_search:
+                                assert request[5] == 42 and request[6] in (14, 15)
+                                assert [request[t] for t in (7, 8)] == [15, 2]
+                                capture[82:86] = request[6].to_bytes(4, "big")
+                                if request[6] == 14 or self.no_eligible_site:
+                                    capture[74] = 0
+                            else:
+                                assert [request[t] for t in (5, 6, 7, 8)] == [42, 15, 15, 2]
                             if self.record and self.stale:
                                 if self.stale == "worker":
                                     capture[-2] = 0
@@ -577,6 +586,70 @@ class WorkshopStdioTests(unittest.TestCase):
         self.assertEqual(retained["result"]["original"]["review_seal"], original["review_seal"])
         self.assertFalse(retained["result"]["original"]["dispatch_started"])
 
+    def test_bounded_site_search_selects_then_preserves_exact_original_on_recovery(self):
+        self.peer.site_search = True
+        value = config(self.directory, self.peer,
+                       schema="dfmcp.workshop-site-search-mcp-development/1",
+                       center=[14, 15, 2], center_extent=[2, 1, 1])
+        client = self.client(value)
+        opened = client.open()
+        self.assertTrue(opened["result"]["ok"], opened)
+        sid = opened["agent_turn"]["session_id"]
+        search = opened["result"]["site_search"]
+        self.assertEqual(search["status"], "site_found")
+        self.assertEqual(search["selected_center"], [15, 15, 2])
+        self.assertEqual(search["centers_checked"], 2)
+        self.assertEqual(search["native_capture_reads"], 3)
+        self.assertEqual(search["rejected_center_counts"]["footprint_not_free"], 1)
+        self.assertEqual(self.peer.calls, [0, 1, 1, 1])
+        self.assertEqual(self.peer.writer_count, 0)
+        planned = client.execute_next(opened)
+        self.assertTrue(planned["result"]["ok"], planned)
+        original = planned["result"]["original"]
+        self.assertEqual(original["source"]["selection"]["center"], [15, 15, 2])
+        committed = client.execute_next(planned)
+        self.assertTrue(committed["result"]["ok"], committed)
+        completed = client.execute_next(committed)
+        self.assertTrue(completed["result"]["original"]["fresh_completion_proven"], completed)
+        pin = completed["result"]["acknowledged"]
+        self.assertEqual(self.peer.writer_count, 1)
+        client.tool("cancel", session_id=sid, scope="session")
+        client.close()
+        calls = len(self.peer.calls)
+        recovery_value = {**value, "initialize": False, "acknowledged": pin}
+        recovered = self.client(recovery_value, "search-offline")
+        historical = recovered.open("offline")
+        self.assertTrue(historical["result"]["ok"], historical)
+        self.assertEqual(historical["result"]["original"]["plan_digest"], original["plan_digest"])
+        self.assertEqual(historical["result"]["original"]["source"]["selection"]["center"], [15, 15, 2])
+        self.assertIsNone(historical["result"]["site_search"])
+        self.assertEqual(len(self.peer.calls), calls)
+        recovered.close()
+        # A changed operator domain cannot import an arbitrary retained center.
+        outside = self.client({**recovery_value, "center": [16, 15, 2]}, "search-outside")
+        rejected = outside.open("offline")
+        self.assertFalse(rejected["result"]["ok"], rejected)
+        self.assertEqual(len(self.peer.calls), calls)
+
+    def test_bounded_site_search_complete_negative_has_no_plan_or_effect(self):
+        self.peer.site_search = True
+        self.peer.no_eligible_site = True
+        client = self.client(config(self.directory, self.peer,
+            schema="dfmcp.workshop-site-search-mcp-development/1",
+            center=[14, 15, 2], center_extent=[2, 1, 1]))
+        opened = client.open()
+        self.assertTrue(opened["result"]["ok"], opened)
+        result = opened["result"]
+        self.assertIsNone(result["observation"])
+        self.assertIsNone(result["original"])
+        self.assertTrue(result["site_search"]["complete_negative"])
+        self.assertEqual(result["site_search"]["centers_checked"], 2)
+        self.assertEqual(opened["agent_turn"]["recommendations"][0]["tool"], "fortress_explain")
+        explained = client.execute_next(opened)
+        self.assertTrue(explained["result"]["ok"], explained)
+        self.assertEqual(self.peer.calls, [0, 1, 1])
+        self.assertEqual(self.peer.writer_count, 0)
+
 def main():
     global BINARY, LOGS, VECTORS, SERVER_ARGS
     parser = argparse.ArgumentParser(description=__doc__)
@@ -618,7 +691,7 @@ def main():
     print(json.dumps({"schema": "dfmcp.workshop-stdio-component/1", "tests": result.testsRun,
         "failed": len(result.failures), "errors": len(result.errors), "skipped": len(result.skipped),
         "actual_modern_stdio": True, "loopback_peers_are_doubles": True, "live_game": False}))
-    raise SystemExit(0 if result.wasSuccessful() and result.testsRun == 7 and not result.skipped else 1)
+    raise SystemExit(0 if result.wasSuccessful() and result.testsRun == 9 and not result.skipped else 1)
 
 
 if __name__ == "__main__":

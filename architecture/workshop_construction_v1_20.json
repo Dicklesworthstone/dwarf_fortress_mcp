@@ -282,6 +282,8 @@
     "crates/dfmcp-mcp/src/workshop_construction_server/clock_config_tests.rs",
     "crates/dfmcp-mcp/src/workshop_construction_server/clock_presentation_tests.rs",
     "crates/dfmcp-mcp/src/workshop_construction_server/material_selection.rs",
+    "crates/dfmcp-mcp/src/workshop_construction_server/site_search.rs",
+    "crates/dfmcp-mcp/src/workshop_construction_server/site_search_tests.rs",
     "crates/dfmcp-mcp/src/workshop_construction_server/tree_material.rs",
     "crates/dfmcp-mcp/src/workshop_construction_server/tree_material_tests.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server.rs",
@@ -377,7 +379,7 @@
     "canonical_world_adapter": false,
     "canonical_anchor": null,
     "canonical_continuity": "unestablished",
-    "candidate_policy": "operator-pinned log or opt-in acknowledged Tree supply; one fixed 3x3 Carpenter footprint, selected by an exact observed opaque material handle",
+    "candidate_policy": "operator-pinned log at one fixed center or a closed bounded center domain; opt-in acknowledged Tree supply at one fixed center; exact observed witness-bound material selection",
     "source_acceptance_is_admission": false,
     "new_keys_after_original": false,
     "checkpoint_default": "required",
@@ -414,7 +416,7 @@
     "adapter_rust_cases": 24,
     "mcp_unit_cases": 10,
     "rust_stdio_cases": 3,
-    "python_stdio_cases": 7,
+    "python_stdio_cases": 9,
     "python_inventory_cases": 11,
     "native_scenarios": 13,
     "compiled_mutants": 12,
@@ -441,7 +443,8 @@
     "staged_server_cases": 7,
     "gameplay_cli_python_cases": 3,
     "project_mcp_cases": 9,
-    "project_template_mcp_cases": 5
+    "project_template_mcp_cases": 5,
+    "site_search_mcp_cases": 8
   },
   "shared_native_engine": {
     "source": "bridge/common/one_attempt_native.h",
@@ -741,5 +744,49 @@
     "parent_injected_donor_connection_or_progress_failure_stickily_fences": true,
     "workshop_material_qualification_and_selection_latch_unchanged": true,
     "original_tree_descriptor_is_current_supply_or_permission": false
+  },
+  "site_search_consumer": {
+    "configuration_schema": "dfmcp.workshop-site-search-mcp-development/1",
+    "report_schema": "dfmcp.workshop-site-search/1",
+    "maximum_centers": 64,
+    "domain": "operator center plus positive center_extent; complete footprints inside pinned map and host scope",
+    "candidate_order": "z_then_y_then_x",
+    "material": "one operator-pinned log; no Tree donor search",
+    "native_search_methods": [
+      "Handshake",
+      "ReadWorkshop"
+    ],
+    "native_connections_per_search": 1,
+    "complete_allowance": "(center_count + 2) MiB prepaid before native contact",
+    "default_request_bytes": 134217728,
+    "shrinking_deadline_and_allowance": true,
+    "source_frontier": [
+      "fortress",
+      "software",
+      "generation",
+      "map_dimensions",
+      "paused_tick",
+      "intervention_sequence",
+      "next_building_id",
+      "next_job_id",
+      "building_count",
+      "zone_count",
+      "native_retention_summary"
+    ],
+    "selected_confirmation": "exact complete capture repeated on the same connection",
+    "host_qualification": [
+      "scope",
+      "protected footprints and material",
+      "eligible carpenter inside scope"
+    ],
+    "full_negative": "no_eligible_site_observed within the exact configured domain and pinned material only",
+    "plan_kind": "carpenters",
+    "plan_and_native_prepare_revalidation_unchanged": true,
+    "recovery_selection": "retained immutable original, within the configured domain and pinned material",
+    "recovery_rediscovery": false,
+    "search_prepares_or_dispatches_game_mutation": false,
+    "native_protocols_unchanged": true,
+    "public_tools_added": false,
+    "production_admitted": false
   }
 }

@@ -29,7 +29,7 @@ SOURCES = [
     *[TREE + name for name in ("mod.rs", "journal.rs", "material_origin.rs", "rpc.rs", "tests.rs", "journal_tests.rs")],
     "tests/native/tree_harvest/vectors.json",
     MCP + "lib.rs", MCP + "workshop_construction_server.rs",
-    *[MCP + "workshop_construction_server/" + name for name in ("runtime.rs", "project.rs", "project_tests.rs", "project_template.rs", "project_template_tests.rs", "production_handoff.rs", "production_handoff_tests.rs", "presentation.rs", "tests.rs", "clock.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "material_selection.rs", "tree_material.rs", "tree_material_tests.rs")],
+    *[MCP + "workshop_construction_server/" + name for name in ("runtime.rs", "project.rs", "project_tests.rs", "project_template.rs", "project_template_tests.rs", "production_handoff.rs", "production_handoff_tests.rs", "presentation.rs", "tests.rs", "clock.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "material_selection.rs", "site_search.rs", "site_search_tests.rs", "tree_material.rs", "tree_material_tests.rs")],
     MCP + "tree_harvest_server.rs",
     *[MCP + "tree_harvest_server/" + name for name in ("runtime.rs", "clock.rs", "project.rs", "project_handoff.rs", "project_tests.rs")],
     MCP + "bin/dfmcp-workshop-v1-20-dev-server.rs", "crates/dfmcp-mcp/tests/workshop_construction_stdio.rs",
@@ -147,6 +147,7 @@ def check(root: Path = ROOT) -> dict:
         "tree_material_adapter_rust_cases": text[ADAPTER + "tree_material_tests.rs"].count("#[test]"),
         "production_origin_adapter_rust_cases": text[ADAPTER + "production_origin_tests.rs"].count("#[test]"),
         "mcp_unit_cases": text[MCP + "workshop_construction_server/tests.rs"].count("#[test]"),
+        "site_search_mcp_cases": text[MCP + "workshop_construction_server/site_search_tests.rs"].count("#[test]"),
         "production_handoff_mcp_cases": text[MCP + "workshop_construction_server/production_handoff_tests.rs"].count("#[test]"),
         "project_mcp_cases": text[MCP + "workshop_construction_server/project_tests.rs"].count("#[test]"),
         "project_template_mcp_cases": text[MCP + "workshop_construction_server/project_template_tests.rs"].count("#[test]"),
@@ -168,6 +169,60 @@ def check(root: Path = ROOT) -> dict:
     }
     if any(contract["focused_test_contract"][key] != value for key, value in actual_counts.items()):
         raise ValueError(f"workshop exact registered test count differs: {actual_counts}")
+    expected_site_search = {
+        "configuration_schema": "dfmcp.workshop-site-search-mcp-development/1",
+        "report_schema": "dfmcp.workshop-site-search/1",
+        "maximum_centers": 64,
+        "domain": "operator center plus positive center_extent; complete footprints inside pinned map and host scope",
+        "candidate_order": "z_then_y_then_x",
+        "material": "one operator-pinned log; no Tree donor search",
+        "native_search_methods": [
+            "Handshake",
+            "ReadWorkshop"
+        ],
+        "native_connections_per_search": 1,
+        "complete_allowance": "(center_count + 2) MiB prepaid before native contact",
+        "default_request_bytes": 134217728,
+        "shrinking_deadline_and_allowance": True,
+        "source_frontier": [
+            "fortress",
+            "software",
+            "generation",
+            "map_dimensions",
+            "paused_tick",
+            "intervention_sequence",
+            "next_building_id",
+            "next_job_id",
+            "building_count",
+            "zone_count",
+            "native_retention_summary"
+        ],
+        "selected_confirmation": "exact complete capture repeated on the same connection",
+        "host_qualification": [
+            "scope",
+            "protected footprints and material",
+            "eligible carpenter inside scope"
+        ],
+        "full_negative": "no_eligible_site_observed within the exact configured domain and pinned material only",
+        "plan_kind": "carpenters",
+        "plan_and_native_prepare_revalidation_unchanged": True,
+        "recovery_selection": "retained immutable original, within the configured domain and pinned material",
+        "recovery_rediscovery": False,
+        "search_prepares_or_dispatches_game_mutation": False,
+        "native_protocols_unchanged": True,
+        "public_tools_added": False,
+        "production_admitted": False
+    }
+    if contract.get("site_search_consumer") != expected_site_search:
+        raise ValueError("Workshop bounded site-search contract differs")
+    search = compact[MCP + "workshop_construction_server/site_search.rs"]
+    if any(token in search for token in ("source.prepare(", "source.commit(", "source.cancel(", "source.progress(")):
+        raise ValueError("Workshop site search may only read native candidate captures")
+    for token in ("constMAX_CENTERS:u32=64;", "work.reserve(allowance)?", "source.fence();",
+                  "confirmed!=capture", "source.native_summary()!=summary", "same_frontier(anchor,&capture)",
+                  "work.advance_authorization_tick(capture.tick());"):
+        if token not in search:
+            raise ValueError("Workshop site-search source, budget or exact confirmation boundary missing")
     expected_staged = {
         "profile": ["serve-gameplay-dev", "workshop-production"],
         "configuration_schema": "dfmcp.workshop-production-development/1",

@@ -6,6 +6,8 @@ mod clock;
 mod material_selection;
 #[path = "project.rs"]
 mod project;
+#[path = "site_search.rs"]
+mod site_search;
 pub(crate) use project::WorkshopProjectHandoff;
 #[path = "project_template.rs"]
 mod project_template;
@@ -175,6 +177,7 @@ struct Input {
     tree_material_source: Option<tree_material::Input>,
     clock: Option<clock::Input>,
     center: [u32; 3],
+    center_extent: Option<[u32; 3]>,
     scope: [u32; 6],
     #[serde(default)]
     protected: Vec<[u32; 6]>,
@@ -187,6 +190,7 @@ pub(crate) struct Config {
     input: Input,
     endpoint: SocketAddr,
     selection: Option<WorkshopSelection>,
+    site_search: Option<site_search::Domain>,
     tree_material: Option<tree_material::Config>,
     project_tree_pending: bool,
     clock: Option<clock::Config>,
@@ -249,8 +253,12 @@ impl Config {
             ));
         }
         if (!project_tree_pending
-            && !["dfmcp.workshop-mcp-development/1", tree_material::SCHEMA]
-                .contains(&i.schema.as_str()))
+            && ![
+                "dfmcp.workshop-mcp-development/1",
+                tree_material::SCHEMA,
+                site_search::SCHEMA,
+            ]
+            .contains(&i.schema.as_str()))
             || !i.directory.is_absolute()
             || path.len() < 2
             || path.len() > 3800
@@ -287,6 +295,7 @@ impl Config {
         WorkshopSelection::new(0, i.center)?;
         let tree_material = match (&i.schema[..], &i.tree_material_source, selection) {
             ("dfmcp.workshop-mcp-development/1", None, Some(_)) => None,
+            (site_search::SCHEMA, None, Some(_)) => None,
             (tree_material::SCHEMA, Some(source), None) => {
                 Some(tree_material::Config::parse(source.clone(), &i)?)
             }
@@ -309,6 +318,23 @@ impl Config {
             .iter()
             .map(|p| area(*p, i.map_dimensions))
             .collect::<Result<Vec<_>>>()?;
+        let site_search = if i.schema == site_search::SCHEMA {
+            Some(site_search::Domain::new(
+                i.center,
+                i.center_extent.ok_or_else(|| {
+                    invalid("bounded workshop site search requires center_extent")
+                })?,
+                i.map_dimensions,
+                scope,
+            )?)
+        } else {
+            if policy.get("center_extent").is_some() {
+                return Err(invalid(
+                    "center_extent requires the closed workshop site-search schema",
+                ));
+            }
+            None
+        };
         let identity = FortressIdentity::new(&i.world_folder, i.site_id)?;
         let pin = i.acknowledged.as_ref().map(PinInput::decode).transpose()?;
         let clock = i
@@ -320,6 +346,7 @@ impl Config {
             input: i,
             endpoint,
             selection,
+            site_search,
             tree_material,
             project_tree_pending,
             clock,
@@ -410,16 +437,22 @@ impl Config {
         if c.fortress() != &self.identity
             || c.generation() != self.input.generation
             || c.dimensions() != self.input.map_dimensions
-            || c.selection().center() != self.input.center
-            || self
-                .selection
-                .is_some_and(|selection| c.selection() != selection)
+            || !self.selection_allowed(c.selection())
         {
             return Err(denied(
                 "workshop observation differs from exact original source or selection",
             ));
         }
         Ok(())
+    }
+    fn selection_allowed(&self, selection: WorkshopSelection) -> bool {
+        self.input
+            .item_id
+            .is_none_or(|item| selection.item_id() == item)
+            && self.site_search.as_ref().map_or_else(
+                || selection.center() == self.input.center,
+                |domain| domain.contains(selection.center()),
+            )
     }
     fn source(&self, c: &OperationContext, mode: WorkshopMode) -> Result<WorkshopRpc> {
         self.current()?;
@@ -648,6 +681,7 @@ pub(crate) struct Runtime {
     guard: Guard,
     source: Option<WorkshopRpc>,
     observation: Option<WorkshopCapture>,
+    site_search: Option<Value>,
     tree_material: Option<tree_material::Owner>,
     clock: Option<clock::Owner>,
     pub(super) anchor: Option<StateAnchor>,
@@ -797,32 +831,44 @@ impl Runtime {
             config.pin,
         )?;
         let mut observation = None;
+        let mut site_search = None;
+        let mut search_anchor = None;
         let expected = if config.input.initialize {
-            let selection = match &mut tree_material {
-                Some(donor) => donor.refresh(&config, &mut work)?,
-                None => config
-                    .selection
-                    .ok_or_else(|| invalid("workshop material policy has no selection"))?,
+            let observed = if config.site_search.is_some() {
+                let outcome = config.discover_site(&mut work, mode)?;
+                search_anchor = Some(anchor(&outcome.anchor));
+                observation = outcome.selected;
+                site_search = Some(outcome.report);
+                outcome.anchor
+            } else {
+                let selection = match &mut tree_material {
+                    Some(donor) => donor.refresh(&config, &mut work)?,
+                    None => config
+                        .selection
+                        .ok_or_else(|| invalid("workshop material policy has no selection"))?,
+                };
+                let mut source = config.source(&work.reserve(CONNECT_BYTES)?, mode)?;
+                let c = work.reserve(CONNECT_BYTES)?;
+                let observed = source.observe(
+                    selection,
+                    &c,
+                    std::time::Duration::from_millis(c.budget.max_wall_millis),
+                )?;
+                config.capture(&observed)?;
+                if observed.tick() < c.anchor.tick.get() {
+                    return Err(error(
+                        ErrorCode::StaleAnchor,
+                        "workshop initialization predates the consumed parent authority floor",
+                    ));
+                }
+                work.advance_authorization_tick(observed.tick());
+                if let Some(donor) = &mut tree_material {
+                    donor.check_capture_clock(&observed)?;
+                    donor.verify(&mut work)?;
+                }
+                observation = Some(observed.clone());
+                observed
             };
-            let mut source = config.source(&work.reserve(CONNECT_BYTES)?, mode)?;
-            let c = work.reserve(CONNECT_BYTES)?;
-            let observed = source.observe(
-                selection,
-                &c,
-                std::time::Duration::from_millis(c.budget.max_wall_millis),
-            )?;
-            config.capture(&observed)?;
-            if observed.tick() < c.anchor.tick.get() {
-                return Err(error(
-                    ErrorCode::StaleAnchor,
-                    "workshop initialization predates the consumed parent authority floor",
-                ));
-            }
-            work.advance_authorization_tick(observed.tick());
-            if let Some(donor) = &mut tree_material {
-                donor.check_capture_clock(&observed)?;
-                donor.verify(&mut work)?;
-            }
             if !observed.paused() {
                 return Err(denied("workshop initialization requires a paused source"));
             }
@@ -832,7 +878,6 @@ impl Runtime {
                 &config.input.dfhack_version,
                 &observed,
             )?;
-            observation = Some(observed);
             Some(b)
         } else {
             None
@@ -853,7 +898,9 @@ impl Runtime {
         config.binding(journal.binding())?;
         let selection = if let Some(observed) = &observation {
             Some(observed.selection())
-        } else if let Some(selection) = config.selection {
+        } else if config.site_search.is_none()
+            && let Some(selection) = config.selection
+        {
             Some(selection)
         } else {
             let inventory = journal.inventory(&work.reserve(INSPECT_BYTES)?)?;
@@ -865,9 +912,9 @@ impl Runtime {
                 .first()
                 .map(|entry| entry.plan().before().selection())
         };
-        if selection.is_some_and(|selection| selection.center() != config.input.center) {
+        if selection.is_some_and(|selection| !config.selection_allowed(selection)) {
             return Err(denied(
-                "retained workshop selection differs from the fixed host footprint",
+                "retained workshop selection differs from the operator material or site domain",
             ));
         }
         if mode != WorkshopMode::Offline {
@@ -880,13 +927,13 @@ impl Runtime {
                 session,
                 config.scope,
                 true,
-                GameTick(observation.as_ref().map_or(0, WorkshopCapture::tick)),
+                work.context.anchor.tick,
                 config.input.lease_ticks,
             )?)
         } else {
             None
         };
-        let current_anchor = observation.as_ref().map(anchor);
+        let current_anchor = observation.as_ref().map(anchor).or(search_anchor);
         let authority_tick = work.context.anchor.tick.get().max(journal.high_tick());
         let guard = Guard {
             config: config.clone(),
@@ -911,6 +958,7 @@ impl Runtime {
             guard,
             source: None,
             observation,
+            site_search,
             tree_material,
             clock,
             anchor: current_anchor,
@@ -1008,6 +1056,8 @@ impl Runtime {
             "retained_state_currently_verified":true,"original":original,
             "observation":self.observation.as_ref().map(source_json),"current_goal_available":fresh,
             "material_policy":if self.config.tree_material.is_some() {"tree_supply"} else {"operator_pinned"},
+            "site_policy":if self.config.site_search.is_some() {"bounded_search"} else {"fixed"},
+            "site_search":self.site_search,
             "tree_material":self.tree_material.as_ref().map(|owner|owner.view(&self.config)),
             "clock":clock,
             "manager_activation_available":false,"finite_bed_output_proven":false}),
@@ -1149,6 +1199,7 @@ impl Runtime {
                     self.journal
                         .prepare(&mut source, &p, &current, &mut self.guard)?;
                     self.source = Some(source);
+                    self.site_search = None;
                     // The immutable Workshop original now owns the chosen item.
                     // Its independent native qualification ends the donor handoff.
                     self.tree_material = None;
@@ -1292,6 +1343,7 @@ impl Runtime {
     }
     pub(crate) fn withdraw(&mut self) {
         self.observation = None;
+        self.site_search = None;
         self.anchor = None;
         self.source = None;
         if let Some(donor) = &mut self.tree_material {

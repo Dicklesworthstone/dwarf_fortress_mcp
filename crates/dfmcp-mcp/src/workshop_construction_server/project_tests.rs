@@ -408,6 +408,7 @@ fn parent_floor_withdraws_workshop_offer_without_relabeling_native_anchor_or_cus
         guard,
         source: None,
         observation: Some(observed.clone()),
+        site_search: None,
         tree_material: None,
         clock: None,
         anchor: Some(observed_anchor),

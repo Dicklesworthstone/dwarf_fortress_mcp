@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Search for a usable Carpenter workshop site
+
+The new bounded site-search configuration lets the Workshop MCP workflow skip
+blocked centers before reviewing a build. The selected material stays pinned,
+and the winning 3x3 footprint is independently confirmed. See
+[configuration and behavior](CHANGELOG.d/2026-11-28-mcp-workshop-site-search.md).
+
 ## Unreleased — Finish staged rooms after excavation
 
 Use the staged room v2 planners to progress from completed excavation to exact
