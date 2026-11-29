@@ -317,10 +317,30 @@ fn render(
             recommendations.push(next(
                 "observe_excavation_basis",
                 "fortress.observe",
-                "Acquire the canonical spatial source before choosing a excavation goal.",
+                "Acquire the canonical spatial source before choosing an excavation goal.",
                 false,
                 json!({"session_id":session.map(|s|s.to_string())}),
             ));
+        } else if original.is_none()
+            && mode != Some("offline")
+            && digest(&view["observation"]["seal"]).is_some()
+            && view["observation"]["kind"] != "mine_candidates"
+        {
+            let query = json!({"mode":"mine_candidates",
+                "expected_observation":view["observation"]["seal"],
+                "width":2,"height":2,"offset":0,"limit":16,"max_origins":256});
+            recommendations.push(next("discover_mining_targets", "fortress.query",
+                "Find observed 2 by 2 wall candidates within the operator's scope; native eligibility still requires ordinary Mine planning.",
+                false, json!({"session_id":session.map(|s|s.to_string()),"query":query.to_string()})));
+        } else if original.is_none()
+            && mode != Some("offline")
+            && view["observation"]["kind"] == "mine_candidates"
+            && view["observation"]["next_query"].is_object()
+        {
+            recommendations.push(next("continue_mining_discovery", "fortress.query",
+                "Continue the bounded search at the exact retained observation; a partial empty page does not establish absence in the remaining domain.",
+                false, json!({"session_id":session.map(|s|s.to_string()),
+                    "query":view["observation"]["next_query"].to_string()})));
         }
     }
     if !closed && clock_uncertain && clock_offers.cancel {

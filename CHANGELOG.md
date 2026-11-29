@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Find mining targets through MCP
+
+Query `mode=mine_candidates` after observing the semantic Mine host to find
+bounded, resumable candidate rectangles without leaving the original workflow.
+Review a candidate through the existing Mine plan before committing. See
+[mining discovery](CHANGELOG.d/2026-11-28-mcp-mining-discovery.md).
+
 ## Unreleased — Build complete rooms through separately reviewed phases
 
 Opt into staged furnished, connected or paired-stair rooms to review only the

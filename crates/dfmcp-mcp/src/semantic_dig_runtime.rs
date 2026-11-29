@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 
 mod advancement;
 pub mod clock;
+mod discovery;
 mod readiness;
 use clock::{Clock, ClockTarget, ClockView, RunRequest};
 pub use readiness::ClockReadiness;
@@ -182,6 +183,14 @@ pub trait Shell {
         state: &DigTerrainProjection,
         c: &OperationContext,
     ) -> Result<EvidencePolicy>;
+    /// Read-only candidate filtering uses current operator scope, never policy
+    /// supplied by the query or inferred from a retained source fingerprint.
+    fn discovery_policy(
+        &self,
+        _c: &OperationContext,
+    ) -> Result<dfmcp_adapter::semantic_dig::discovery::DiscoveryPolicy> {
+        Err(denied("operator mining discovery policy is unavailable"))
+    }
     fn evidence(&self, state: DigTerrainProjection, c: &OperationContext)
     -> Result<Self::Evidence>;
     /// Complete upper bound for constructing the owner and for each later

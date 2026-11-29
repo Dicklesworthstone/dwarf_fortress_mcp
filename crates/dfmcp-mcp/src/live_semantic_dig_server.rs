@@ -6,6 +6,7 @@ use crate::semantic_dig_runtime::{
     Config, DEFAULT_BYTES, DEFAULT_CLOCK_BYTES, MAX_BYTES, MAX_GAME_TICKS, MAX_OUTPUT_TOKENS,
     MAX_WALL_MILLIS, Mode, NativeRuntime, Request, View, clock::RunRequest, digest,
 };
+use dfmcp_adapter::semantic_dig::discovery::DiscoveryRequest;
 use dfmcp_core::{
     DfmcpError, Digest32, ErrorCode, OperationContext, RequestId, Result, SessionId, WorkBudget,
 };
@@ -47,6 +48,10 @@ enum Action {
         seal: Digest32,
         offset: usize,
         limit: usize,
+    },
+    MineCandidates {
+        seal: Digest32,
+        request: DiscoveryRequest,
     },
     Plan(Request),
     PlanRun(RunRequest),
@@ -91,6 +96,7 @@ impl Action {
                 offset,
                 limit,
             } => runtime.tiles_page(seal, offset, limit, c),
+            Self::MineCandidates { seal, request } => runtime.mine_candidates(seal, request, c),
             Self::Plan(request) => runtime.plan(request, c),
             Self::PlanRun(request) => runtime.prepare_run(request, c),
             Self::CommitRun { seal, confirmed } => runtime.commit_run(seal, confirmed, c),
@@ -530,7 +536,7 @@ pub fn fortress_observe(session_id: String) -> String {
 
 #[tool(
     name = "fortress.query",
-    description = "Inspect original plan, paired review, designation certainty, historical achievement and the last anchored excavation sample. Optional closed JSON {mode:tiles,expected_observation,offset,limit} pages 1..32 terrain tiles from that exact retained observation. No native calls."
+    description = "Inspect original plan, paired review, designation certainty, historical achievement and the last anchored excavation sample. Closed mode=tiles pages retained terrain. Closed mode=mine_candidates takes expected_observation, width/height1..8 and optional offset, limit1..32, max_origins1..4096 to find observed wall rectangles inside operator scope and outside protected shared blocks. Candidates require ordinary Mine planning and fresh native eligibility checks. No native calls or game effects."
 )]
 pub fn fortress_query(session_id: String, query: Option<String>) -> String {
     with_session(session_id, "fortress.query", None, || {
@@ -539,18 +545,30 @@ pub fn fortress_query(session_id: String, query: Option<String>) -> String {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TileQuery {
-    mode: TileQueryMode,
-    expected_observation: String,
-    offset: usize,
-    limit: usize,
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+enum TerrainQuery {
+    Tiles {
+        expected_observation: String,
+        offset: usize,
+        limit: usize,
+    },
+    MineCandidates {
+        expected_observation: String,
+        width: u32,
+        height: u32,
+        #[serde(default)]
+        offset: usize,
+        #[serde(default = "candidate_limit")]
+        limit: usize,
+        #[serde(default = "candidate_scan")]
+        max_origins: usize,
+    },
 }
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum TileQueryMode {
-    Tiles,
+fn candidate_limit() -> usize {
+    16
+}
+fn candidate_scan() -> usize {
+    256
 }
 
 fn query_action(raw: Option<&str>) -> Result<Action> {
@@ -560,23 +578,50 @@ fn query_action(raw: Option<&str>) -> Result<Action> {
     if raw.len() > 2048 {
         return Err(error(
             ErrorCode::BudgetExceeded,
-            "tile query exceeds 2048 bytes",
+            "terrain query exceeds 2048 bytes",
         ));
     }
-    let query: TileQuery = serde_json::from_str(raw)
-        .map_err(|_| error(ErrorCode::InvalidRequest, "invalid closed tile query"))?;
-    if query.offset > 32768 || !(1..=32).contains(&query.limit) {
-        return Err(error(
-            ErrorCode::InvalidRequest,
-            "tile offset must be at most 32768 and limit 1..32",
-        ));
-    }
-    match query.mode {
-        TileQueryMode::Tiles => Ok(Action::Tiles {
-            seal: digest(&query.expected_observation)?,
-            offset: query.offset,
-            limit: query.limit,
-        }),
+    let query: TerrainQuery = serde_json::from_str(raw)
+        .map_err(|_| error(ErrorCode::InvalidRequest, "invalid closed terrain query"))?;
+    match query {
+        TerrainQuery::Tiles {
+            expected_observation,
+            offset,
+            limit,
+        } => {
+            if offset > 32768 || !(1..=32).contains(&limit) {
+                return Err(error(
+                    ErrorCode::InvalidRequest,
+                    "tile offset must be at most 32768 and limit 1..32",
+                ));
+            }
+            Ok(Action::Tiles {
+                seal: digest(&expected_observation)?,
+                offset,
+                limit,
+            })
+        }
+        TerrainQuery::MineCandidates {
+            expected_observation,
+            width,
+            height,
+            offset,
+            limit,
+            max_origins,
+        } => {
+            let request = DiscoveryRequest {
+                width,
+                height,
+                offset,
+                limit,
+                max_origins,
+            };
+            request.validate()?;
+            Ok(Action::MineCandidates {
+                seal: digest(&expected_observation)?,
+                request,
+            })
+        }
     }
 }
 
@@ -845,6 +890,52 @@ mod tests {
             assert!(query_action(Some(&changed.to_string())).is_err());
         }
         assert!(query_action(Some(&"x".repeat(2049))).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn mining_discovery_intake_is_closed_and_keeps_both_scan_and_output_bounds() -> Result<()> {
+        let seal = Digest32::of_bytes(b"observed mining domain").to_hex();
+        let q = json!({"mode":"mine_candidates","expected_observation":seal,
+            "width":2,"height":2});
+        assert!(matches!(
+            query_action(Some(&q.to_string()))?,
+            Action::MineCandidates {
+                request: DiscoveryRequest {
+                    width: 2,
+                    height: 2,
+                    offset: 0,
+                    limit: 16,
+                    max_origins: 256
+                },
+                ..
+            }
+        ));
+        for (key, value) in [
+            ("width", json!(0)),
+            ("width", json!(9)),
+            ("height", json!(false)),
+            ("offset", json!(16385)),
+            ("limit", json!(0)),
+            ("limit", json!(33)),
+            ("max_origins", json!(0)),
+            ("max_origins", json!(4097)),
+            ("max_origins", json!(1.0)),
+            ("offset", json!(null)),
+            ("expected_observation", json!("native witness")),
+            ("protected", json!([])),
+            ("scope", json!([0, 0, 0, 63, 63, 7])),
+            ("allow_hidden_neighbors", json!(true)),
+            ("endpoint", json!("127.0.0.1:5000")),
+        ] {
+            let mut changed = q.clone();
+            changed[key] = value;
+            assert!(query_action(Some(&changed.to_string())).is_err(), "{key}");
+        }
+        let duplicate = format!(
+            "{{\"mode\":\"mine_candidates\",\"expected_observation\":\"{seal}\",\"width\":2,\"width\":3,\"height\":2}}"
+        );
+        assert!(query_action(Some(&duplicate)).is_err());
         Ok(())
     }
 

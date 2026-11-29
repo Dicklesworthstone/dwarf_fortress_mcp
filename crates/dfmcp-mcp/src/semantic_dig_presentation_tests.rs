@@ -34,6 +34,51 @@ fn run(
     ))
 }
 #[test]
+fn observed_mining_basis_offers_bounded_discovery_and_exact_continuation()
+-> Result<(), serde_json::Error> {
+    let mut view = source();
+    for key in [
+        "review",
+        "original_plan",
+        "native_state",
+        "native_phase",
+        "recovery",
+    ] {
+        view[key] = Value::Null;
+    }
+    view["native_needs_query"] = json!(false);
+    view["observation"] = json!({"seal":"a".repeat(64),"tiles":[]});
+    let packet = run("fortress.observe", view.clone(), None, false)?;
+    let next = &packet["agent_turn"]["recommendations"][0];
+    assert_eq!(next["tool"], "fortress.query");
+    assert_eq!(next["requires_confirmation"], false);
+    let query: Value = serde_json::from_str(next["arguments"]["query"].as_str().unwrap_or(""))?;
+    assert_eq!(
+        query,
+        json!({"mode":"mine_candidates","expected_observation":"a".repeat(64),
+        "width":2,"height":2,"offset":0,"limit":16,"max_origins":256})
+    );
+    let mut continuation = query;
+    continuation["offset"] = json!(256);
+    view["observation"] = json!({"kind":"mine_candidates","seal":"a".repeat(64),
+        "next_query":continuation,"candidates":[]});
+    let packet = run("fortress.query", view.clone(), None, false)?;
+    let next = &packet["agent_turn"]["recommendations"][0];
+    let query: Value = serde_json::from_str(next["arguments"]["query"].as_str().unwrap_or(""))?;
+    assert_eq!(query, continuation);
+    let failed = run("fortress.query", json!({"ok":false}), Some(view), false)?;
+    assert_eq!(
+        failed["agent_turn"]["recommendations"][0]["tool"],
+        "fortress.query"
+    );
+    assert!(
+        failed["agent_turn"]["recommendations"][0]["arguments"]
+            .get("query")
+            .is_none()
+    );
+    Ok(())
+}
+#[test]
 fn current_exact_preparation_recommends_separately_confirmed_paired_seal()
 -> Result<(), serde_json::Error> {
     let packet = run("fortress.plan", source(), None, false)?;

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Retained original-mining terrain query",
+  "description": "The optional query string is at most 2048 UTF-8 bytes. Duplicate fields and non-integer numeric lexical forms are rejected by the Rust parser. Neither query acquires native evidence or grants mutation authority.",
+  "$defs": {
+    "seal": {"type": "string", "pattern": "^(?!0{64}$)[0-9a-f]{64}$"}
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "expected_observation", "offset", "limit"],
+      "properties": {
+        "mode": {"const": "tiles"},
+        "expected_observation": {"$ref": "#/$defs/seal"},
+        "offset": {"type": "integer", "minimum": 0, "maximum": 32768},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 32}
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "expected_observation", "width", "height"],
+      "properties": {
+        "mode": {"const": "mine_candidates"},
+        "expected_observation": {"$ref": "#/$defs/seal"},
+        "width": {"type": "integer", "minimum": 1, "maximum": 8},
+        "height": {"type": "integer", "minimum": 1, "maximum": 8},
+        "offset": {"type": "integer", "minimum": 0, "maximum": 16384, "default": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 32, "default": 16},
+        "max_origins": {"type": "integer", "minimum": 1, "maximum": 4096, "default": 256}
+      }
+    }
+  ]
+}

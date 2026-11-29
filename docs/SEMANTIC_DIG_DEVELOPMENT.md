@@ -130,6 +130,47 @@ not repaired by creating a new original goal.
    `fortress.query` pagination accepts only a JSON string with `mode="tiles"`,
    `expected_observation`, `offset` and `limit` (1..32). Pages refer to the same
    retained observation and do not acquire new game state.
+   To choose a target without inspecting every tile, pass this inner JSON as
+   the `query` string to `fortress.query`:
+
+```json
+{
+  "mode": "mine_candidates",
+  "expected_observation": "EXACT_64_CHARACTER_LOWERCASE_OBSERVATION_SEAL",
+  "width": 2,
+  "height": 2,
+  "offset": 0,
+  "limit": 16,
+  "max_origins": 256
+}
+```
+
+   Discovery searches the retained spatial capture in z/y/x order. Each target
+   is surrounded by a complete visible three-level halo; known liquid and hot
+   cells, non-wall targets, existing target designations, occupied targets and
+   observed target jobs are excluded. The halo and whole native scheduling
+   blocks must fit the operator scope, and those blocks cannot overlap protected
+   areas. This includes rectangles crossing a 16-tile block boundary.
+
+   Results appear under `observation.candidates`; each `target` is directly
+   usable in the ordinary Mine request below. They are **spatial candidates**:
+   natural-wall material, aquifers, features, smoothing flags and native
+   designation eligibility still require fresh native qualification during
+   planning. Discovery proves neither reachability nor structural safety and
+   never prepares a designation, calls native RPC, acquires a write lease or
+   advances time. It rechecks current Query/Observe and operator source policy.
+
+   Width and height are 1..8. The default page returns up to 16 candidates after
+   examining up to 256 origins; the maximums are 32 and 4096. `next_query`
+   preserves the exact observation, rectangle size and first unexamined origin.
+   Follow it to continue even when a page contains no candidates. Rejection
+   counts record the first blocker per examined origin. `complete` means that
+   this page reached the end; only `entire_domain_examined=true` states that one
+   invocation examined the whole selected origin domain. A new observation
+   invalidates old pages. Discovery refuses after an original goal is retained
+   or the source is fenced. Its closed request grammar is recorded in
+   [`mcp_semantic_dig_query_v1.json`](../schemas/mcp_semantic_dig_query_v1.json).
+
 3. Pass the following inner JSON as the `request` string to `fortress.plan`.
    Substitute the exact observation seal and an absolute future deadline:
 

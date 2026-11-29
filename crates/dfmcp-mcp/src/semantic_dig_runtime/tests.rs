@@ -1,5 +1,7 @@
 //! Source-referencing tests of the full original dig runtime lifecycle.
 use super::*;
+#[path = "discovery_tests.rs"]
+mod discovery_tests;
 #[path = "runtime_clock_tests.rs"]
 mod runtime_clock_tests;
 use runtime_clock_tests::{ClockNative, ClockResources};
@@ -340,6 +342,18 @@ impl Shell for Host {
     }
     fn evidence_reserve_bytes(&self, _: &DigTerrainProjection) -> Result<u64> {
         Ok(self.evidence_cost.get())
+    }
+    fn discovery_policy(
+        &self,
+        _: &OperationContext,
+    ) -> Result<dfmcp_adapter::semantic_dig::discovery::DiscoveryPolicy> {
+        if !self.policy.get() {
+            return Err(denied("test discovery scope revoked"));
+        }
+        Ok(dfmcp_adapter::semantic_dig::discovery::DiscoveryPolicy {
+            scope: self.binding.scope(),
+            protected: Vec::new(),
+        })
     }
     fn evidence(
         &self,

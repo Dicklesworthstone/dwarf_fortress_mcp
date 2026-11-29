@@ -1,5 +1,13 @@
 # Implementation Status
 
+## Unreleased — Discover mining candidates inside the original MCP workflow
+
+The semantic Mine host's existing query tool can page candidate rectangles from
+its exact retained terrain observation. Candidates respect the operator scope,
+whole shared scheduling blocks and protected regions, then enter the ordinary
+fresh native capture and reviewed original-plan workflow. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-11-28-mcp-mining-discovery.md).
+
 ## Unreleased — Review room production, excavation and furnishing separately
 
 Explicit staged room planners retain the complete original room across finite

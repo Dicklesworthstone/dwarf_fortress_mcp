@@ -1240,6 +1240,18 @@ impl Shell for NativeShell {
     fn evidence_reserve_bytes(&self, p: &DigTerrainProjection) -> Result<u64> {
         evidence::reserve_bytes(p, self.config.limits())
     }
+    fn discovery_policy(
+        &self,
+        c: &OperationContext,
+    ) -> Result<dfmcp_adapter::semantic_dig::discovery::DiscoveryPolicy> {
+        self.config.current()?;
+        c.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
+        c.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
+        Ok(dfmcp_adapter::semantic_dig::discovery::DiscoveryPolicy {
+            scope: self.config.scope,
+            protected: self.config.protected.clone(),
+        })
+    }
     fn evidence(&self, p: DigTerrainProjection, c: &OperationContext) -> Result<Self::Evidence> {
         self.config.current()?;
         if self.spatial_fenced.load(Ordering::Acquire) {

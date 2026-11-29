@@ -33,6 +33,7 @@ pub use goal_history::{
 };
 pub use goal_monitor::{DigGoalMonitor, DigGoalProgress, DigGoalResult, DigGoalSource};
 pub use goal_projection::DigGoalProjection;
+pub mod discovery;
 pub mod terrain;
 use store::{Association, MAX_ASSOCIATIONS, MAX_STORE_BYTES};
 pub use store::{AssociationStore, PrivateAssociationStore, open_private_association_store};
