@@ -34,6 +34,11 @@ const STAGED_PLANNER: &str = "connected_room_staged_resources_v1";
 const STAGED_RESIDUAL_PLANNER: &str = "connected_room_staged_resources_residual_v1";
 const STAGED_STAIRS_PLANNER: &str = "connected_room_stairs_staged_resources_v1";
 const STAGED_STAIRS_RESIDUAL_PLANNER: &str = "connected_room_stairs_staged_resources_residual_v1";
+const STAGED_TERRAIN_PLANNER: &str = "connected_room_staged_resources_v2";
+const STAGED_TERRAIN_RESIDUAL_PLANNER: &str = "connected_room_staged_resources_residual_v2";
+const STAGED_TERRAIN_STAIRS_PLANNER: &str = "connected_room_stairs_staged_resources_v2";
+const STAGED_TERRAIN_STAIRS_RESIDUAL_PLANNER: &str =
+    "connected_room_stairs_staged_resources_residual_v2";
 const ROUTING_POLICY: &str = "laboratory-room-mining-cardinal/1";
 const MAX_REQUEST_BYTES: usize = 64 * 1_024;
 const MAX_CELLS: u64 = 1_024;
@@ -152,8 +157,15 @@ impl ConnectedRoomRequest {
             (Some(STAIRS_PLANNER), false, false, _) => true,
             (Some(RESOURCE_PLANNER), true, false, _) | (None, true, false, true) => false,
             (Some(RESOURCE_STAIRS_PLANNER), true, false, _) => true,
-            (Some(STAGED_PLANNER), true, true, _) | (None, true, true, true) => false,
-            (Some(STAGED_STAIRS_PLANNER), true, true, _) => true,
+            (None, true, true, true) => false,
+            (Some(STAGED_PLANNER), true, true, _) if !room.uses_remaining_terrain() => false,
+            (Some(STAGED_STAIRS_PLANNER), true, true, _) if !room.uses_remaining_terrain() => true,
+            (Some(STAGED_TERRAIN_PLANNER), true, true, _) if room.uses_remaining_terrain() => false,
+            (Some(STAGED_TERRAIN_STAIRS_PLANNER), true, true, _)
+                if room.uses_remaining_terrain() =>
+            {
+                true
+            }
             _ => {
                 return Err(invalid(
                     "connected room compiler must match the original room resource policy and access model; archives retain both exact generations",
@@ -194,6 +206,13 @@ impl ConnectedRoomRequest {
     }
 
     pub(crate) fn planner(&self) -> &'static str {
+        if self.uses_remaining_terrain() {
+            return if self.paired_stairs {
+                STAGED_TERRAIN_STAIRS_PLANNER
+            } else {
+                STAGED_TERRAIN_PLANNER
+            };
+        }
         if self.is_staged() {
             return if self.paired_stairs {
                 STAGED_STAIRS_PLANNER
@@ -210,6 +229,13 @@ impl ConnectedRoomRequest {
     }
 
     pub(crate) fn residual_planner(&self) -> &'static str {
+        if self.uses_remaining_terrain() {
+            return if self.paired_stairs {
+                STAGED_TERRAIN_STAIRS_RESIDUAL_PLANNER
+            } else {
+                STAGED_TERRAIN_RESIDUAL_PLANNER
+            };
+        }
         if self.is_staged() {
             return if self.paired_stairs {
                 STAGED_STAIRS_RESIDUAL_PLANNER
@@ -231,6 +257,10 @@ impl ConnectedRoomRequest {
 
     pub(crate) fn is_staged(&self) -> bool {
         self.room.is_staged()
+    }
+
+    pub(crate) fn uses_remaining_terrain(&self) -> bool {
+        self.room.uses_remaining_terrain()
     }
 
     /// Current completion of the retained room and access request is distinct
@@ -298,7 +328,13 @@ impl ConnectedRoomRequest {
         let (mut intent, mut analysis) =
             self.room
                 .compile_with_access(id, snapshot, residual, &build_access)?;
-        let mut source = if self.is_staged() {
+        let mut source = if self.uses_remaining_terrain() {
+            if residual {
+                b"dfmcp-connected-room-residual-source/4\0".to_vec()
+            } else {
+                b"dfmcp-connected-room-source/4\0".to_vec()
+            }
+        } else if self.is_staged() {
             if residual {
                 b"dfmcp-connected-room-residual-source/3\0".to_vec()
             } else {

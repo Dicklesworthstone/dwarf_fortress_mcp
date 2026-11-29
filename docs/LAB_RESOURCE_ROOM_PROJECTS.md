@@ -16,7 +16,7 @@ and live admission boundaries are unchanged.
 
 ## Separately reviewed production, excavation and furnishing
 
-Select `provisioned_room_staged_resources_v1` explicitly to split the remaining
+Select `provisioned_room_staged_resources_v2` explicitly to split the remaining
 room work into smaller, independently executable plans. This generation retains
 the same original room objective and finite acquisition permission. It compiles
 only the first phase still needed in the current observed world:
@@ -33,12 +33,24 @@ existing loose beds skip production, and complete floor/access terrain skips
 excavation. Partly excavated rooms retain completed cells and plan only missing
 terrain. Future work-order output is never treated as an observed item.
 
+Remaining terrain is partitioned into exact rectangles by merging identical
+horizontal runs on consecutive rows. Completed cells, including tiles beneath
+retained furniture, are excluded from these new designations. Every original
+terrain region remains in the stage and room goals, so later damage to a
+previously completed cell can still invalidate completion. Unknown or invalid
+terrain refuses planning; it cannot make excavation appear finished. Excessive
+fragmentation refuses under the shared sixty-four-action bound. This partition
+applies only to the explicit staged v2 generations. Published staged v1 and all
+earlier compiler generations retain their original action programs, including
+already-satisfied excavation parts, so existing sealed plans still reconstruct
+exactly. New projects should select v2; no retained source is silently upgraded.
+
 For two bedrooms, the explicit staged blueprint is:
 
 ```json
 {
   "template": "provisioned_room",
-  "planner": "provisioned_room_staged_resources_v1",
+  "planner": "provisioned_room_staged_resources_v2",
   "layout": {
     "template": "bedroom_cluster",
     "origin": [2, 6, 10],
@@ -62,8 +74,8 @@ their permitted changes are compiled afresh when the relevant room phase is
 reviewed.
 
 For a connected room, use that staged request in `room` and select
-`connected_room_staged_resources_v1`, or
-`connected_room_stairs_staged_resources_v1` for paired stairs. Omitting the
+`connected_room_staged_resources_v2`, or
+`connected_room_stairs_staged_resources_v2` for paired stairs. Omitting the
 outer planner follows the explicit inner staged generation with same-level
 access. An explicit outer generation must match the inner one. The original
 entrance, routing region and stair policy remain bound through every phase.
@@ -75,14 +87,15 @@ evidence, so material loss, changed terrain or changed staffing can alter the
 next required phase. No phase is dispatched automatically.
 
 The top-level response remains `dfmcp.resource-room/2`. The nested
-`resource_workflow` declares `dfmcp.staged-resource-room/1`. Stage observations
+`resource_workflow` declares `dfmcp.staged-resource-room/2`. Stage observations
 use `resource_acquisition_stage`, `furniture_production_stage`,
 `room_excavation_stage` and `reviewed_room_pursuit` respectively. Exact stage
 success remains separate from `semantic_room_goal.truth`: harvest, furniture
 production and excavation do not by themselves prove the room complete.
 
-Staged room and connected-room continuation sources use generation `/3` and
-their corresponding `/3` digest domains. They cannot be relabeled as older
+Staged v2 room and connected-room continuation sources use generation `/4` and
+their corresponding `/4` digest domains. Published staged v1 sources retain
+generation `/3` and its exact lowering. They cannot be relabeled as other
 continuation generations. Existing planner names, omitted inner planner
 defaults, and earlier source archives retain their behavior.
 

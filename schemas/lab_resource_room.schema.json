@@ -98,9 +98,10 @@
         "planner": {
           "enum": [
             "provisioned_room_resources_v1",
-            "provisioned_room_staged_resources_v1"
+            "provisioned_room_staged_resources_v1",
+            "provisioned_room_staged_resources_v2"
           ],
-          "description": "The staged generation is explicit. Omitting this marker keeps provisioned_room_resources_v1."
+          "description": "Select staged v2 explicitly for exact remaining-terrain phases. Staged v1 retains its historical lowering. Omitting this marker keeps provisioned_room_resources_v1."
         },
         "layout": {
           "oneOf": [
@@ -204,7 +205,9 @@
             "connected_room_resources_v1",
             "connected_room_stairs_resources_v1",
             "connected_room_staged_resources_v1",
-            "connected_room_stairs_staged_resources_v1"
+            "connected_room_stairs_staged_resources_v1",
+            "connected_room_staged_resources_v2",
+            "connected_room_stairs_staged_resources_v2"
           ],
           "description": "An omitted outer marker follows the inner room generation with same-level access. Paired stairs require an explicit matching generation."
         },
@@ -291,6 +294,35 @@
                 "properties": {
                   "planner": {
                     "const": "provisioned_room_resources_v1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "planner"
+            ],
+            "properties": {
+              "planner": {
+                "enum": [
+                  "connected_room_staged_resources_v2",
+                  "connected_room_stairs_staged_resources_v2"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "room": {
+                "required": [
+                  "planner"
+                ],
+                "properties": {
+                  "planner": {
+                    "const": "provisioned_room_staged_resources_v2"
                   }
                 }
               }

@@ -90,15 +90,15 @@
     "prior_scenario_snapshots": "unchanged"
   },
   "staged_planners": {
-    "room": "provisioned_room_staged_resources_v1",
-    "room_residual": "provisioned_room_staged_resources_residual_v1",
-    "connected": "connected_room_staged_resources_v1",
-    "connected_residual": "connected_room_staged_resources_residual_v1",
-    "paired_stairs": "connected_room_stairs_staged_resources_v1",
-    "paired_stairs_residual": "connected_room_stairs_staged_resources_residual_v1"
+    "room": "provisioned_room_staged_resources_v2",
+    "room_residual": "provisioned_room_staged_resources_residual_v2",
+    "connected": "connected_room_staged_resources_v2",
+    "connected_residual": "connected_room_staged_resources_residual_v2",
+    "paired_stairs": "connected_room_stairs_staged_resources_v2",
+    "paired_stairs_residual": "connected_room_stairs_staged_resources_residual_v2"
   },
   "staged_workflow": {
-    "schema": "dfmcp.staged-resource-room/1",
+    "schema": "dfmcp.staged-resource-room/2",
     "opt_in": "explicit_staged_inner_planner_plus_existing_acquire_resources_permission",
     "outer_intake": "matching_explicit_staged_planner_or_omitted_same_level_marker",
     "stages": {
@@ -115,15 +115,33 @@
     "automatic_dispatch": false,
     "future_item_identity_credit": false,
     "completion": "intermediate_stage_success_never_establishes_original_room_completion",
-    "legacy_defaults": "unchanged"
+    "legacy_defaults": "unchanged",
+    "terrain_partition": "only_v2_subtracts_all_observed_completed_cells_and_merges_identical_row_runs_within_shared_64_action_bound"
   },
   "staged_continuation": {
+    "room_schema": "dfmcp.room-continuation/4",
+    "connected_schema": "dfmcp.connected-room-continuation/4",
+    "room_digest_domain": "dfmcp-room-continuation-source/4",
+    "connected_digest_domain": "dfmcp-connected-room-continuation-source/4",
+    "downgrade": "v2_requests_reject_v1_and_earlier_envelopes_and_mismatched_outer_generations",
+    "lineage": "complete_original_request_with_flat_parent_and_root",
+    "recovery": "preserve_exact_staged_source_and_original_history"
+  },
+  "legacy_staged_planners": {
+    "room": "provisioned_room_staged_resources_v1",
+    "room_residual": "provisioned_room_staged_resources_residual_v1",
+    "connected": "connected_room_staged_resources_v1",
+    "connected_residual": "connected_room_staged_resources_residual_v1",
+    "paired_stairs": "connected_room_stairs_staged_resources_v1",
+    "paired_stairs_residual": "connected_room_stairs_staged_resources_residual_v1"
+  },
+  "legacy_staged_continuation": {
     "room_schema": "dfmcp.room-continuation/3",
     "connected_schema": "dfmcp.connected-room-continuation/3",
     "room_digest_domain": "dfmcp-room-continuation-source/3",
     "connected_digest_domain": "dfmcp-connected-room-continuation-source/3",
     "downgrade": "staged_requests_rejected_under_earlier_source_generations",
     "lineage": "complete_original_request_with_flat_parent_and_root",
-    "recovery": "preserve_exact_staged_source_and_original_history"
+    "recovery": "published_v1_lowering_preserved_including_original_excavation_partitions"
   }
 }

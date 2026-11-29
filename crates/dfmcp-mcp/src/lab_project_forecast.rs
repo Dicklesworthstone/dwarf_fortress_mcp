@@ -94,10 +94,12 @@ impl ProjectSource {
                 let movement = match request.planner() {
                     "connected_room_v1"
                     | "connected_room_resources_v1"
-                    | "connected_room_staged_resources_v1" => "cardinal_v1",
+                    | "connected_room_staged_resources_v1"
+                    | "connected_room_staged_resources_v2" => "cardinal_v1",
                     "connected_room_stairs_v1"
                     | "connected_room_stairs_resources_v1"
-                    | "connected_room_stairs_staged_resources_v1" => "paired_stairs_v1",
+                    | "connected_room_stairs_staged_resources_v1"
+                    | "connected_room_stairs_staged_resources_v2" => "paired_stairs_v1",
                     _ => return Err(invalid("unsupported project room movement generation")),
                 };
                 json!({

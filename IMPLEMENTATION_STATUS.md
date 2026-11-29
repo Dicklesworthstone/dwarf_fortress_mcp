@@ -1,5 +1,13 @@
 # Implementation Status
 
+## Unreleased — Advance completed room excavation to furnishing
+
+New explicit staged room v2 planners subtract already completed terrain from
+the next excavation phase. Partially furnished rooms retain their installed
+items, and original staged v1 plans preserve their historical lowering and
+recovery identity. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-11-28-room-phase-progression.md).
+
 ## Unreleased — Discover mining candidates inside the original MCP workflow
 
 The semantic Mine host's existing query tool can page candidate rectangles from

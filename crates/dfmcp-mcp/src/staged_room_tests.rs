@@ -60,7 +60,7 @@ impl OriginalRoom {
 
 fn staged_value(missing_workshop: bool) -> Json {
     let mut room = json!({
-        "template":"provisioned_room", "planner":"provisioned_room_staged_resources_v1",
+        "template":"provisioned_room", "planner":"provisioned_room_staged_resources_v2",
         "layout":{"template":"bedroom_cluster", "origin":[2,6,10],
             "rooms":2, "room_size":[3,3]},
         "acquire_resources":{"assign_labor":false},
@@ -166,7 +166,7 @@ fn staged_rooms_execute_four_observed_phases_and_preserve_every_original_target(
             assert_eq!(classify_room_stage(&intent), expected_stage);
             assert_eq!(
                 analysis["resource_workflow"]["schema"],
-                "dfmcp.staged-resource-room/1"
+                "dfmcp.staged-resource-room/2"
             );
             assert_eq!(analysis["resource_workflow"]["stage"], name);
             assert_eq!(analysis["goal_scope"], scope);
@@ -316,7 +316,7 @@ fn staged_room_generation_is_explicit_and_cannot_downgrade_its_continuation() ->
     assert!(
         continuation
             .canonical_json()
-            .contains("dfmcp.room-continuation/3")
+            .contains("dfmcp.room-continuation/4")
     );
     assert_eq!(
         RoomContinuation::parse(&continuation.canonical_json())?,
@@ -326,7 +326,7 @@ fn staged_room_generation_is_explicit_and_cannot_downgrade_its_continuation() ->
         RoomContinuation::parse(
             &continuation
                 .canonical_json()
-                .replace("dfmcp.room-continuation/3", "dfmcp.room-continuation/2")
+                .replace("dfmcp.room-continuation/4", "dfmcp.room-continuation/2")
         )
         .is_err()
     );
@@ -337,8 +337,8 @@ fn staged_room_generation_is_explicit_and_cannot_downgrade_its_continuation() ->
         .remove("acquire_resources");
     assert!(ProvisionedRoomRequest::parse_current(&no_policy.to_string()).is_err());
     let repeated = staged_value(false).to_string().replace(
-        "\"planner\":\"provisioned_room_staged_resources_v1\"",
-        "\"planner\":\"provisioned_room_staged_resources_v1\",\"planner\":\"provisioned_room_resources_v1\"",
+        "\"planner\":\"provisioned_room_staged_resources_v2\"",
+        "\"planner\":\"provisioned_room_staged_resources_v2\",\"planner\":\"provisioned_room_resources_v1\"",
     );
     assert!(ProvisionedRoomRequest::parse_current(&repeated).is_err());
     Ok(())
@@ -348,12 +348,12 @@ fn staged_room_generation_is_explicit_and_cannot_downgrade_its_continuation() ->
 fn connected_staged_generations_preserve_cardinal_and_paired_stair_access() -> Result<()> {
     for (planner, residual) in [
         (
-            "connected_room_staged_resources_v1",
-            "connected_room_staged_resources_residual_v1",
+            "connected_room_staged_resources_v2",
+            "connected_room_staged_resources_residual_v2",
         ),
         (
-            "connected_room_stairs_staged_resources_v1",
-            "connected_room_stairs_staged_resources_residual_v1",
+            "connected_room_stairs_staged_resources_v2",
+            "connected_room_stairs_staged_resources_residual_v2",
         ),
     ] {
         let value = json!({
@@ -373,7 +373,7 @@ fn connected_staged_generations_preserve_cardinal_and_paired_stair_access() -> R
         assert!(
             continuation
                 .canonical_json()
-                .contains("dfmcp.connected-room-continuation/3")
+                .contains("dfmcp.connected-room-continuation/4")
         );
         assert_eq!(
             ConnectedRoomContinuation::parse(&continuation.canonical_json())?,
@@ -381,7 +381,7 @@ fn connected_staged_generations_preserve_cardinal_and_paired_stair_access() -> R
         );
         assert!(
             ConnectedRoomContinuation::parse(&continuation.canonical_json().replace(
-                "dfmcp.connected-room-continuation/3",
+                "dfmcp.connected-room-continuation/4",
                 "dfmcp.connected-room-continuation/2"
             ))
             .is_err()
@@ -495,6 +495,333 @@ fn staged_initial_review_subtracts_observed_terrain_and_reindexes_remaining_work
 }
 
 #[test]
+fn staged_partial_terrain_preserves_exact_remaining_cells_and_complete_original_goal() -> Result<()>
+{
+    let request = ProvisionedRoomRequest::parse_current(&staged_value(false).to_string())?;
+    let (layout, _) = request.access_geometry()?;
+    let mut source = produce(staged_source(2, false)?, "BED", 2)?;
+    let mut remaining = BTreeSet::new();
+    let mut completed_cells = Vec::new();
+    for part in layout.excavations() {
+        for at in dfmcp_world::terrain::region_tiles(part.area) {
+            if (at.x + at.y) % 3 == 0 {
+                source.set_tile_code(at, effects::dig_target_tile_code(part.mode))?;
+                completed_cells.push(at);
+            } else {
+                source.set_tile_code(
+                    at,
+                    if at.x % 2 == 0 {
+                        tile_codes::STAIR
+                    } else {
+                        tile_codes::SOLID_WALL
+                    },
+                )?;
+                remaining.insert(at);
+            }
+        }
+    }
+    source.refresh_hash();
+    let before = source.clone();
+    let id = IntentId::new(110360);
+    let (intent, analysis) = request.compile(id, &source, "")?;
+    assert_eq!(
+        request.compile(id, &source, "")?,
+        (intent.clone(), analysis)
+    );
+    assert_eq!(source, before);
+    assert_eq!(
+        classify_room_stage(&intent),
+        RoomCompileStage::RoomExcavation
+    );
+    let mut planned = BTreeSet::new();
+    for step in &intent.requested_actions {
+        let Action::DesignateDig { area, mode } = step.action else {
+            return Err(invariant("partial terrain stage escaped excavation"));
+        };
+        assert_eq!(mode, dfmcp_intent::DigMode::Mine);
+        for at in dfmcp_world::terrain::region_tiles(area) {
+            assert!(planned.insert(at), "remaining terrain was designated twice");
+        }
+    }
+    assert_eq!(
+        planned, remaining,
+        "already completed cells must not be designated"
+    );
+    let (excavated, _) = execute(source, &intent)?;
+    assert_eq!(
+        request.semantic_goal_truth(&excavated)?,
+        PredicateTruth::False
+    );
+    let mut damaged = excavated.clone();
+    let completed_cell = completed_cells
+        .first()
+        .copied()
+        .ok_or_else(|| invalid("no completed fixture cell"))?;
+    damaged.set_tile_code(completed_cell, tile_codes::SOLID_WALL)?;
+    damaged.refresh_hash();
+    assert_eq!(
+        PredicateEvidence::laboratory(&damaged)?.evaluate(&intent.terminal_condition)?,
+        PredicateTruth::False,
+        "omitted completed terrain remains in the original stage goal"
+    );
+    let (placement, _) = request.compile_residual(IntentId::new(110361), &excavated, "")?;
+    assert_eq!(
+        classify_room_stage(&placement),
+        RoomCompileStage::FurnishRoom
+    );
+    let (finished, _) = execute(excavated, &placement)?;
+    assert_eq!(
+        request.semantic_goal_truth(&finished)?,
+        PredicateTruth::True
+    );
+    Ok(())
+}
+
+#[test]
+fn staged_room_repairs_terrain_then_furnishes_without_replacing_retained_items() -> Result<()> {
+    let request = ProvisionedRoomRequest::parse_current(&staged_value(false).to_string())?;
+    let source = produce(staged_source(2, false)?, "BED", 2)?;
+    let (excavation, _) = request.compile(IntentId::new(110362), &source, "")?;
+    let (excavated, _) = execute(source, &excavation)?;
+    let (furnishing, _) = request.compile_residual(IntentId::new(110363), &excavated, "")?;
+    assert_eq!(furnishing.requested_actions.len(), 2);
+    let first = furnishing.requested_actions[0].clone();
+    let (retained_item, retained_at) = match first.action {
+        Action::PlaceFurniture { item, location, .. } => (item, location),
+        _ => return Err(invariant("expected first furniture action")),
+    };
+    let (remaining_item, remaining_at) = match furnishing.requested_actions[1].action {
+        Action::PlaceFurniture { item, location, .. } => (item, location),
+        _ => return Err(invariant("expected remaining furniture action")),
+    };
+    // Execute one ordinary exact placement so the next reviewed original
+    // pursuit must preserve actual reciprocal custody, not a synthetic label.
+    let first_only = Intent {
+        terminal_condition: Predicate::All(first.postconditions.clone()).normalized(),
+        requested_actions: vec![first],
+        ..furnishing
+    };
+    let (mut partial, first_plan) = execute(excavated, &first_only)?;
+    let retained_building = effects::created_entity_id(&first_plan.steps[0].idempotency_key, 0);
+    let retained_before = partial.graph.entities.get(&retained_building).cloned();
+    let item_before = partial.graph.entities.get(&retained_item).cloned();
+    partial.set_tile_code(remaining_at, tile_codes::RAMP)?;
+    partial.refresh_hash();
+    let wood = material(&partial)?;
+    let (repair, _) = request.compile_residual(IntentId::new(110364), &partial, "")?;
+    assert_eq!(
+        classify_room_stage(&repair),
+        RoomCompileStage::RoomExcavation
+    );
+    assert_eq!(repair.requested_actions.len(), 1);
+    assert!(matches!(repair.requested_actions[0].action,
+        Action::DesignateDig { area, .. }
+            if area.min == remaining_at && area.max == remaining_at && !area.contains(retained_at)));
+    let (repaired, _) = execute(partial, &repair)?;
+    let (placement, analysis) = request.compile_residual(IntentId::new(110365), &repaired, "")?;
+    assert_eq!(
+        classify_room_stage(&placement),
+        RoomCompileStage::FurnishRoom
+    );
+    assert_eq!(analysis["retained_placements"], 1);
+    assert_eq!(placement.requested_actions.len(), 1);
+    assert!(matches!(placement.requested_actions[0].action,
+        Action::PlaceFurniture { item, location, .. } if item == remaining_item && location == remaining_at));
+    let (finished, _) = execute(repaired, &placement)?;
+    assert_eq!(
+        request.semantic_goal_truth(&finished)?,
+        PredicateTruth::True
+    );
+    assert_eq!(
+        finished.graph.entities.get(&retained_building).cloned(),
+        retained_before
+    );
+    assert_eq!(
+        finished.graph.entities.get(&retained_item).cloned(),
+        item_before
+    );
+    assert_eq!(material(&finished)?, wood);
+    Ok(())
+}
+
+#[test]
+fn staged_excavation_is_bounded_and_unknown_terrain_never_skips_work() -> Result<()> {
+    let area = MapCuboid::new(MapCoord::new(0, 0, 10), MapCoord::new(15, 15, 10))?;
+    let requested = RequestedAction {
+        action: Action::DesignateDig {
+            area,
+            mode: dfmcp_intent::DigMode::Mine,
+        },
+        preconditions: Vec::new(),
+        postconditions: Vec::new(),
+        compensation: None,
+        obligation: None,
+        depends_on: Vec::new(),
+    };
+    let mut source = staged_source(0, false)?;
+    for at in dfmcp_world::terrain::region_tiles(area) {
+        source.set_tile_code(
+            at,
+            if (at.x + at.y) % 2 == 0 {
+                tile_codes::FLOOR
+            } else {
+                tile_codes::SOLID_WALL
+            },
+        )?;
+    }
+    source.refresh_hash();
+    assert_eq!(
+        staged_excavations(&source, requested.clone())
+            .expect_err("128 isolated parts")
+            .code,
+        ErrorCode::BudgetExceeded
+    );
+    for at in dfmcp_world::terrain::region_tiles(area) {
+        source.set_tile_code(at, tile_codes::FLOOR)?;
+    }
+    source.refresh_hash();
+    assert!(staged_excavations(&source, requested.clone())?.is_empty());
+    for invalid in [
+        tile_codes::UNKNOWN,
+        tile_codes::OPEN_SPACE,
+        tile_codes::CHASM,
+        tile_codes::TREE,
+        tile_codes::MAGMA_WALL,
+    ] {
+        let mut unavailable = source.clone();
+        unavailable.set_tile_code(area.min, invalid)?;
+        unavailable.refresh_hash();
+        assert_eq!(
+            staged_excavations(&unavailable, requested.clone())
+                .expect_err("invalid source terrain")
+                .code,
+            ErrorCode::PreconditionsFailed
+        );
+    }
+    source.graph.chunks.clear();
+    source.refresh_hash();
+    assert!(staged_excavations(&source, requested).is_err());
+    Ok(())
+}
+
+#[test]
+fn staged_terrain_skipping_keeps_earlier_compiler_action_programs() -> Result<()> {
+    let mut value = staged_value(false);
+    value["planner"] = json!(RESOURCE_PLANNER);
+    let legacy = ProvisionedRoomRequest::parse_current(&value.to_string())?;
+    let staged = ProvisionedRoomRequest::parse_current(&staged_value(false).to_string())?;
+    let (layout, _) = staged.access_geometry()?;
+    let mut source = produce(staged_source(2, false)?, "BED", 2)?;
+    for part in layout.excavations() {
+        for at in dfmcp_world::terrain::region_tiles(part.area) {
+            source.set_tile_code(at, effects::dig_target_tile_code(part.mode))?;
+        }
+    }
+    source.refresh_hash();
+    let mut published_value = staged_value(false);
+    published_value["planner"] = json!(STAGED_PLANNER);
+    let published_raw = published_value.to_string();
+    let published = ProvisionedRoomRequest::parse(&published_raw)?;
+    assert!(published.is_staged());
+    assert!(!published.uses_remaining_terrain());
+    assert_eq!(published.canonical_json(), published_raw);
+    assert_eq!(
+        ProvisionedRoomRequest::parse_current(&published_raw)?,
+        published
+    );
+    for residual in [false, true] {
+        let id = IntentId::new(110366 + u128::from(residual));
+        let compile = |request: &ProvisionedRoomRequest| {
+            if residual {
+                request.compile_residual(id, &source, "")
+            } else {
+                request.compile(id, &source, "")
+            }
+        };
+        for original in [&legacy, &published] {
+            let (old, _) = compile(original)?;
+            let old_digs: Vec<_> = old
+                .requested_actions
+                .iter()
+                .filter_map(|step| match step.action {
+                    Action::DesignateDig { area, mode } => Some((area, mode)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                old_digs,
+                layout
+                    .excavations()
+                    .iter()
+                    .map(|part| (part.area, part.mode))
+                    .collect::<Vec<_>>()
+            );
+        }
+        let (current, _) = compile(&staged)?;
+        assert_eq!(classify_room_stage(&current), RoomCompileStage::FurnishRoom);
+        assert_eq!(current.requested_actions.len(), 2);
+        assert!(
+            current
+                .requested_actions
+                .iter()
+                .all(|step| step.depends_on.is_empty())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn staged_source_generations_recover_without_relabeling_published_lowering() -> Result<()> {
+    let parent = Digest32::of_bytes(b"published staged v1 parent");
+    for connected in [false, true] {
+        let mut old_room = staged_value(false);
+        old_room["planner"] = json!(STAGED_PLANNER);
+        if connected {
+            let old = json!({
+                "template":"connected_room", "planner":"connected_room_staged_resources_v1",
+                "room":old_room,
+                "access":{"entry":[0,2,10],"region":{"min":[0,0,10],"max":[12,12,10]}},
+            });
+            let retained = ConnectedRoomRequest::parse(&old.to_string())?;
+            assert!(!retained.uses_remaining_terrain());
+            let historical = ConnectedRoomContinuation::new(parent, parent, retained)?;
+            let raw = historical.canonical_json();
+            assert!(raw.contains("dfmcp.connected-room-continuation/3"));
+            assert_eq!(
+                ConnectedRoomContinuation::parse(&raw)?.canonical_json(),
+                raw
+            );
+            assert!(ConnectedRoomContinuation::parse(&raw.replace("/3", "/4")).is_err());
+            let mut crossed = old.clone();
+            crossed["room"]["planner"] = json!(STAGED_TERRAIN_PLANNER);
+            assert!(ConnectedRoomRequest::parse_current(&crossed.to_string()).is_err());
+            crossed["planner"] = json!("connected_room_staged_resources_v2");
+            let current = ConnectedRoomRequest::parse_current(&crossed.to_string())?;
+            let current = ConnectedRoomContinuation::new(parent, parent, current)?;
+            assert_ne!(historical.source_digest(), current.source_digest());
+            assert!(
+                ConnectedRoomContinuation::parse(&current.canonical_json().replace("/4", "/3"))
+                    .is_err()
+            );
+        } else {
+            let retained = ProvisionedRoomRequest::parse(&old_room.to_string())?;
+            let historical = RoomContinuation::new(parent, parent, retained)?;
+            let raw = historical.canonical_json();
+            assert!(raw.contains("dfmcp.room-continuation/3"));
+            assert_eq!(RoomContinuation::parse(&raw)?.canonical_json(), raw);
+            assert!(RoomContinuation::parse(&raw.replace("/3", "/4")).is_err());
+            let current = ProvisionedRoomRequest::parse_current(&staged_value(false).to_string())?;
+            let current = RoomContinuation::new(parent, parent, current)?;
+            assert_ne!(historical.source_digest(), current.source_digest());
+            assert!(
+                RoomContinuation::parse(&current.canonical_json().replace("/4", "/3")).is_err()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn staged_factory_preserves_the_exact_capacity_bound_setup_program() -> Result<()> {
     for rock_workshop in [false, true] {
         let mut source = staged_source(3, true)?;
@@ -522,7 +849,10 @@ fn staged_factory_preserves_the_exact_capacity_bound_setup_program() -> Result<(
         let room = ProvisionedRoomRequest::parse_current(&value.to_string())?;
         let id = IntentId::new(if rock_workshop { 110357 } else { 110356 });
         let (factory, analysis) = room.compile(id, &source, "")?;
-        assert_eq!(classify_room_stage(&factory), RoomCompileStage::FurnitureProduction);
+        assert_eq!(
+            classify_room_stage(&factory),
+            RoomCompileStage::FurnitureProduction
+        );
         assert!(analysis["deferred_setup_workforce"].is_object());
         let deferred_labor = analysis["deferred_setup_workforce"]["actions_added"]
             .as_u64()
@@ -531,7 +861,8 @@ fn staged_factory_preserves_the_exact_capacity_bound_setup_program() -> Result<(
         assert_eq!(
             analysis["downstream_preflight"]["deferred_steps"].as_u64(),
             Some(
-                (factory.requested_actions.len() + layout.excavations().len() + targets.len()) as u64
+                (factory.requested_actions.len() + layout.excavations().len() + targets.len())
+                    as u64
                     + deferred_labor
             ),
             "shared action bound omitted deferred room labor"
@@ -562,7 +893,10 @@ fn staged_factory_preserves_the_exact_capacity_bound_setup_program() -> Result<(
         assert_eq!(factory.terminal_condition, expected.terminal_condition);
 
         let (produced, _) = execute(source, &factory)?;
-        assert_eq!(effects::loose_furniture_items(&produced, FurnitureKind::Bed)?.len(), 2);
+        assert_eq!(
+            effects::loose_furniture_items(&produced, FurnitureKind::Bed)?.len(),
+            2
+        );
         assert_eq!(room.semantic_goal_truth(&produced)?, PredicateTruth::False);
         assert!(
             PredicateEvidence::laboratory(&produced)?.establishes(&Predicate::RegionTerrain {
@@ -578,15 +912,24 @@ fn staged_factory_preserves_the_exact_capacity_bound_setup_program() -> Result<(
                 .values()
                 .filter(|entity| entity.kind == EntityKind::Unit)
             {
-                assert_eq!(field(&produced, unit.id, "labor.MINING")?, &Value::Bool(false));
+                assert_eq!(
+                    field(&produced, unit.id, "labor.MINING")?,
+                    &Value::Bool(false)
+                );
             }
         }
         let (terrain, _) = room.compile_residual(IntentId::new(110358), &produced, "")?;
-        assert_eq!(classify_room_stage(&terrain), RoomCompileStage::RoomExcavation);
+        assert_eq!(
+            classify_room_stage(&terrain),
+            RoomCompileStage::RoomExcavation
+        );
         let (excavated, _) = execute(produced, &terrain)?;
         assert_eq!(room.semantic_goal_truth(&excavated)?, PredicateTruth::False);
         let (furnishing, _) = room.compile_residual(IntentId::new(110359), &excavated, "")?;
-        assert_eq!(classify_room_stage(&furnishing), RoomCompileStage::FurnishRoom);
+        assert_eq!(
+            classify_room_stage(&furnishing),
+            RoomCompileStage::FurnishRoom
+        );
         let (completed, _) = execute(excavated, &furnishing)?;
         assert_eq!(room.semantic_goal_truth(&completed)?, PredicateTruth::True);
     }

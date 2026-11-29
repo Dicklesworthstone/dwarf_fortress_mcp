@@ -702,7 +702,6 @@ fn true_exact_reserve_can_precede_later_stable_verification() -> Result<()> {
     Ok(())
 }
 
-
 #[test]
 fn staged_room_forecasts_retain_the_original_goal_across_four_explicit_reviews() -> Result<()> {
     for connected in [false, true] {
@@ -718,11 +717,11 @@ fn staged_room_forecasts_retain_the_original_goal_across_four_explicit_reviews()
         snapshot.graph.entities.remove(&starter::CARPENTERS);
         write_stock(&mut snapshot, effects::STOCK_WOOD_FIELD, 0)?;
         let mut room = room_value(connected);
-        room["planner"] = json!("provisioned_room_staged_resources_v1");
+        room["planner"] = json!("provisioned_room_staged_resources_v2");
         let request = if connected {
             json!({
                 "template":"connected_room",
-                "planner":"connected_room_stairs_staged_resources_v1",
+                "planner":"connected_room_stairs_staged_resources_v2",
                 "room":room,
                 "access":{"entry":[0,2,10],"region":{"min":[0,0,9],"max":[12,12,10]}},
             })
@@ -731,9 +730,12 @@ fn staged_room_forecasts_retain_the_original_goal_across_four_explicit_reviews()
         };
         let raw = request.to_string();
         let legacy_raw = raw
-            .replace("provisioned_room_staged_resources_v1", "provisioned_room_resources_v1")
             .replace(
-                "connected_room_stairs_staged_resources_v1",
+                "provisioned_room_staged_resources_v2",
+                "provisioned_room_resources_v1",
+            )
+            .replace(
+                "connected_room_stairs_staged_resources_v2",
                 "connected_room_stairs_resources_v1",
             );
         let (source, legacy) = if connected {
@@ -747,7 +749,10 @@ fn staged_room_forecasts_retain_the_original_goal_across_four_explicit_reviews()
                 ProjectSource::parse_room(&legacy_raw)?,
             )
         };
-        assert_eq!(source.semantic_key(&snapshot)?, legacy.semantic_key(&snapshot)?);
+        assert_eq!(
+            source.semantic_key(&snapshot)?,
+            legacy.semantic_key(&snapshot)?
+        );
         let adapter = MemoryAdapter::new(snapshot);
         let original = format!("{adapter:?}");
         let current = context(&adapter);

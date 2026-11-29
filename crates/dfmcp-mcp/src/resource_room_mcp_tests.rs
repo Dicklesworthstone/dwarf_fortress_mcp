@@ -979,14 +979,13 @@ fn staged_resource_rooms_review_observed_production_excavation_and_furnishing_se
             original_room()
         };
         if connected {
-            request["planner"] = json!("connected_room_staged_resources_v1");
-            request["room"]["planner"] = json!("provisioned_room_staged_resources_v1");
+            request["planner"] = json!("connected_room_staged_resources_v2");
+            request["room"]["planner"] = json!("provisioned_room_staged_resources_v2");
         } else {
-            request["planner"] = json!("provisioned_room_staged_resources_v1");
+            request["planner"] = json!("provisioned_room_staged_resources_v2");
         }
         let wood_units = if missing_workshop { 3 } else { 2 };
-        let (root, original_history) =
-            complete_acquisition_units(&session, &request, wood_units)?;
+        let (root, original_history) = complete_acquisition_units(&session, &request, wood_units)?;
         let mut parent = root.clone();
         for stage in ["produce_furniture", "excavate_room", "room"] {
             let before = effects_before(&session)?;
@@ -994,18 +993,25 @@ fn staged_resource_rooms_review_observed_production_excavation_and_furnishing_se
             assert_stage(&proposal, stage, true);
             assert_eq!(effects_before(&session)?, before, "{stage}");
             let plan = pending_plan(&session)?;
-            assert!(!plan.steps.iter().any(|step| {
-                matches!(&step.action, Action::HarvestResource { .. })
-            }));
-            let has_order = plan.steps.iter().any(|step| {
-                matches!(&step.action, Action::CreateWorkOrder { .. })
-            });
-            let has_dig = plan.steps.iter().any(|step| {
-                matches!(&step.action, Action::DesignateDig { .. })
-            });
-            let placements = plan.steps.iter().filter(|step| {
-                matches!(&step.action, Action::PlaceFurniture { .. })
-            }).count();
+            assert!(
+                !plan
+                    .steps
+                    .iter()
+                    .any(|step| { matches!(&step.action, Action::HarvestResource { .. }) })
+            );
+            let has_order = plan
+                .steps
+                .iter()
+                .any(|step| matches!(&step.action, Action::CreateWorkOrder { .. }));
+            let has_dig = plan
+                .steps
+                .iter()
+                .any(|step| matches!(&step.action, Action::DesignateDig { .. }));
+            let placements = plan
+                .steps
+                .iter()
+                .filter(|step| matches!(&step.action, Action::PlaceFurniture { .. }))
+                .count();
             match stage {
                 "produce_furniture" => {
                     assert!(has_order, "{plan:?}");

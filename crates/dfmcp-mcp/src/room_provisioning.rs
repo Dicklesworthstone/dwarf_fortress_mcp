@@ -33,6 +33,8 @@ const RESOURCE_PLANNER: &str = "provisioned_room_resources_v1";
 const RESOURCE_RESIDUAL_PLANNER: &str = "provisioned_room_resources_residual_v1";
 const STAGED_PLANNER: &str = "provisioned_room_staged_resources_v1";
 const STAGED_RESIDUAL_PLANNER: &str = "provisioned_room_staged_resources_residual_v1";
+const STAGED_TERRAIN_PLANNER: &str = "provisioned_room_staged_resources_v2";
+const STAGED_TERRAIN_RESIDUAL_PLANNER: &str = "provisioned_room_staged_resources_residual_v2";
 const MAX_REQUEST_BYTES: usize = 64 * 1_024;
 const MAX_SLOTS: usize = 16;
 const MAX_STEPS: usize = 64;
@@ -198,6 +200,7 @@ pub(crate) struct ProvisionedRoomRequest {
     setup_workforce: Option<bool>,
     acquire_resources: Option<RoomResourcePolicy>,
     staged: bool,
+    remaining_terrain: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -338,7 +341,8 @@ impl ProvisionedRoomRequest {
 
     fn from_input(input: RoomRequestInput, current: bool) -> Result<Self> {
         let supported_planner = match (input.planner.as_deref(), input.acquire_resources) {
-            (Some(PLANNER), None) | (Some(RESOURCE_PLANNER | STAGED_PLANNER), Some(_)) => true,
+            (Some(PLANNER), None)
+            | (Some(RESOURCE_PLANNER | STAGED_PLANNER | STAGED_TERRAIN_PLANNER), Some(_)) => true,
             (None, _) => current,
             _ => false,
         };
@@ -379,7 +383,11 @@ impl ProvisionedRoomRequest {
             prerequisites,
             setup_workforce,
             acquire_resources: input.acquire_resources,
-            staged: input.planner.as_deref() == Some(STAGED_PLANNER),
+            staged: matches!(
+                input.planner.as_deref(),
+                Some(STAGED_PLANNER | STAGED_TERRAIN_PLANNER)
+            ),
+            remaining_terrain: input.planner.as_deref() == Some(STAGED_TERRAIN_PLANNER),
         })
     }
 
@@ -391,8 +399,14 @@ impl ProvisionedRoomRequest {
         self.staged
     }
 
+    pub(crate) fn uses_remaining_terrain(&self) -> bool {
+        self.remaining_terrain
+    }
+
     pub(crate) fn planner(&self) -> &'static str {
-        if self.is_staged() {
+        if self.uses_remaining_terrain() {
+            STAGED_TERRAIN_PLANNER
+        } else if self.is_staged() {
             STAGED_PLANNER
         } else if self.is_resource_aware() {
             RESOURCE_PLANNER
@@ -402,7 +416,9 @@ impl ProvisionedRoomRequest {
     }
 
     pub(crate) fn residual_planner(&self) -> &'static str {
-        if self.is_staged() {
+        if self.uses_remaining_terrain() {
+            STAGED_TERRAIN_RESIDUAL_PLANNER
+        } else if self.is_staged() {
             STAGED_RESIDUAL_PLANNER
         } else if self.is_resource_aware() {
             RESOURCE_RESIDUAL_PLANNER
@@ -464,7 +480,13 @@ impl ProvisionedRoomRequest {
     }
 
     fn source_digest(&self, residual: bool) -> Digest32 {
-        let domain: &[u8] = if self.is_staged() {
+        let domain: &[u8] = if self.uses_remaining_terrain() {
+            if residual {
+                b"dfmcp-provisioned-room-residual-source/4\0"
+            } else {
+                b"dfmcp-provisioned-room-source/4\0"
+            }
+        } else if self.is_staged() {
             if residual {
                 b"dfmcp-provisioned-room-residual-source/3\0"
             } else {
@@ -487,7 +509,7 @@ impl ProvisionedRoomRequest {
         let original_request: Json = serde_json::from_str(&self.canonical_json())
             .map_err(|_| invariant("canonical original room request could not be decoded"))?;
         let mut workflow = json!({
-            "schema":if self.is_staged() { "dfmcp.staged-resource-room/1" } else { "dfmcp.resource-room/1" },
+            "schema":if self.uses_remaining_terrain() { "dfmcp.staged-resource-room/2" } else if self.is_staged() { "dfmcp.staged-resource-room/1" } else { "dfmcp.resource-room/1" },
             "stage":stage,
             "planner":self.planner(), "original_request":original_request,
             "requirements":production.get("resource_workflow")
@@ -716,7 +738,9 @@ impl ProvisionedRoomRequest {
             .transpose()?;
         let mut excavation_parts = Vec::new();
         for requested in excavations.requested_actions {
-            excavation_parts.push(if residual || self.is_staged() {
+            excavation_parts.push(if self.uses_remaining_terrain() {
+                staged_excavations(snapshot, requested)?
+            } else if residual || self.is_staged() {
                 residual_excavations(snapshot, requested, retained.values())?
             } else {
                 vec![requested]
@@ -938,7 +962,9 @@ impl ProvisionedRoomRequest {
         // the semantic goal; this executable plan owns only procurement.
         if let Some(terminal_condition) = furniture_terminal {
             let deferred_steps = requested_actions.len()
-                + setup_staffing.as_ref().map_or(0, |staffing| staffing.actions.len())
+                + setup_staffing
+                    .as_ref()
+                    .map_or(0, |staffing| staffing.actions.len())
                 + excavation_parts.iter().map(Vec::len).sum::<usize>()
                 + access.as_ref().map_or(0, |part| part.excavations.len())
                 + slots.len().saturating_sub(retained.len());
@@ -1448,6 +1474,84 @@ fn retained_installations(
         }
     }
     Ok(retained)
+}
+
+/// The staged generation reviews only terrain still requiring work. Merge
+/// identical horizontal runs on consecutive rows, preserving exact holes for
+/// every completed tile (including retained installations). Earlier compiler
+/// generations keep their original partition and already-satisfied actions.
+/// The caller retains every original region in the complete terminal goal.
+fn staged_excavations(
+    snapshot: &WorldSnapshot,
+    requested: RequestedAction,
+) -> Result<Vec<RequestedAction>> {
+    let Action::DesignateDig { area, mode } = requested.action else {
+        return Err(invariant(
+            "staged room excavation escaped its closed action family",
+        ));
+    };
+    if area.min.z != area.max.z
+        || area
+            .tile_count()
+            .is_none_or(|tiles| tiles > dfmcp_intent::blueprint::layout::MAX_BLUEPRINT_TILES)
+    {
+        return Err(bounds(
+            "staged room excavation exceeds its bounded single-level domain",
+        ));
+    }
+    effects::validate_dig_terrain(snapshot, area, mode)?;
+    let target = effects::dig_target_tile_code(mode);
+    let mut pieces = Vec::new();
+    let mut open = BTreeMap::<(i32, i32), MapCuboid>::new();
+    for y in area.min.y..=area.max.y {
+        let mut runs = Vec::new();
+        let mut start = None;
+        for x in area.min.x..=area.max.x {
+            if snapshot.tile_code_at(MapCoord::new(x, y, area.min.z)) != Some(target) {
+                start.get_or_insert(x);
+            } else if let Some(min_x) = start.take() {
+                runs.push((min_x, x - 1));
+            }
+        }
+        if let Some(min_x) = start {
+            runs.push((min_x, area.max.x));
+        }
+        let mut next = BTreeMap::new();
+        for (min_x, max_x) in runs {
+            let end = MapCoord::new(max_x, y, area.min.z);
+            let piece = match open.remove(&(min_x, max_x)) {
+                Some(prior) => MapCuboid::new(prior.min, end)?,
+                None => MapCuboid::new(MapCoord::new(min_x, y, area.min.z), end)?,
+            };
+            next.insert((min_x, max_x), piece);
+        }
+        pieces.extend(open.into_values());
+        if pieces.len() + next.len() > MAX_STEPS {
+            return Err(bounds(
+                "staged room excavation exceeds 64 exact remaining parts",
+            ));
+        }
+        open = next;
+    }
+    pieces.extend(open.into_values());
+    pieces.sort_by_key(|part| {
+        (
+            part.min.z, part.min.y, part.min.x, part.max.z, part.max.y, part.max.x,
+        )
+    });
+    Ok(pieces
+        .into_iter()
+        .map(|piece| {
+            let mut part = requested.clone();
+            part.action = Action::DesignateDig { area: piece, mode };
+            part.postconditions = vec![Predicate::RegionTerrain {
+                area: piece,
+                tile_code: target,
+            }];
+            part.obligation = None;
+            part
+        })
+        .collect())
 }
 
 /// Exact retained tiles are holes in the new effect mask. The full original

@@ -20,6 +20,8 @@ const RESOURCE_SOURCE_SCHEMA: &str = "dfmcp.connected-room-continuation/2";
 const RESOURCE_SOURCE_DOMAIN: &[u8] = b"dfmcp-connected-room-continuation-source/2\0";
 const STAGED_SOURCE_SCHEMA: &str = "dfmcp.connected-room-continuation/3";
 const STAGED_SOURCE_DOMAIN: &[u8] = b"dfmcp-connected-room-continuation-source/3\0";
+const STAGED_TERRAIN_SOURCE_SCHEMA: &str = "dfmcp.connected-room-continuation/4";
+const STAGED_TERRAIN_SOURCE_DOMAIN: &[u8] = b"dfmcp-connected-room-continuation-source/4\0";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConnectedRoomContinuation {
@@ -84,14 +86,19 @@ impl ConnectedRoomContinuation {
             .map_err(|error| invalid(format!("invalid retained room continuation: {error}")))?;
         if !matches!(
             source.schema.as_str(),
-            SOURCE_SCHEMA | RESOURCE_SOURCE_SCHEMA | STAGED_SOURCE_SCHEMA
+            SOURCE_SCHEMA
+                | RESOURCE_SOURCE_SCHEMA
+                | STAGED_SOURCE_SCHEMA
+                | STAGED_TERRAIN_SOURCE_SCHEMA
         ) {
             return Err(invalid(
                 "unknown room continuation schema or residual compiler",
             ));
         }
         let request = source.connected_room;
-        let expected_schema = if request.is_staged() {
+        let expected_schema = if request.uses_remaining_terrain() {
+            STAGED_TERRAIN_SOURCE_SCHEMA
+        } else if request.is_staged() {
             STAGED_SOURCE_SCHEMA
         } else if request.is_resource_aware() {
             RESOURCE_SOURCE_SCHEMA
@@ -128,7 +135,9 @@ impl ConnectedRoomContinuation {
     }
 
     pub(crate) fn source_digest(&self) -> Digest32 {
-        let mut bytes = if self.is_staged() {
+        let mut bytes = if self.request.uses_remaining_terrain() {
+            STAGED_TERRAIN_SOURCE_DOMAIN.to_vec()
+        } else if self.is_staged() {
             STAGED_SOURCE_DOMAIN.to_vec()
         } else if self.is_resource_aware() {
             RESOURCE_SOURCE_DOMAIN.to_vec()
@@ -164,7 +173,9 @@ impl ConnectedRoomContinuation {
     }
 
     fn source_schema(&self) -> &'static str {
-        if self.is_staged() {
+        if self.request.uses_remaining_terrain() {
+            STAGED_TERRAIN_SOURCE_SCHEMA
+        } else if self.is_staged() {
             STAGED_SOURCE_SCHEMA
         } else if self.is_resource_aware() {
             RESOURCE_SOURCE_SCHEMA

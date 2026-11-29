@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Finish staged rooms after excavation
+
+Use the staged room v2 planners to progress from completed excavation to exact
+furniture installation. Partial terrain is planned as bounded remaining regions,
+with completed cells and retained furniture preserved. See
+[room progression and compatibility](CHANGELOG.d/2026-11-28-room-phase-progression.md).
+
 ## Unreleased — Find mining targets through MCP
 
 Query `mode=mine_candidates` after observing the semantic Mine host to find

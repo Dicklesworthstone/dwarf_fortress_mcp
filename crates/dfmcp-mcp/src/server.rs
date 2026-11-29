@@ -4116,6 +4116,9 @@ fn is_resource_aware_room_request(raw: &str) -> bool {
                 || room["planner"] == "provisioned_room_staged_resources_v1"
                 || request["planner"] == "connected_room_staged_resources_v1"
                 || request["planner"] == "connected_room_stairs_staged_resources_v1"
+                || room["planner"] == "provisioned_room_staged_resources_v2"
+                || request["planner"] == "connected_room_staged_resources_v2"
+                || request["planner"] == "connected_room_stairs_staged_resources_v2"
         })
 }
 
