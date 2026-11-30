@@ -617,3 +617,97 @@ fn paged_snapshot_search_keeps_baseline_order_and_reads_beyond_one_result_limit(
     );
     Ok(())
 }
+
+#[test]
+fn scoped_search_ranks_only_the_selected_documents_and_binds_the_page_to_them()
+-> Result<(), Box<dyn std::error::Error>> {
+    use dfmcp_core::{ErrorCode, SessionId};
+    use dfmcp_world::search::{SearchCorpus, search_snapshot_corpus_page};
+
+    let mut snapshot = snapshot_with_fields(BTreeMap::new());
+    for (id, tick, kind) in [
+        (1, 1, WorldEventKind::Announcement),
+        (2, 98, WorldEventKind::Announcement),
+        (3, 100, WorldEventKind::Announcement),
+        (4, 99, WorldEventKind::JobChanged),
+        (5, 101, WorldEventKind::Announcement),
+    ] {
+        let event = WorldEvent {
+            id: EventId::new(id),
+            tick: GameTick(tick),
+            kind,
+            subject: None,
+            summary: "Urist arrives".to_owned(),
+            fields: BTreeMap::new(),
+        };
+        snapshot.graph.events.insert(event.id, event);
+    }
+    snapshot.refresh_hash();
+    let window = SearchCorpus::Events {
+        kind: Some("announcement"),
+        from_tick: Some(98),
+        through_tick: Some(100),
+    };
+    let page = |corpus, cursor: Option<&str>| {
+        search_snapshot_corpus_page(&snapshot, SessionId::new(7), "Urist", 1, cursor, corpus)
+    };
+    let first = page(window, None)?;
+    assert_eq!((first.indexed_documents, first.matched), (2, 2));
+    let cursor = first.continuation.as_deref().ok_or("missing cursor")?;
+    let last = page(window, Some(cursor))?;
+    assert!(last.continuation.is_none());
+
+    // Independently rank the two selected documents. Post-ranking filters
+    // would leak the excluded documents into length normalization and IDF.
+    let mut selected = snapshot.clone();
+    selected.graph.entities.clear();
+    selected
+        .graph
+        .events
+        .retain(|id, _| [2, 3].contains(&id.get()));
+    selected.refresh_hash();
+    let mut reference = FrankenSearchEngine::new();
+    reference.index_snapshot(&selected)?;
+    assert_eq!(
+        [first.hits, last.hits].concat(),
+        reference.search("Urist", 10)?
+    );
+    for changed in [
+        SearchCorpus::All,
+        SearchCorpus::Entities { kind: Some("unit") },
+        SearchCorpus::Events {
+            kind: None,
+            from_tick: Some(98),
+            through_tick: None,
+        },
+        SearchCorpus::Events {
+            kind: Some("announcement"),
+            from_tick: Some(97),
+            through_tick: None,
+        },
+    ] {
+        assert_eq!(
+            page(changed, Some(cursor)).unwrap_err().code,
+            ErrorCode::StaleAnchor
+        );
+    }
+    let units = page(SearchCorpus::Entities { kind: Some("unit") }, None)?;
+    assert_eq!(units.indexed_documents, 1);
+    assert_eq!(units.hits[0].entity_id, Some(EntityId::new(10)));
+    assert_eq!(
+        page(SearchCorpus::Entities { kind: Some("job") }, None)?.indexed_documents,
+        0
+    );
+    for (first, last) in [(99, 98), (98, 101)] {
+        let invalid = SearchCorpus::Events {
+            kind: None,
+            from_tick: Some(first),
+            through_tick: Some(last),
+        };
+        assert_eq!(
+            page(invalid, None).unwrap_err().code,
+            ErrorCode::InvalidRequest
+        );
+    }
+    Ok(())
+}

@@ -492,3 +492,66 @@ fn public_lexical_pages_bind_ranked_results_to_the_original_authorized_source() 
     assert!(denied.get("hits").is_none());
     Ok(())
 }
+
+#[test]
+fn public_search_retains_event_corpus_and_rejects_cross_corpus_cursors() -> TestResult {
+    let _serial = crate::test_serial();
+    let (session_id, mut source) = open_fixture()?;
+    let session = crate::server::resolve_session(Some(session_id.clone()))?;
+    for id in 1..=3 {
+        let event = WorldEvent {
+            id: EventId::new(id),
+            tick: source.tick,
+            kind: if id == 3 {
+                WorldEventKind::JobChanged
+            } else {
+                WorldEventKind::Announcement
+            },
+            subject: None,
+            summary: "Needle report".to_owned(),
+            fields: BTreeMap::new(),
+        };
+        source.graph.events.insert(event.id, event);
+    }
+    source.cursor = source.cursor.checked_next().ok_or("cursor exhausted")?;
+    source.refresh_hash();
+    session
+        .lock()
+        .map_err(|_| "session poisoned")?
+        .adapter
+        .inject_snapshot(source.clone())?;
+    let query = |request: &Value| {
+        parsed(&fortress_query(
+            Some(session_id.clone()),
+            Some(request.to_string()),
+        ))
+    };
+    let corpus = json!({"domain":"events","kind":"announcement","from_tick":source.tick.0});
+    let first = query(&json!({"mode":"search","text":"needle","corpus":corpus,"limit":1}))?;
+    assert_eq!(first["ok"], true, "{first}");
+    assert_eq!(first["matched"], 2);
+    assert_eq!(first["indexed_documents"], 2);
+    assert_eq!(first["hits"][0]["event_id"], "1");
+    let next = &first["continuation"];
+    assert_eq!(next["corpus"], corpus);
+    assert_eq!(next["at"], source.state_hash.to_hex());
+    let second = query(next)?;
+    assert_eq!(second["hits"][0]["event_id"], "2");
+    assert_eq!(second["eligible_as_mutation_evidence"], false);
+    assert_eq!(
+        second["observation_coverage"]["absence_proof_scope"],
+        json!([])
+    );
+    let entities = json!({"domain":"entities","kind":"searchsubject"});
+    let mut changed = next.clone();
+    changed["corpus"] = entities.clone();
+    assert_eq!(query(&changed)?["error"]["code"], "stale_anchor");
+    let selected = query(&json!({"mode":"search","text":"needle","corpus":entities}))?;
+    assert_eq!(selected["hits"][0]["entity_id"], SEARCH_ENTITY.to_string());
+    assert_eq!(selected["indexed_documents"], 1);
+    let invalid = query(
+        &json!({"mode":"search","text":"needle","corpus":{"domain":"entities","from_tick":0}}),
+    )?;
+    assert_eq!(invalid["error"]["code"], "invalid_request");
+    Ok(())
+}

@@ -210,6 +210,27 @@ atomically; an excessive group count or complete-packet size returns
 the existing aggregate output shape. The complete contract is in
 `QUERY_EXECUTION.md`.
 
+## Ranked search within an observed corpus
+
+The ordinary laboratory query mode `search` ranks both entity text and retained event text.
+For a question about recent announcements, select only the relevant event documents:
+
+```json
+{"mode":"search","text":"cavern","corpus":{"domain":"events","kind":"announcement","from_tick":100,"through_tick":200},"limit":5}
+```
+
+Both tick bounds are inclusive. Their defaults are zero and the selected snapshot's tick.
+An inverted interval or an end beyond that tick is invalid. Omit `kind` to include all
+retained event kinds in the interval. To search only entity text, choose
+`{"domain":"entities","kind":"unit"}`; omitting `kind` includes every observed entity.
+Kind names match exactly. Omitting `corpus` uses the original combined ranking.
+
+The response reports the number of indexed documents before lexical matching, the
+total number of matches, and the ranked page. Only selected documents contribute to
+scores. Submit the complete continuation object to read further at the same anchor
+and corpus. A zero match count applies only to eligible text in the selected projection.
+Retrieval supplies no mutation evidence.
+
 ## Filtered lexical search
 
 Combine text matching with the same typed `where` selection. For example:

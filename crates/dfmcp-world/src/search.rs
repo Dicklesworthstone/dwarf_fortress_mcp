@@ -36,8 +36,88 @@ pub struct SearchHit {
 pub struct SnapshotSearchPage {
     pub hits: Vec<SearchHit>,
     pub matched: usize,
+    /// Documents admitted before text matching and ranking.
+    pub indexed_documents: usize,
     pub offset: usize,
     pub continuation: Option<String>,
+}
+
+/// Which documents participate in matching *and* rank normalization. Event
+/// tick bounds are inclusive and always relative to the selected snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchCorpus<'a> {
+    All,
+    Entities {
+        kind: Option<&'a str>,
+    },
+    Events {
+        kind: Option<&'a str>,
+        from_tick: Option<u64>,
+        through_tick: Option<u64>,
+    },
+}
+
+impl SearchCorpus<'_> {
+    fn bind(self, identity: &mut Vec<u8>, source_tick: u64) -> Result<()> {
+        let kind = match self {
+            // Preserve the existing cursor format for the original corpus.
+            Self::All => return Ok(()),
+            Self::Entities { kind } => {
+                identity.push(1);
+                kind
+            }
+            Self::Events {
+                kind,
+                from_tick,
+                through_tick,
+            } => {
+                let first = from_tick.unwrap_or(0);
+                let last = through_tick.unwrap_or(source_tick);
+                if first > last || last > source_tick {
+                    return Err(DfmcpError::new(
+                        ErrorCode::InvalidRequest,
+                        "event search window must end by the selected tick and follow its start",
+                    ));
+                }
+                identity.push(2);
+                identity.extend_from_slice(&first.to_be_bytes());
+                identity.extend_from_slice(&last.to_be_bytes());
+                kind
+            }
+        };
+        if kind.is_some_and(|kind| kind.trim().is_empty() || kind.len() > 256) {
+            return Err(DfmcpError::new(
+                ErrorCode::InvalidRequest,
+                "invalid search kind",
+            ));
+        }
+        crate::canonical::put_str(identity, kind.unwrap_or(""));
+        Ok(())
+    }
+
+    fn includes_entity(self, kind: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Entities { kind: selected } => selected.is_none_or(|name| name == kind),
+            Self::Events { .. } => false,
+        }
+    }
+
+    fn includes_event(self, event: &crate::model::WorldEvent) -> bool {
+        match self {
+            Self::All => true,
+            Self::Events {
+                kind,
+                from_tick,
+                through_tick,
+            } => {
+                kind.is_none_or(|name| name == event.kind.as_str())
+                    && from_tick.is_none_or(|tick| event.tick.0 >= tick)
+                    && through_tick.is_none_or(|tick| event.tick.0 <= tick)
+            }
+            Self::Entities { .. } => false,
+        }
+    }
 }
 
 /// Read one page in stable score/identity order. A continuation commits to
@@ -50,6 +130,26 @@ pub fn search_snapshot_page(
     limit: usize,
     continuation: Option<&str>,
 ) -> Result<SnapshotSearchPage> {
+    search_snapshot_corpus_page(
+        snapshot,
+        session,
+        query,
+        limit,
+        continuation,
+        SearchCorpus::All,
+    )
+}
+
+/// Search a selected corpus. Excluded documents cannot change scores, ties,
+/// match counts, or page boundaries. A cursor cannot cross corpus selections.
+pub fn search_snapshot_corpus_page(
+    snapshot: &WorldSnapshot,
+    session: SessionId,
+    query: &str,
+    limit: usize,
+    continuation: Option<&str>,
+    corpus: SearchCorpus<'_>,
+) -> Result<SnapshotSearchPage> {
     if limit == 0 || limit > MAX_SEARCH_RESULTS || query.len() > MAX_SEARCH_QUERY_BYTES {
         return Err(DfmcpError::new(
             ErrorCode::BudgetExceeded,
@@ -61,6 +161,7 @@ pub fn search_snapshot_page(
     identity.extend_from_slice(&session.get().to_be_bytes());
     crate::canonical::put_anchor(&mut identity, snapshot.anchor());
     crate::canonical::put_str(&mut identity, query);
+    corpus.bind(&mut identity, snapshot.tick.0)?;
     let identity = Digest32::of_bytes(&identity);
     // q1:<u32 offset>:<SHA-256 hex>; reject oversized input before parsing.
     if continuation.is_some_and(|token| token.len() > 78) {
@@ -74,7 +175,7 @@ pub fn search_snapshot_page(
         .transpose()?
         .unwrap_or(0) as usize;
     let mut engine = FrankenSearchEngine::new();
-    engine.index_snapshot(snapshot)?;
+    engine.index_snapshot_corpus(snapshot, corpus)?;
     let (matched, hits) = engine.ranked_page(query, offset, limit)?;
     if offset > 0 && offset >= matched {
         return Err(DfmcpError::new(
@@ -89,6 +190,7 @@ pub fn search_snapshot_page(
     Ok(SnapshotSearchPage {
         hits,
         matched,
+        indexed_documents: engine.documents_count,
         offset,
         continuation,
     })
@@ -219,6 +321,14 @@ impl FrankenSearchEngine {
 
     /// Index eligible entity facts and retained events through the source tick.
     pub fn index_snapshot(&mut self, snapshot: &WorldSnapshot) -> Result<()> {
+        self.index_snapshot_corpus(snapshot, SearchCorpus::All)
+    }
+
+    fn index_snapshot_corpus(
+        &mut self,
+        snapshot: &WorldSnapshot,
+        corpus: SearchCorpus<'_>,
+    ) -> Result<()> {
         if !snapshot.hash_is_valid() {
             return Err(DfmcpError::new(
                 ErrorCode::InternalInvariantViolation,
@@ -239,7 +349,12 @@ impl FrankenSearchEngine {
             ));
         }
         let mut replacement = Self::new();
-        for (id, entity) in &snapshot.graph.entities {
+        for (id, entity) in snapshot
+            .graph
+            .entities
+            .iter()
+            .filter(|(_, entity)| corpus.includes_entity(entity.kind.as_str()))
+        {
             // Compatibility values may survive redaction, omission or expiry.
             // Apply the same presence and source-time boundaries as canonical
             // query selection before these bytes can affect ranking or snippets.
@@ -266,7 +381,7 @@ impl FrankenSearchEngine {
             .graph
             .events
             .values()
-            .filter(|event| event.tick <= snapshot.tick)
+            .filter(|event| event.tick <= snapshot.tick && corpus.includes_event(event))
         {
             let fields_text: Vec<String> = event
                 .fields

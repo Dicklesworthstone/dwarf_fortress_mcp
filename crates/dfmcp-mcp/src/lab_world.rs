@@ -3536,6 +3536,43 @@ impl ObservationSection {
     }
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "domain", rename_all = "snake_case", deny_unknown_fields)]
+enum LexicalCorpus {
+    Entities {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+    },
+    Events {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from_tick: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        through_tick: Option<u64>,
+    },
+}
+
+impl LexicalCorpus {
+    fn selection(&self) -> dfmcp_world::search::SearchCorpus<'_> {
+        use dfmcp_world::search::SearchCorpus;
+        match self {
+            Self::Entities { kind } => SearchCorpus::Entities {
+                kind: kind.as_deref(),
+            },
+            Self::Events {
+                kind,
+                from_tick,
+                through_tick,
+            } => SearchCorpus::Events {
+                kind: kind.as_deref(),
+                from_tick: *from_tick,
+                through_tick: *through_tick,
+            },
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 enum QuerySpec {
@@ -3563,6 +3600,7 @@ enum QuerySpec {
     /// Ranked lexical search over entity labels, kinds and field values.
     Search {
         text: String,
+        corpus: Option<LexicalCorpus>,
         limit: Option<usize>,
         continuation: Option<String>,
     },
@@ -3631,9 +3669,10 @@ pub(crate) fn query_for_session(
         } => observation_page(snapshot, &completeness_profile, section, limit, offset),
         QuerySpec::Search {
             text,
+            corpus,
             limit,
             continuation,
-        } => search(snapshot, session, &text, limit, continuation.as_deref()),
+        } => search(snapshot, session, &text, limit, continuation.as_deref(), corpus.as_ref()),
         QuerySpec::Path { from, to } => path(snapshot, from, to),
         QuerySpec::Terrain { min, max } => terrain(snapshot, coord(min), coord(max)),
     }
@@ -3886,6 +3925,7 @@ fn search(
     text: &str,
     limit: Option<usize>,
     continuation: Option<&str>,
+    corpus: Option<&LexicalCorpus>,
 ) -> Result<Json> {
     let limit = limit.unwrap_or(10);
     if limit == 0
@@ -3897,18 +3937,25 @@ fn search(
             "search needs non-empty text of at most {MAX_NAME_BYTES} bytes and a limit of 1..={MAX_ENTITY_PAGE}"
         )));
     }
-    let page =
-        dfmcp_world::search::search_snapshot_page(snapshot, session, text, limit, continuation)?;
+    use dfmcp_world::search::{SearchCorpus, search_snapshot_corpus_page};
+    let selection = corpus.map_or(SearchCorpus::All, LexicalCorpus::selection);
+    let page = search_snapshot_corpus_page(snapshot, session, text, limit, continuation, selection)?;
     let next = page.continuation.as_ref().map(|token| {
-        json!({
+        let mut request = json!({
             "mode":"search", "text":text, "limit":limit,
             "at":snapshot.state_hash.to_hex(), "continuation":token
-        })
+        });
+        if let Some(corpus) = corpus {
+            request["corpus"] = json!(corpus);
+        }
+        request
     });
     let complete_page = page.offset == 0 && next.is_none();
     Ok(json!({
         "mode": "search",
         "text": text,
+        "corpus": corpus,
+        "indexed_documents": page.indexed_documents,
         "matched": page.matched,
         "offset": page.offset,
         "returned": page.hits.len(),
