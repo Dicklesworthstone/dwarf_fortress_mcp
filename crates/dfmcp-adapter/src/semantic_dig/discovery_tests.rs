@@ -394,3 +394,88 @@ fn authority_work_budgets_and_interruptions_never_return_a_successful_prefix() -
     assert!(search(&malformed, &[], &policy(), request()).is_err());
     Ok(())
 }
+
+fn search_from(
+    map: &MapRegion,
+    jobs: &[MapCoord],
+    policy: &DiscoveryPolicy,
+    request: DiscoveryRequest,
+    root: [u32; 3],
+) -> Result<DiscoveryPage> {
+    discover_from(map, jobs, policy, request, Some(root), &context(), || Ok(()))
+}
+
+#[test]
+fn modeled_approach_requires_a_connected_side_stance_and_retains_canonical_distance() -> Result<()> {
+    let mut map = fixture_map(Region { origin: [0, 0, 0], size: [9, 7, 3] })?;
+    let root = [1, 3, 1];
+    let target = [5, 3, 1, 2, 2];
+    let request = request();
+    assert!(search_from(&map, &[], &policy(), request, root).is_err());
+    for x in 1..=4 {
+        let index = map.region.index([x, 3, 1]).ok_or_else(|| invalid("fixture index"))?;
+        let Cell::Visible(tile) = &mut map.cells[index] else { return Err(invalid("fixture tile")); };
+        tile.shape = Shape::Floor;
+        tile.walkable_region = 1;
+    }
+    let result = search_from(&map, &[], &policy(), request, root)?;
+    assert_eq!(result.approaches.get(&target), Some(&([4, 3, 1], 3)));
+    assert!(result.rejected.contains_key(&DiscoveryBlocker::NoObservedApproach));
+    assert_eq!(result.approaches.len(), result.candidates.len());
+    let blocked = search_from(&map, &[MapCoord::new(3, 3, 1)], &policy(), request, root)?;
+    assert!(!blocked.approaches.contains_key(&target));
+    assert!(search_from(&map, &[MapCoord::new(1, 3, 1)], &policy(), request, root).is_err());
+    let root = [4, 3, 1];
+    assert_eq!(search_from(&map, &[], &policy(), request, root)?.approaches.get(&target), Some(&([4, 3, 1], 0)));
+    Ok(())
+}
+
+#[test]
+fn route_to_mining_stance_checks_intermediate_terrain_and_keeps_paged_results() -> Result<()> {
+    let mut map = fixture_map(Region {
+        origin: [11, 2, 1],
+        size: [12, 8, 3],
+    })?;
+    let root = [12, 4, 2];
+    for x in 12..=18 {
+        let index = map.region.index([x, 4, 2]).ok_or_else(|| invalid("route fixture index"))?;
+        let Cell::Visible(tile) = &mut map.cells[index] else { return Err(invalid("fixture tile")); };
+        tile.shape = Shape::Floor;
+        tile.walkable_region = 2;
+    }
+    let target = [19, 4, 2, 2, 2];
+    let request = request();
+    let full = search_from(&map, &[], &policy(), request, root)?;
+    assert_eq!(full.approaches.get(&target), Some(&([18, 4, 2], 6)));
+    let mut next = DiscoveryRequest { limit: 2, max_origins: 3, ..request };
+    let mut paged = Vec::new();
+    loop {
+        let page = search_from(&map, &[], &policy(), next, root)?;
+        paged.extend(page.candidates);
+        let Some(offset) = page.next_offset else { break };
+        next.offset = offset;
+    }
+    assert_eq!(paged, full.candidates);
+    // Outside the target's scheduling block and halo, but on its only approach.
+    let gate = [14, 4, 2];
+    let idx = map.region.index(gate).ok_or_else(|| invalid("gate index"))?;
+    for variant in 0..7 {
+        let mut changed = map.clone();
+        let Cell::Visible(tile) = &mut changed.cells[idx] else { return Err(invalid("fixture tile")); };
+        match variant {
+            0 => tile.temperature_2 = MAX_OBSERVED_TEMPERATURE + 1,
+            1 => tile.dig_designation = 1,
+            2 => tile.walkable_region = 0,
+            3 => tile.unit_occupancy = 1,
+            4 => tile.liquid_depth = 1,
+            5 => changed.cells[idx] = Cell::Hidden,
+            _ => changed.cells[idx] = Cell::Unallocated,
+        }
+        assert!(!search_from(&changed, &[], &policy(), request, root)?.approaches.contains_key(&target));
+    }
+    let p = MapCoord::new(14, 4, 2);
+    let mut protected = policy();
+    protected.protected.push(MapCuboid::new(p, p)?);
+    assert!(!search_from(&map, &[], &protected, request, root)?.approaches.contains_key(&target));
+    Ok(())
+}

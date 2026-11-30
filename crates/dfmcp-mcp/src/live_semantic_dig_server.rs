@@ -52,6 +52,7 @@ enum Action {
     MineCandidates {
         seal: Digest32,
         request: DiscoveryRequest,
+        approach_from: Option<[u32; 3]>,
     },
     Plan(Request),
     PlanRun(RunRequest),
@@ -96,7 +97,7 @@ impl Action {
                 offset,
                 limit,
             } => runtime.tiles_page(seal, offset, limit, c),
-            Self::MineCandidates { seal, request } => runtime.mine_candidates(seal, request, c),
+            Self::MineCandidates { seal, request, approach_from } => runtime.mine_candidates(seal, request, approach_from, c),
             Self::Plan(request) => runtime.plan(request, c),
             Self::PlanRun(request) => runtime.prepare_run(request, c),
             Self::CommitRun { seal, confirmed } => runtime.commit_run(seal, confirmed, c),
@@ -536,7 +537,7 @@ pub fn fortress_observe(session_id: String) -> String {
 
 #[tool(
     name = "fortress.query",
-    description = "Inspect original plan, paired review, designation certainty, historical achievement and the last anchored excavation sample. Closed mode=tiles pages retained terrain. Closed mode=mine_candidates takes expected_observation, width/height1..8 and optional offset, limit1..32, max_origins1..4096 to find observed wall rectangles inside operator scope and outside protected shared blocks. Candidates require ordinary Mine planning and fresh native eligibility checks. No native calls or game effects."
+    description = "Inspect original plan, paired review, designation certainty, historical achievement and the last anchored excavation sample. Closed mode=tiles pages retained terrain. Closed mode=mine_candidates takes expected_observation, width/height1..8 and optional offset, limit1..32, max_origins1..4096 to find observed wall rectangles inside operator scope and outside protected shared blocks. Optional approach_from=[x,y,z] filters candidates to those with an observed route to a side-adjacent stance. Candidates require ordinary Mine planning and fresh native eligibility checks. No native calls or game effects."
 )]
 pub fn fortress_query(session_id: String, query: Option<String>) -> String {
     with_session(session_id, "fortress.query", None, || {
@@ -562,8 +563,18 @@ enum TerrainQuery {
         limit: usize,
         #[serde(default = "candidate_scan")]
         max_origins: usize,
+        #[serde(default, deserialize_with = "approach_root")]
+        approach_from: Option<[u32; 3]>,
     },
 }
+fn approach_root<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Option<[u32; 3]>, D::Error> {
+    let point = <[u32; 3]>::deserialize(deserializer)?;
+    if point.iter().any(|&n| n > 32767) {
+        return Err(serde::de::Error::custom("approach coordinate exceeds 32767"));
+    }
+    Ok(Some(point))
+}
+
 fn candidate_limit() -> usize {
     16
 }
@@ -608,6 +619,7 @@ fn query_action(raw: Option<&str>) -> Result<Action> {
             offset,
             limit,
             max_origins,
+            approach_from,
         } => {
             let request = DiscoveryRequest {
                 width,
@@ -620,6 +632,7 @@ fn query_action(raw: Option<&str>) -> Result<Action> {
             Ok(Action::MineCandidates {
                 seal: digest(&expected_observation)?,
                 request,
+                approach_from,
             })
         }
     }
@@ -906,11 +919,22 @@ mod tests {
                     height: 2,
                     offset: 0,
                     limit: 16,
-                    max_origins: 256
+                    max_origins: 256,
                 },
+                approach_from: None,
                 ..
             }
         ));
+        let mut routed = q.clone();
+        routed["approach_from"] = json!([4, 5, 6]);
+        assert!(matches!(
+            query_action(Some(&routed.to_string()))?,
+            Action::MineCandidates { approach_from: Some([4, 5, 6]), .. }
+        ));
+        for bad in [json!(null), json!([1,2]), json!([1,2,32768]), json!([1,2,-1])] {
+            routed["approach_from"] = bad;
+            assert!(query_action(Some(&routed.to_string())).is_err());
+        }
         for (key, value) in [
             ("width", json!(0)),
             ("width", json!(9)),

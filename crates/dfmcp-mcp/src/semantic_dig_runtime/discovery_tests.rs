@@ -38,7 +38,11 @@ fn discovered_rectangle_feeds_the_real_original_plan_without_discovery_effects()
         host.evidence_opens.get(),
     );
     let c = runtime.context(false)?;
-    let discovered = runtime.mine_candidates(seal, request(), &c)?;
+    // An unusable staging coordinate must refuse without touching native
+    // custody or consuming the observation used for ordinary discovery below.
+    assert!(runtime.mine_candidates(seal, request(), Some([32767, 32767, 32767]), &c).is_err());
+    let c = runtime.context(false)?;
+    let discovered = runtime.mine_candidates(seal, request(), None, &c)?;
     let observation = discovered
         .observation
         .ok_or_else(|| invalid("discovery absent"))?;
@@ -94,7 +98,7 @@ fn discovered_rectangle_feeds_the_real_original_plan_without_discovery_effects()
     assert_eq!(host.native.borrow().commits, 1);
     // Discovery is never a way to replace a prepared or dispatched original.
     let c = runtime.context(false)?;
-    assert!(runtime.mine_candidates(seal, request(), &c).is_err());
+    assert!(runtime.mine_candidates(seal, request(), None, &c).is_err());
     Ok(())
 }
 
@@ -107,7 +111,7 @@ fn discovery_rechecks_source_policy_and_budget_without_consuming_the_basis() -> 
     let c = runtime.context(false)?;
     assert!(
         runtime
-            .mine_candidates(Digest32::of_bytes(b"foreign basis"), request(), &c)
+            .mine_candidates(Digest32::of_bytes(b"foreign basis"), request(), None, &c)
             .is_err()
     );
     for gate in [0, 1, 2, 3, 4] {
@@ -119,7 +123,7 @@ fn discovery_rechecks_source_policy_and_budget_without_consuming_the_basis() -> 
             3 => c.grants.retain(|g| g.capability != Capability::Observe),
             _ => {}
         }
-        assert!(runtime.mine_candidates(seal, request(), &c).is_err());
+        assert!(runtime.mine_candidates(seal, request(), None, &c).is_err());
         assert_eq!(runtime.basis.as_ref().map(|b| b.seal), Some(seal));
         assert!(runtime.original.is_none());
         host.evidence.borrow_mut().permitted = true;
@@ -129,7 +133,7 @@ fn discovery_rechecks_source_policy_and_budget_without_consuming_the_basis() -> 
     let c = runtime.context(false)?;
     assert!(
         runtime
-            .mine_candidates(seal, request(), &c)?
+            .mine_candidates(seal, request(), None, &c)?
             .observation
             .is_some(),
         "read-only discovery must not require designation authority"
@@ -147,10 +151,10 @@ fn refreshing_or_fencing_the_source_invalidates_previous_candidate_pages() -> Re
     let new = observe(&mut runtime)?;
     assert_ne!(old, new);
     let c = runtime.context(false)?;
-    assert!(runtime.mine_candidates(old, request(), &c).is_err());
+    assert!(runtime.mine_candidates(old, request(), None, &c).is_err());
     runtime.source_fenced = true;
     let c = runtime.context(false)?;
-    assert!(runtime.mine_candidates(new, request(), &c).is_err());
+    assert!(runtime.mine_candidates(new, request(), None, &c).is_err());
     assert_eq!(host.native.borrow().commits, 0);
     Ok(())
 }

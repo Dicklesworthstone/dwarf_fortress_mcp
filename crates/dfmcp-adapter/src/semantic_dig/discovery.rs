@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use dfmcp_core::{
     Capability, DfmcpError, ErrorCode, MapCoord, MapCuboid, OperationContext, Result, RiskTier,
 };
+use dfmcp_world::map_reachability::Reachability;
 use dfmcp_world::map_region::{Cell, MAX_MAP_TILES, MapRegion, Shape};
 
 use crate::dig_designation::DigRegion;
@@ -57,6 +58,7 @@ pub enum DiscoveryBlocker {
     NotWall,
     ExistingDesignation,
     OccupiedOrJob,
+    NoObservedApproach,
 }
 
 impl DiscoveryBlocker {
@@ -70,6 +72,7 @@ impl DiscoveryBlocker {
             Self::NotWall => "not_wall",
             Self::ExistingDesignation => "existing_designation",
             Self::OccupiedOrJob => "occupied_or_job",
+            Self::NoObservedApproach => "no_observed_approach",
         }
     }
 }
@@ -77,6 +80,8 @@ impl DiscoveryBlocker {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscoveryPage {
     pub candidates: Vec<DigRegion>,
+    /// Target coordinates to closest side-adjacent stance and modeled step count.
+    pub approaches: BTreeMap<[u32; 5], ([u32; 3], u32)>,
     /// First blocking reason per examined origin. Counts never imply global absence.
     pub rejected: BTreeMap<DiscoveryBlocker, usize>,
     pub offset: usize,
@@ -120,6 +125,20 @@ pub fn required_bytes(
     policy: &DiscoveryPolicy,
     request: DiscoveryRequest,
 ) -> Result<u64> {
+    required_bytes_from(map, job_count, policy, request, None)
+}
+
+/// Reserve a full route projection and flood when a staging tile is selected.
+pub fn required_bytes_from(
+    map: &MapRegion,
+    job_count: usize,
+    policy: &DiscoveryPolicy,
+    request: DiscoveryRequest,
+    approach_from: Option<[u32; 3]>,
+) -> Result<u64> {
+    if approach_from.is_some_and(|p| p.iter().any(|&n| n > 32767)) {
+        return Err(invalid("approach coordinates must be in the native range 0..32768"));
+    }
     request.validate()?;
     if policy.protected.len() > 32 || job_count > MAX_MAP_TILES {
         return Err(invalid("mining discovery input exceeds its bounded census"));
@@ -140,7 +159,13 @@ pub fn required_bytes(
     let halo = u64::from((request.width + 2) * (request.height + 2) * 3);
     // Each indexed lookup is bounded by the native map extent. 128 bytes per
     // logical operation conservatively includes ordered-set and response work.
-    Ok((volume as u64
+    let route_work = if approach_from.is_some() {
+        volume as u64 * (32 + policy.protected.len() as u64)
+            + request.max_origins as u64 * 2 * u64::from(request.width + request.height)
+    } else {
+        0
+    };
+    Ok((route_work + volume as u64
         + job_count as u64 * 16
         + request.max_origins as u64 * (halo * 2 + policy.protected.len() as u64 + 1)
         + request.limit as u64 * 16
@@ -157,13 +182,26 @@ pub fn discover(
     policy: &DiscoveryPolicy,
     request: DiscoveryRequest,
     context: &OperationContext,
+    checkpoint: impl FnMut() -> Result<()>,
+) -> Result<DiscoveryPage> {
+    discover_from(map, jobs, policy, request, None, context, checkpoint)
+}
+
+/// Optionally require a modeled route from one staging tile in this observation.
+pub fn discover_from(
+    map: &MapRegion,
+    jobs: &[MapCoord],
+    policy: &DiscoveryPolicy,
+    request: DiscoveryRequest,
+    approach_from: Option<[u32; 3]>,
+    context: &OperationContext,
     mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<DiscoveryPage> {
     context.budget.validate()?;
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     context.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
     checkpoint()?;
-    let bytes = required_bytes(map, jobs.len(), policy, request)?;
+    let bytes = required_bytes_from(map, jobs.len(), policy, request, approach_from)?;
     if context.budget.max_bytes < bytes
         || map.cells.len().saturating_add(jobs.len()) > context.budget.max_entities as usize
     {
@@ -189,6 +227,7 @@ pub fn discover(
     }
     let mut page = DiscoveryPage {
         candidates: Vec::new(),
+        approaches: BTreeMap::new(),
         rejected: BTreeMap::new(),
         offset: request.offset,
         examined: 0,
@@ -196,6 +235,9 @@ pub fn discover(
         next_offset: None,
         work_units: map.cells.len() as u64 + jobs.len() as u64,
     };
+    let routes = approach_from.map(|root| {
+        approach_routes(map, &occupied, policy, root, &mut page.work_units, &mut checkpoint)
+    }).transpose()?;
     let end = request
         .offset
         .saturating_add(request.max_origins)
@@ -217,6 +259,14 @@ pub fn discover(
         if let Some(blocker) = blocker {
             *page.rejected.entry(blocker).or_default() += 1;
         } else {
+            if let Some(routes) = &routes {
+                let stance = closest_stance(routes, region, &mut page.work_units);
+                let Some(approach) = stance else {
+                    *page.rejected.entry(DiscoveryBlocker::NoObservedApproach).or_default() += 1;
+                    continue;
+                };
+                page.approaches.insert(region.coordinates(), approach);
+            }
             page.candidates.push(region);
             if page.candidates.len() == request.limit {
                 break;
@@ -228,6 +278,57 @@ pub fn discover(
     checkpoint()?;
     context.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
     Ok(page)
+}
+
+/// Compare only side faces. A floor touching a corner or a different level
+/// does not provide a stance for the first wall of this rectangle.
+fn closest_stance(
+    routes: &Reachability,
+    region: DigRegion,
+    work: &mut u64,
+) -> Option<([u32; 3], u32)> {
+    let [x, y, z, width, height] = region.coordinates();
+    let north_south = (x..x + width).flat_map(|px| [[px, y - 1, z], [px, y + height, z]]);
+    let east_west = (y..y + height).flat_map(|py| [[x - 1, py, z], [x + width, py, z]]);
+    *work += 2 * u64::from(width + height);
+    north_south.chain(east_west)
+        .filter_map(|[px, py, pz]| {
+            routes.distance_to([px, py, pz]).map(|distance| (distance, py, px))
+        })
+        .min()
+        .map(|(distance, py, px)| ([px, py, z], distance))
+}
+
+/// Project the existing floor/stair route model onto the authorized terrain.
+fn approach_routes(
+    map: &MapRegion,
+    occupied: &BTreeSet<MapCoord>,
+    policy: &DiscoveryPolicy,
+    root: [u32; 3],
+    work: &mut u64,
+    checkpoint: &mut impl FnMut() -> Result<()>,
+) -> Result<Reachability> {
+    let mut projection = map.clone();
+    for (index, cell) in projection.cells.iter_mut().enumerate() {
+        if index.is_multiple_of(128) {
+            checkpoint()?;
+        }
+        let [x, y, z] = map.region.position(index).ok_or_else(|| invalid("invalid approach cell"))?;
+        let pos = MapCoord::new(x as i32, y as i32, z as i32);
+        *work += 1 + policy.protected.len() as u64;
+        if !policy.scope.contains(pos) || policy.protected.iter().any(|a| a.contains(pos))
+            || occupied.contains(&pos)
+            || matches!(cell, Cell::Visible(t) if t.dig_designation != 0 || t.magma
+                || t.temperature_1 > MAX_OBSERVED_TEMPERATURE || t.temperature_2 > MAX_OBSERVED_TEMPERATURE)
+        {
+            *cell = Cell::Unallocated;
+        }
+    }
+    let routes = Reachability::compute(&projection, &[root], 8 * map.cells.len() as u64)
+        .map_err(|_| invalid("approach_from must be an observed permitted route tile"))?;
+    checkpoint()?;
+    *work += routes.work_units;
+    Ok(routes)
 }
 
 fn candidate_blocker(

@@ -28,6 +28,7 @@
         "height": {"type": "integer", "minimum": 1, "maximum": 8},
         "offset": {"type": "integer", "minimum": 0, "maximum": 16384, "default": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": 32, "default": 16},
+        "approach_from": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 0, "maximum": 32767}},
         "max_origins": {"type": "integer", "minimum": 1, "maximum": 4096, "default": 256}
       }
     }

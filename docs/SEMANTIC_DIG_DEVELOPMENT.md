@@ -160,6 +160,18 @@ not repaired by creating a new original goal.
    never prepares a designation, calls native RPC, acquires a write lease or
    advances time. It rechecks current Query/Observe and operator source policy.
 
+   Include `"approach_from":[x,y,z]` to search from a particular observed staging
+   tile. Each candidate then includes the closest observed side-adjacent
+   `approach.stance` and its shortest modeled distance in `approach.steps`.
+   A stance at the starting tile has distance zero. Equal distances use y/x
+   order. The search uses cardinal steps on dry, unoccupied walkable floors
+   and complementary stairs inside the authorized capture. It excludes
+   protected cells, observed jobs, active dig designations, magma and hot
+   tiles throughout the route. An unusable root is a request error. No
+   observed approach means the bounded model found no such route at that
+   observation. Actual miner pathfinding and mining completion still require
+   separate evidence. The continuation preserves the root.
+
    Width and height are 1..8. The default page returns up to 16 candidates after
    examining up to 256 origins; the maximums are 32 and 4096. `next_query`
    preserves the exact observation, rectangle size and first unexamined origin.
