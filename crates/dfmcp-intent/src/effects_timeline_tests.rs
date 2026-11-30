@@ -1365,3 +1365,105 @@ fn production_capacity_budget_refusal_discards_already_completed_internal_work()
     assert_eq!(number(&complete, LEDGER, STOCK_DRINK_FIELD)?, 10);
     Ok(())
 }
+
+fn brew_at_source(snapshot: &mut WorldSnapshot) -> Result<EntityId> {
+    let key = "original-brewing-inventory";
+    apply_effect(
+        snapshot,
+        &Action::CreateWorkOrder {
+            name: key.to_owned(),
+            job_token: "BREW_DRINK".to_owned(),
+            amount: 1,
+            conditions: vec![below(10)],
+        },
+        key,
+    )?;
+    snapshot.refresh_hash();
+    Ok(created_entity_id(key, 0))
+}
+
+#[test]
+fn new_food_order_keeps_its_conditions_and_output_on_original_inventory() -> Result<()> {
+    let mut source = world()?;
+    let id = brew_at_source(&mut source)?;
+    let mut partial = after(&source, &[WORK_ORDER_TICKS_PER_UNIT - 1])?;
+    let other = EntityId::new(3);
+    put(
+        &mut partial,
+        other,
+        EntityKind::Other(STOCK_LEDGER_KIND.to_owned()),
+        vec![
+            (STOCK_DRINK_FIELD, Value::U64(50)),
+            (STOCK_FOOD_FIELD, Value::U64(100)),
+            (METABOLISM_TICKS_FIELD, Value::U64(0)),
+        ],
+    )?;
+    let completed = after(&partial, &[1])?;
+    assert_eq!(number(&completed, id, AMOUNT_REMAINING_FIELD)?, 0);
+    assert_eq!(number(&completed, LEDGER, STOCK_DRINK_FIELD)?, 5);
+    assert_eq!(number(&completed, other, STOCK_DRINK_FIELD)?, 50);
+
+    for remove in [true, false] {
+        let mut replaced = partial.clone();
+        if remove {
+            replaced.graph.entities.remove(&LEDGER);
+        } else {
+            replaced.graph.entities.get_mut(&LEDGER)
+                .ok_or_else(|| precondition("missing original ledger fixture"))?.generation += 1;
+        }
+        replaced.refresh_hash();
+        let before = replaced.clone();
+        assert!(advance_with(&mut replaced, 1, EffectAdvanceLimits::default())
+            .is_err_and(|error| error.code == ErrorCode::PreconditionsFailed));
+        assert_eq!(replaced, before);
+    }
+    Ok(())
+}
+
+#[test]
+fn countdown_only_food_order_cannot_gain_inventory_after_dispatch() -> Result<()> {
+    let mut source = world()?;
+    let stock = source.graph.entities.remove(&LEDGER)
+        .ok_or_else(|| precondition("missing original ledger fixture"))?;
+    source.refresh_hash();
+    let key = "food-countdown-only";
+    let request = Action::CreateWorkOrder {
+        name: key.to_owned(),
+        job_token: "BREW_DRINK".to_owned(),
+        amount: 1,
+        conditions: Vec::new(),
+    };
+    apply_effect(&mut source, &request, key)?;
+    source.graph.entities.insert(LEDGER, stock);
+    source.refresh_hash();
+    let completed = after(&source, &[WORK_ORDER_TICKS_PER_UNIT])?;
+    assert_eq!(number(&completed, created_entity_id(key, 0), AMOUNT_REMAINING_FIELD)?, 0);
+    assert_eq!(number(&completed, LEDGER, STOCK_DRINK_FIELD)?, 0);
+
+    // Earlier archived orders have no receipt. Keep their original behavior.
+    order(&mut source, EntityId::new(88), "old", "BREW_DRINK", 1, 49, vec![])?;
+    let legacy = after(&source, &[1])?;
+    assert_eq!(number(&legacy, LEDGER, STOCK_DRINK_FIELD)?, 5);
+    Ok(())
+}
+
+#[test]
+fn food_order_requires_complete_qualified_inventory_receipt_before_progress() -> Result<()> {
+    let mut source = world()?;
+    let id = brew_at_source(&mut source)?;
+    for field in [
+        "food_output_inventory_bound",
+        INVENTORY_LEDGER_FIELD,
+        INVENTORY_LEDGER_GENERATION_FIELD,
+    ] {
+        let mut incomplete = source.clone();
+        incomplete.graph.entities.get_mut(&id)
+            .ok_or_else(|| precondition("food order fixture missing"))?.fields.remove(field);
+        incomplete.refresh_hash();
+        let before = incomplete.clone();
+        assert!(advance_with(&mut incomplete, 1, EffectAdvanceLimits::default())
+            .is_err_and(|error| error.code == ErrorCode::PreconditionsFailed));
+        assert_eq!(incomplete, before);
+    }
+    Ok(())
+}

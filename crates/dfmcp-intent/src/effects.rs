@@ -1184,7 +1184,11 @@ fn apply_effect_inner(
                 ),
             ];
             fields.extend(carpentry::dispatch_fields(snapshot, job_token)?);
-            fields.extend(provisions::dispatch_fields(snapshot, job_token)?);
+            let provisions = provisions::dispatch_fields(snapshot, job_token)?;
+            if provisions.is_empty() && provisions::recipe(job_token).is_some() {
+                fields.extend(inventory::food_output_fields(snapshot)?);
+            }
+            fields.extend(provisions);
             create_entity(
                 snapshot,
                 created_entity_id(idempotency_key, 0),
@@ -1567,6 +1571,7 @@ struct TimelineInterval {
 
 struct TimelineOrder {
     id: EntityId,
+    inventory: Option<EntityId>,
     job: String,
     product: Option<(&'static str, u64)>,
     conditions: ConditionRecord,
@@ -1751,7 +1756,7 @@ impl EffectTimeline {
                     })?;
                     validate_condition_text(job)?;
                     budget.charge(64)?;
-                    carpentry::validate_active_inventory(snapshot, record)?;
+                    let inventory = inventory::order_inventory(snapshot, record, job, timeline.ledger)?;
                     validate_finite_order_progress(record, snapshot.tick)?;
                     let conditions = match field_value(record, WORK_ORDER_CONDITIONS_FIELD, snapshot.tick) {
                         Some(stored) => match decode_conditions(stored) {
@@ -1764,6 +1769,7 @@ impl EffectTimeline {
                     };
                     timeline.orders.push(TimelineOrder {
                         id: record.id,
+                        inventory,
                         job: job.to_owned(),
                         product: work_order_product(job),
                         conditions,
@@ -1898,11 +1904,7 @@ impl EffectTimeline {
             order.id,
             conditions,
             order.product,
-            if carpentry::recipe(&order.job).is_some() {
-                Some(carpentry::inventory_owner(snapshot, entity(snapshot, order.id)?)?.id)
-            } else {
-                self.ledger
-            },
+            order.inventory,
         ))
     }
 
@@ -2785,7 +2787,7 @@ fn advance_ready_work_order(
     )?;
     if let Some((stock_field, per_unit)) = order.product
         && carpentry::recipe(&order.job).is_none()
-        && let Some(ledger) = timeline.ledger
+        && let Some(ledger) = order.inventory
     {
         let held = field_u64(entity(snapshot, ledger)?, stock_field, snapshot.tick)?;
         let produced = held

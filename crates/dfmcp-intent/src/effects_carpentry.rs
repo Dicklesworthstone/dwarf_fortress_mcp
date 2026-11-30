@@ -70,27 +70,6 @@ pub(crate) fn queued_carpentry_logs(
     Ok(remaining)
 }
 
-/// Refuse a lost or replaced positive custodian before any timeline event.
-/// Fully unbound historical orders remain blocked, without inventing ownership.
-pub(super) fn validate_active_inventory(
-    snapshot: &WorldSnapshot,
-    order: &EntityRecord,
-) -> Result<()> {
-    let Some(owner) = inventory::LedgerBinding::read(order, snapshot.tick)? else {
-        return Ok(());
-    };
-    if field_text(order, "job_token", snapshot.tick)
-        .and_then(recipe)
-        .is_none()
-    {
-        return Err(precondition(
-            "inventory custody is not on a supported carpentry order",
-        ));
-    }
-    owner.ledger(snapshot)?;
-    Ok(())
-}
-
 /// Missing inventory is unknown even when the intended baseline would be zero.
 /// Require the producer to establish both the input and output counts, and the
 /// original order to opt into the material-backed generation explicitly.
