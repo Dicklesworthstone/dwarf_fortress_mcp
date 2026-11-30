@@ -105,13 +105,37 @@ fn blocker(
     }
 }
 
+#[derive(Clone, Copy)]
+struct SampleTiming {
+    cadence: u64,
+    required_samples: u32,
+}
+
+impl SampleTiming {
+    /// Upper bound for a new run. Leave enough time after the first possible
+    /// positive sample to collect the rest of the sealed stability streak.
+    fn new_run_limit(self, remaining: u64, currently_true: bool) -> u64 {
+        if currently_true {
+            return remaining.min(self.cadence);
+        }
+        let later_samples = u64::from(self.required_samples.saturating_sub(1));
+        let reserved = self.cadence.saturating_mul(later_samples);
+        if remaining > reserved {
+            return remaining - reserved;
+        }
+        // A full streak may already be out of reach. Sample at cadence and,
+        // when possible, preserve a distinct observation at the deadline.
+        self.cadence.min(remaining.saturating_sub(1).max(1))
+    }
+}
+
 /// The existing native specifications admit an inclusive immutable end tick.
 /// Never shorten a retained preparation: only its exact interval can be reviewed.
 fn interval(
     owner: &Owner,
     tick: u64,
     deadline: u64,
-    cadence: u64,
+    timing: SampleTiming,
     stability: bool,
     budget: WorkBudget,
 ) -> std::result::Result<(u32, u32, &'static str), (&'static str, &'static str, NextAction)> {
@@ -166,12 +190,12 @@ fn interval(
             "This original clock has reached its finite retained-run limit.",
             NextAction::Operator));
     }
-    if cadence == 0 {
+    if timing.cadence == 0 || timing.required_samples == 0 {
         return Err(("original_timing_unavailable",
             "The selected original has no valid retained monitoring cadence.",
             NextAction::Inspect));
     }
-    let ticks = if stability { ticks.min(cadence) } else { ticks };
+    let ticks = ticks.min(timing.new_run_limit(remaining, stability));
     Ok((ticks as u32, wall.min(5000) as u32, "new_interval"))
 }
 
@@ -278,7 +302,9 @@ impl Runtime {
             let Some(owner) = owner else { continue };
             let interval = interval(owner, self.anchor.tick.get(),
                 obligation.deadline_tick.get().min(original.expires_at_tick.get()),
-                obligation.poll_interval_ticks, sample.current_goal == PredicateTruth::True,
+                SampleTiming { cadence: obligation.poll_interval_ticks,
+                    required_samples: obligation.stable_for_observations },
+                sample.current_goal == PredicateTruth::True,
                 current.budget);
             let (game_ticks, wall_millis, state) = match interval {
                 Ok(interval) => interval,
@@ -627,7 +653,10 @@ pub(crate) fn from_view(view: &Value) -> Option<Guidance> {
     let deadline = step["obligation"]["deadline_tick"].as_u64()?
         .min(original["expires_at_tick"].as_u64()?);
     let cadence = step["obligation"]["poll_interval_ticks"].as_u64()?;
-    if cadence == 0 || goal["deadline_tick"] != step["obligation"]["deadline_tick"]
+    let required_samples = u32::try_from(step["obligation"]["stable_samples"].as_u64()?).ok()?;
+    let timing = SampleTiming { cadence, required_samples };
+    if required_samples == 0 || goal["stable_samples"] != required_samples
+        || cadence == 0 || goal["deadline_tick"] != step["obligation"]["deadline_tick"]
         || goal["poll_interval_ticks"] != cadence || tick >= deadline
     {
         return None;
@@ -708,7 +737,7 @@ pub(crate) fn from_view(view: &Value) -> Option<Guidance> {
         let active = &clock["active_run"];
         match offer.state.as_str() {
             "new_interval" if clock_settled(clock) && count < max_runs
-                && (goal["current_truth"] != "true" || u64::from(request.game_ticks) <= cadence) => {}
+                && u64::from(request.game_ticks) <= timing.new_run_limit(deadline - tick, goal["current_truth"] == "true") => {}
             "review_prepared" if count <= max_runs && count > 0
                 && clock["pending"] == true && active["state"] == "prepared"
                 && active["unresolved"] == false && active["before_tick"] == tick

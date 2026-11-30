@@ -128,6 +128,8 @@ fn owner() -> Owner {
     }
 }
 
+const TWO_SAMPLES: SampleTiming = SampleTiming { cadence: 5, required_samples: 2 };
+
 fn budget() -> WorkBudget {
     WorkBudget {
         max_bytes: 8 * 1024 * 1024 * 1024,
@@ -163,16 +165,48 @@ fn current_scalar_and_portfolio_offers_bind_actual_originals() {
 #[test]
 fn interval_is_bounded_by_allowance_deadline_and_original_cadence() {
     let owner = owner();
-    assert_eq!(interval(&owner, 110, 300, 5, false, budget()).unwrap(), (100, 5000, "new_interval"));
-    assert_eq!(interval(&owner, 110, 300, 5, true, budget()).unwrap(), (5, 5000, "new_interval"));
-    assert_eq!(interval(&owner, 298, 300, 5, true, budget()).unwrap(), (2, 5000, "new_interval"));
-    assert_eq!(interval(&owner, 300, 300, 5, true, budget()).unwrap_err().0, "original_deadline_reached");
+    assert_eq!(interval(&owner, 110, 300, TWO_SAMPLES, false, budget()).unwrap(), (100, 5000, "new_interval"));
+    assert_eq!(interval(&owner, 110, 300, TWO_SAMPLES, true, budget()).unwrap(), (5, 5000, "new_interval"));
+    assert_eq!(interval(&owner, 298, 300, TWO_SAMPLES, true, budget()).unwrap(), (2, 5000, "new_interval"));
+    assert_eq!(interval(&owner, 300, 300, TWO_SAMPLES, true, budget()).unwrap_err().0, "original_deadline_reached");
     let mut current = budget();
     current.max_game_ticks = 0;
-    assert_eq!(interval(&owner, 110, 300, 5, false, current).unwrap_err().0, "game_tick_allowance_zero");
+    assert_eq!(interval(&owner, 110, 300, TWO_SAMPLES, false, current).unwrap_err().0, "game_tick_allowance_zero");
     current = budget();
     current.max_wall_millis = 0;
-    assert_eq!(interval(&owner, 110, 300, 5, false, current).unwrap_err().0, "clock_wall_allowance_zero");
+    assert_eq!(interval(&owner, 110, 300, TWO_SAMPLES, false, current).unwrap_err().0, "clock_wall_allowance_zero");
+}
+
+#[test]
+fn new_runs_leave_time_for_the_original_stability_samples() {
+    let timing = SampleTiming { cadence: 5, required_samples: 3 };
+    assert_eq!(interval(&owner(), 270, 300, timing, false, budget()).unwrap().0, 20);
+    assert_eq!(interval(&owner(), 290, 300, timing, true, budget()).unwrap().0, 5);
+    assert_eq!(interval(&owner(), 295, 300, timing, true, budget()).unwrap().0, 5);
+    let single = SampleTiming { required_samples: 1, ..timing };
+    assert_eq!(interval(&owner(), 270, 300, single, false, budget()).unwrap().0, 30);
+    // Late or unrepresentable streaks still have a bounded observation path.
+    assert_eq!(interval(&owner(), 297, 300, timing, false, budget()).unwrap().0, 2);
+    assert_eq!(interval(&owner(), 299, 300, timing, false, budget()).unwrap().0, 1);
+    let large = SampleTiming { cadence: u64::MAX, required_samples: u32::MAX };
+    assert_eq!(interval(&owner(), u64::MAX - 3, u64::MAX, large, false, budget()).unwrap().0, 2);
+}
+
+#[test]
+fn current_offers_cannot_consume_the_time_reserved_for_later_samples() {
+    for portfolio in [false, true] {
+        let mut view = fixture(portfolio, false, false);
+        view["original_plan"]["expires_at_tick"] = json!(117);
+        // Seven ticks remain. Five must remain after the first positive sample.
+        assert!(from_view(&view).is_none());
+        view["clock_guidance"]["offers"][0]["plan_request"]["game_ticks"] = json!(2);
+        assert!(from_view(&view).is_some());
+        view["selected_order_goal"]["stable_samples"] = json!(1);
+        assert!(from_view(&view).is_none());
+        let mut retained = fixture(portfolio, false, true);
+        retained["original_plan"]["expires_at_tick"] = json!(117);
+        assert!(from_view(&retained).is_some(), "the exact Prepared interval still fits");
+    }
 }
 
 #[test]
@@ -181,20 +215,20 @@ fn retained_preparation_is_exact_even_at_history_limit() {
         let mut retained = owner();
         retained.run_limit = run_limit;
         retained.run_count = run_limit;
-        assert_eq!(interval(&retained, 110, 300, 5, false, budget()).unwrap_err().0, "clock_history_limit");
+        assert_eq!(interval(&retained, 110, 300, TWO_SAMPLES, false, budget()).unwrap_err().0, "clock_history_limit");
         retained.pending = true;
         retained.prepared = Some(Prepared { before_tick: 110, game_ticks: 70, wall_millis: 4000 });
-        assert_eq!(interval(&retained, 110, 300, 5, true, budget()).unwrap(), (70, 4000, "review_prepared"));
-        assert_eq!(interval(&retained, 111, 300, 5, false, budget()).unwrap_err().0,
+        assert_eq!(interval(&retained, 110, 300, TWO_SAMPLES, true, budget()).unwrap(), (70, 4000, "review_prepared"));
+        assert_eq!(interval(&retained, 111, 300, TWO_SAMPLES, false, budget()).unwrap_err().0,
             "retained_preparation_requires_inspection");
         let mut narrower = budget();
         narrower.max_game_ticks = 69;
-        assert!(interval(&retained, 110, 300, 5, false, narrower).is_err());
+        assert!(interval(&retained, 110, 300, TWO_SAMPLES, false, narrower).is_err());
         narrower = budget();
         narrower.max_wall_millis = 3999;
-        assert!(interval(&retained, 110, 300, 5, false, narrower).is_err());
+        assert!(interval(&retained, 110, 300, TWO_SAMPLES, false, narrower).is_err());
         retained.inspected = false;
-        assert_eq!(interval(&retained, 110, 300, 5, false, budget()).unwrap_err().0,
+        assert_eq!(interval(&retained, 110, 300, TWO_SAMPLES, false, budget()).unwrap_err().0,
             "clock_reconciliation_required");
     }
 }
@@ -203,13 +237,13 @@ fn retained_preparation_is_exact_even_at_history_limit() {
 fn no_pending_uncertain_or_unbound_owner_becomes_a_new_interval() {
     let mut current = owner();
     current.pending = true;
-    assert!(interval(&current, 110, 300, 5, false, budget()).is_err());
+    assert!(interval(&current, 110, 300, TWO_SAMPLES, false, budget()).is_err());
     current.pending = false;
     current.unresolved = true;
-    assert!(interval(&current, 110, 300, 5, false, budget()).is_err());
+    assert!(interval(&current, 110, 300, TWO_SAMPLES, false, budget()).is_err());
     current.unresolved = false;
     current.target_bound = false;
-    assert!(interval(&current, 110, 300, 5, false, budget()).is_err());
+    assert!(interval(&current, 110, 300, TWO_SAMPLES, false, budget()).is_err());
 }
 
 #[test]

@@ -1,0 +1,1 @@
+The combined development production clock sizes new intervals using the selected original obligation's cadence, required samples and remaining lifetime. Its shared Agent Turn decoder validates that same bound for scalar and portfolio offers. The retained Prepared path continues to check its original, unchanged interval. Owning bead: `df-combined-order-clock-c8m`.
