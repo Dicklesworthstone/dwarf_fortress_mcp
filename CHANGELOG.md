@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Locate mining targets from a staging tile
+
+A read-only developer command combines multi-window target discovery with
+observed floor/stair routes, returning an exact target and complete approach.
+See [usage and behavior](CHANGELOG.d/2026-11-30-mining-approaches.md).
+
 ## Unreleased — Require real defense memberships in laboratory combat
 
 Combat now shares the civilian census's current squad and burrow identity rules,

@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Find native mining targets with an observed approach
+
+Bounded native discovery can skip disconnected wall rectangles and return a
+complete modeled route from an explicit staging tile. Equal paused map captures
+bracket the target search and exact native recheck. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-11-30-mining-approaches.md).
+
 ## Unreleased — Qualify laboratory combat defense identities
 
 Reference combat resolves positive squad and burrow memberships against current

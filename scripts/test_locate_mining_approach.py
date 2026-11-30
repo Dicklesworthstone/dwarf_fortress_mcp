@@ -1,0 +1,285 @@
+"""Exercise bracketed multi-window discovery, source refusal and the real CLI.
+
+Protocol peers are joined test doubles, not DFHack or live fortress evidence.
+"""
+from contextlib import redirect_stdout
+from dataclasses import replace
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+import dig_designation_client as dig
+import excavation_observer as native
+import locate_mining_approach as live
+from test_dig_designation_client import MANIFEST, Peer, TOKEN
+from test_dig_target_locator import Terrain, rectangle, walls_in
+from test_route_furniture_allocation import capture
+
+ROOT = Path(__file__).resolve().parents[1]
+DOMAIN = rectangle(10, 10, 2, 16, 5)
+STAGING = (24, 12, 2)
+FIRST = rectangle(11, 11, 2, 2, 2)
+TARGET = rectangle(19, 11, 2, 2, 2)
+MAP_TOKEN = b'm' * 32
+MAP_MANIFEST = native.Manifest(91, MANIFEST['df_version'], MANIFEST['dfhack_version'])
+
+
+def environment(address='127.0.0.1:5000'):
+    env = {key: value for key, value in os.environ.items() if not key.startswith('DFMCP_')}
+    env.update({live.OPT_IN: '1', live.ENDPOINT: address,
+                'DFMCP_MAP_TOKEN': MAP_TOKEN.decode(), 'DFMCP_DIG_TOKEN': TOKEN.decode()})
+    return env
+
+
+def terrain_map(*, tick=100, changes=None, generation=91):
+    walls = walls_in(FIRST) | walls_in(TARGET) | {(16, y, 2) for y in range(10, 15)}
+    altered = {(y - 10) * 16 + x - 10: (1, 2, 0, 0, 0, 0, 0, 0, 1, 10015, 10015)
+               for x, y, _ in walls}
+    altered.update(changes or {})
+    region = native.Region((10, 10, 2), (16, 5, 1))
+    raw = capture(region.size, origin=region.origin, changes=altered, folder='region-test',
+                  site=1, tick=tick, dimensions=(128, 128, 32))
+    return native.decode_capture(raw, replace(MAP_MANIFEST, generation=generation), region)
+
+
+class Ports:
+    def __init__(self, before=None, after=None):
+        self.captures = [before or terrain_map(), after or before or terrain_map()]
+        self.game = Terrain(walls_in(FIRST) | walls_in(TARGET))
+        self.events = []
+        self.on_map = None
+
+    def map(self, authority, region, budget):
+        outer = self
+        outer.events.append('map_open')
+
+        class Port:
+            closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                self.closed = True
+                outer.events.append('map_closed')
+
+            def observe(self):
+                value = outer.captures.pop(0)
+                if outer.on_map is not None:
+                    outer.on_map()
+                return value
+
+        return Port()
+
+    def dig(self, authority, budget):
+        outer = self
+        outer.events.append('dig_open')
+
+        class Port:
+            closed = False
+            address = authority.address
+            manifest = dict(MANIFEST)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                self.closed = True
+                outer.events.append('dig_closed')
+
+            def remaining(self):
+                return budget.remaining()
+
+            def observe(self, selected):
+                self.remaining()
+                return outer.game.observe(selected)
+
+        return Port()
+
+
+class JoinedPeer(Peer):
+    """Three sequential connections on one endpoint; only two read profiles."""
+    def __init__(self, after=None):
+        self.maps = [terrain_map(), after or terrain_map()]
+        self.terrain = Terrain(walls_in(FIRST) | walls_in(TARGET))
+        self.calls = []
+        super().__init__(None, connections=3)
+
+    def serve_one(self):
+        try:
+            sock, _ = self.listener.accept()
+            self.connection = sock
+            sock.settimeout(3)
+            with sock:
+                assert self.exact(sock, 12) == b'DFHack?\n' + struct.pack('<i', 1)
+                self.send(b'DFHack!\n' + struct.pack('<i', 1))
+                family, index = None, 0
+                while True:
+                    method, size = struct.unpack('<h2xi', self.exact(sock, 8))
+                    assert 0 <= size <= 2048
+                    fields = dig.decode(self.exact(sock, size), 14)
+                    if method == 0:
+                        new_family = {b'dfmcp_map_v1_5': 'map', b'dfmcp_dig_v1_16': 'dig'}[fields[4]]
+                        assert family in (None, new_family)
+                        family = new_family
+                        names = ('Handshake', 'ReadObservation') if family == 'map' else dig.METHODS
+                        package = b'dfmcp.map.v1_5' if family == 'map' else b'dfmcp.dig.v1_16'
+                        assert fields[1] == names[index].encode()
+                        assert fields[2] == package + b'.Request' and fields[3] == package + b'.Reply'
+                        self.response({1: 2 + index})
+                        index += 1
+                        continue
+                    assert index == len(names) and 2 <= method < 2 + len(names)
+                    operation = names[method - 2]
+                    assert operation in ('Handshake', 'ReadObservation', 'ReadDesignation')
+                    self.calls.append((family, operation))
+                    version = 5 if family == 'map' else 16
+                    assert fields[1] == (MAP_TOKEN if family == 'map' else TOKEN)
+                    assert fields[3] == 1 and fields[4] == version
+                    assert 16 <= len(fields[2]) <= 64
+                    response = {1: 1, 2: 0, 3: fields[2], 4: 1, 5: version,
+                                6: 91 if family == 'map' else MANIFEST['generation'],
+                                7: MANIFEST['df_version'].encode(), 8: MANIFEST['dfhack_version'].encode()}
+                    if family == 'map':
+                        assert set(fields) == set(range(1, 12))
+                        assert tuple(fields[i] for i in range(5, 11)) == (10, 10, 2, 16, 5, 1)
+                        if operation == 'ReadObservation':
+                            value = self.maps.pop(0)
+                            response[6], response[9] = value.manifest.generation, value.raw
+                    elif operation == 'ReadDesignation':
+                        assert set(fields) == set(range(1, 10))
+                        region = dict(zip(dig.REGION_KEYS, (fields[i] for i in range(5, 10))))
+                        response[9] = self.terrain.observe(region)['raw']
+                    else:
+                        assert set(fields) == {1, 2, 3, 4}
+                    self.response(response)
+        except (EOFError, ConnectionResetError, BrokenPipeError):
+            pass
+        except BaseException as cause:
+            self.errors.append(cause)
+
+
+class ApproachWorkflowTests(unittest.TestCase):
+    def execute(self, ports, **kwargs):
+        authority = live.Authority.load()
+        budget = live.Budget(10000, authority.guard)
+        return live.run(DOMAIN, STAGING, authority, budget,
+                        map_factory=ports.map, dig_factory=ports.dig, **kwargs)
+
+    def test_skips_isolated_wall_and_finds_second_window_with_complete_route(self):
+        ports = Ports()
+        with patch.dict(os.environ, environment(), clear=True):
+            result = self.execute(ports)
+        self.assertEqual(result['target'], TARGET)
+        self.assertEqual(result['windows_read'], 2)
+        self.assertGreater(result['rejected_origin_counts_by_blocker']['no_observed_approach'], 0)
+        route = result['approach']
+        self.assertEqual(route['path'][0], list(STAGING))
+        self.assertEqual(route['path'][-1], route['stance'])
+        self.assertEqual(route['steps'], len(route['path']) - 1)
+        self.assertEqual(result['approach_source']['manifest']['generation'], 91)
+        self.assertEqual(result['source']['generation'], 7)
+        self.assertFalse(result['unit_path_proven'])
+        self.assertFalse(result['atomic_snapshot_proven'])
+        self.assertEqual(ports.events, ['map_open', 'map_closed', 'dig_open', 'dig_closed',
+                                       'map_open', 'map_closed'])
+
+    def test_changed_map_or_incarnation_cannot_publish_a_target(self):
+        changed = terrain_map(changes={0: (1, 3, 0, 0, 0, 0, 0, 0, 1, 10016, 10015)})
+        for after in (changed, terrain_map(tick=101), terrain_map(generation=92)):
+            ports = Ports(after=after)
+            with self.subTest(after=after.witness), patch.dict(os.environ, environment(), clear=True):
+                with self.assertRaises(ValueError):
+                    self.execute(ports)
+            self.assertEqual(ports.events[-1], 'map_closed')
+
+    def test_wrong_dig_source_closes_before_second_map(self):
+        for key, value in (('tick', 101), ('folder', 'other'), ('site', 2),
+                           ('dimensions', (129, 128, 32)), ('dfhack_version', 'other')):
+            ports = Ports()
+            setattr(ports.game, key, value)
+            with self.subTest(key=key), patch.dict(os.environ, environment(), clear=True):
+                with self.assertRaises(ValueError):
+                    self.execute(ports)
+            self.assertEqual(ports.events, ['map_open', 'map_closed', 'dig_open', 'dig_closed'])
+
+    def test_invalid_scope_or_route_root_stops_before_dig_contact(self):
+        blocked_root = terrain_map(changes={46: 1})
+        ports = Ports(before=blocked_root)
+        with patch.dict(os.environ, environment(), clear=True), self.assertRaises(ValueError):
+            self.execute(ports)
+        self.assertEqual(ports.events, ['map_open', 'map_closed'])
+        for area, root in ((dict(DOMAIN, width=128, height=128), STAGING),
+                           (DOMAIN, (9, 12, 2)), (DOMAIN, (True, 12, 2))):
+            ports = Ports()
+            with patch.dict(os.environ, environment(), clear=True):
+                authority = live.Authority.load()
+                with self.assertRaises(ValueError):
+                    live.run(area, root, authority, live.Budget(10000, authority.guard),
+                             map_factory=ports.map, dig_factory=ports.dig)
+            self.assertEqual(ports.events, [])
+
+    def test_partial_page_brackets_negative_then_fresh_page_finds_target(self):
+        with patch.dict(os.environ, environment(), clear=True):
+            first = self.execute(Ports(), max_windows=1)
+            second = self.execute(Ports(), max_windows=1, start_window=first['next_window'])
+        self.assertEqual(first['status'], 'window_budget_exhausted')
+        self.assertIsNone(first['target'])
+        self.assertEqual(first['approach_source']['map_reads'], 2)
+        self.assertFalse(first['entire_domain_examined'])
+        self.assertEqual(second['target'], TARGET)
+        self.assertFalse(second['entire_domain_examined'])
+
+    def test_revocation_and_expired_shared_deadline_stop_after_closing_map(self):
+        for mode in ('authority', 'deadline'):
+            ports = Ports()
+            with patch.dict(os.environ, environment(), clear=True):
+                authority = live.Authority.load()
+                budget = live.Budget(10000, authority.guard)
+                if mode == 'authority':
+                    ports.on_map = lambda: os.environ.__setitem__(live.OPT_IN, '0')
+                else:
+                    ports.on_map = lambda: setattr(budget, 'deadline', 0)
+                with self.assertRaises(ValueError):
+                    live.run(DOMAIN, STAGING, authority, budget,
+                             map_factory=ports.map, dig_factory=ports.dig)
+            self.assertEqual(ports.events, ['map_open', 'map_closed'])
+
+    def test_read_client_refuses_every_effect_before_native_invocation(self):
+        client = object.__new__(live.DigReadClient)
+        with patch.object(dig.Client, '_invoke') as invoke:
+            for name in ('PrepareDesignation', 'CommitDesignation', 'CancelDesignation', 'QueryDesignation'):
+                with self.subTest(name=name), self.assertRaises(dig.Rejected):
+                    client._invoke(name, {})
+            invoke.assert_not_called()
+
+    def test_cli_reads_both_profiles_on_same_endpoint_and_refuses_changed_bracket(self):
+        for changed in (False, True):
+            with self.subTest(changed=changed), JoinedPeer(after=terrain_map(tick=101) if changed else None) as peer:
+                command = [sys.executable, str(ROOT / 'scripts/locate_mining_approach.py')]
+                for key, value in DOMAIN.items():
+                    command.extend(['--' + key, str(value)])
+                command.extend(['--approach-from', *map(str, STAGING)])
+                process = subprocess.run(command, env=environment(peer.address),
+                                         capture_output=True, text=True, timeout=10)
+            self.assertEqual(process.returncode, 2 if changed else 0, process.stderr)
+            result = json.loads(process.stdout)
+            self.assertEqual(result['ok'], not changed)
+            if not changed:
+                self.assertEqual(result['target'], TARGET)
+                self.assertGreater(result['wire_bytes'], 0)
+                self.assertLess(result['wire_bytes'], live.MAX_WIRE_BYTES)
+            self.assertEqual(peer.calls[:2], [('map', 'Handshake'), ('map', 'ReadObservation')])
+            self.assertEqual(peer.calls[-2:], [('map', 'Handshake'), ('map', 'ReadObservation')])
+            self.assertNotIn(TOKEN.decode(), process.stdout)
+            self.assertNotIn(MAP_TOKEN.decode(), process.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()

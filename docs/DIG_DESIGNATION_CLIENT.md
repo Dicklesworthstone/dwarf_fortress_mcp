@@ -78,6 +78,12 @@ with the same geometry to continue. Each invocation has its own source evidence.
 `entire_domain_examined` indicates whether this invocation covered the full
 domain. A negative final page describes the windows read on that page.
 
+For discovery from an empty staging tile, the companion
+[mining approach locator](MINING_APPROACH_DISCOVERY.md) brackets this same
+native search with two equal paused Map/1.5 captures. It skips disconnected
+targets across windows and returns the complete observed floor/stair route.
+Its route evidence is advisory and preserves the normal fresh Mine review.
+
 For the original mining MCP workflow, use the selected rectangle as
 `[x, y, z, width, height]` in the Mine goal. Obtain the `expected_observation`
 seal from the MCP session's own `fortress.observe`. The native locator checks

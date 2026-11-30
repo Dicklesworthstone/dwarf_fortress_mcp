@@ -49,7 +49,7 @@ def _verify_target(window, exact, target):
 
 
 def search(client, domain, target_width=2, target_height=2, levels=1,
-           max_windows=64, start_window=0, *, scope=None):
+           max_windows=64, start_window=0, *, scope=None, approach=None):
     columns, rows, x_step, y_step = window_grid(
         domain, target_width, target_height, levels, max_windows, start_window)
     if scope is not None:
@@ -81,6 +81,8 @@ def search(client, domain, target_width=2, target_height=2, levels=1,
         if source is None:
             if scope is not None:
                 scope.verify_source(current)
+            if approach is not None:
+                approach.verify_source(current)
             source = current
             sx, sy, sz = source['dimensions']
             dig.require(domain['x'] + domain['width'] < sx and domain['y'] + domain['height'] < sy
@@ -94,6 +96,8 @@ def search(client, domain, target_width=2, target_height=2, levels=1,
         target = None
         for candidate in survey['candidates']:
             reason = scope.blocker(candidate) if scope is not None else None
+            if reason is None and approach is not None:
+                reason = approach.blocker(candidate)
             if reason is None:
                 target = candidate
                 break
@@ -110,6 +114,8 @@ def search(client, domain, target_width=2, target_height=2, levels=1,
                               confirm_plan=dig.plan_for(target, False, bytes.fromhex(obs['witness'])).hex())
             else:
                 result.update(mcp_target=list(dig.region(target)), native_dig_witness=obs['witness'])
+            if approach is not None:
+                result['approach'] = approach.selected(target)
             break
     else:
         result.update(status='no_eligible_target_observed' if end == total else 'window_budget_exhausted',
