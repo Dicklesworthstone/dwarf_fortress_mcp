@@ -428,7 +428,7 @@
       "scripts/qualify_local.sh"
     ],
     "full_qualification_requires_reviewed_frozen_clean_source": true,
-    "tree_material_adapter_rust_cases": 12,
+    "tree_material_adapter_rust_cases": 16,
     "tree_material_mcp_unit_cases": 3,
     "tree_material_python_stdio_cases": 5,
     "production_origin_adapter_rust_cases": 21,
@@ -486,6 +486,37 @@
     "generations_independently_pinned": true,
     "selection_latch": "original Workshop Intent capture",
     "recovery_rediscovery": false
+  },
+  "tree_material_site_search_adapter": {
+    "discovery_api": "WorkshopMaterialDiscovery::for_site_search",
+    "candidate_join_api": "WorkshopMaterialDiscovery::qualify_material",
+    "winning_join_api": "WorkshopMaterialDiscovery::qualify",
+    "maximum_centers": 64,
+    "center_domain": "positive checked extents; all 3x3 footprints fit the pinned map",
+    "handle_binding": [
+      "exact original custody",
+      "canonical fresh Tree supply",
+      "session",
+      "complete center domain",
+      "item"
+    ],
+    "distinct_search_digest_domain": true,
+    "fixed_center_handle_identity_preserved": true,
+    "candidate_join": [
+      "exact selected item",
+      "fortress",
+      "map dimensions",
+      "same paused game tick",
+      "visible ground WOOD",
+      "position",
+      "material",
+      "material index",
+      "eligible item flags"
+    ],
+    "candidate_site_blockers_allowed": true,
+    "winner_requires_complete_workshop_eligibility": true,
+    "generations_independently_pinned": true,
+    "native_write_authority_granted": false
   },
   "tree_material_consumer": {
     "schema": "dfmcp.workshop-tree-material-mcp-development/1",

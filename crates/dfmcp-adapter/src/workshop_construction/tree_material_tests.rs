@@ -660,3 +660,251 @@ fn tree_material_offer_bound_is_complete_and_never_truncates_native_supply() -> 
     );
     Ok(())
 }
+
+#[test]
+fn tree_material_site_handles_bind_the_whole_domain_without_changing_fixed_handles() -> Result<()> {
+    let mut fixture = open_fixture("designated", None, false)?;
+    let origin = origin(&mut fixture)?;
+    let before = custody_bytes(&fixture)?;
+    let fixed = WorkshopMaterialDiscovery::new(&origin, supply()?, [25, 25, 2], &fixture.context)?;
+    let searched = WorkshopMaterialDiscovery::for_site_search(
+        &origin,
+        supply()?,
+        [25, 25, 2],
+        [2, 2, 1],
+        &fixture.context,
+    )?;
+    assert_eq!(
+        searched,
+        WorkshopMaterialDiscovery::for_site_search(
+            &origin,
+            supply()?,
+            [25, 25, 2],
+            [2, 2, 1],
+            &fixture.context,
+        )?
+    );
+    assert_ne!(fixed.witness(), searched.witness());
+    assert!(searched.resolve(fixed.offers()[0].handle()).is_err());
+    assert!(fixed.resolve(searched.offers()[0].handle()).is_err());
+    let changed = WorkshopMaterialDiscovery::for_site_search(
+        &origin,
+        supply()?,
+        [25, 25, 2],
+        [3, 2, 1],
+        &fixture.context,
+    )?;
+    assert_ne!(searched.witness(), changed.witness());
+    assert!(changed.resolve(searched.offers()[0].handle()).is_err());
+    assert_eq!(
+        fixed,
+        WorkshopMaterialDiscovery::new(&origin, supply()?, [25, 25, 2], &fixture.context,)?
+    );
+    assert_eq!(custody_bytes(&fixture)?, before);
+    Ok(())
+}
+
+#[test]
+fn tree_material_site_qualification_requires_exact_supply_and_an_observed_in_domain_center()
+-> Result<()> {
+    let mut fixture = open_fixture("designated", None, false)?;
+    let origin = origin(&mut fixture)?;
+    let searched = WorkshopMaterialDiscovery::for_site_search(
+        &origin,
+        supply()?,
+        [25, 25, 2],
+        [2, 2, 1],
+        &fixture.context,
+    )?;
+    let handle = searched.offers()[0].handle();
+    for center in [[25, 25, 2], [26, 25, 2], [25, 26, 2], [26, 26, 2]] {
+        let mut capture = workshop(&searched, 0)?;
+        capture.selection = WorkshopSelection::new(capture.selection.item_id(), center)?;
+        let capture = WorkshopCapture::decode(&capture.encode())?;
+        assert_eq!(
+            searched.qualify(handle, &capture, &fixture.context)?,
+            capture.selection()
+        );
+    }
+    for center in [
+        [24, 25, 2],
+        [27, 25, 2],
+        [25, 24, 2],
+        [25, 27, 2],
+        [25, 25, 3],
+    ] {
+        let mut capture = workshop(&searched, 0)?;
+        capture.selection = WorkshopSelection::new(capture.selection.item_id(), center)?;
+        let capture = WorkshopCapture::decode(&capture.encode())?;
+        assert!(
+            searched
+                .qualify(handle, &capture, &fixture.context)
+                .is_err()
+        );
+    }
+    let mut changed = workshop(&searched, 0)?;
+    changed.tick += 1;
+    assert!(
+        searched
+            .qualify(
+                handle,
+                &WorkshopCapture::decode(&changed.encode())?,
+                &fixture.context
+            )
+            .is_err()
+    );
+    assert!(
+        searched
+            .qualify(handle, &workshop(&searched, 1)?, &fixture.context)
+            .is_err()
+    );
+    let mut changed = workshop(&searched, 0)?;
+    let WorkshopItem::Visible(item) = &mut changed.item else {
+        return Err(invalid());
+    };
+    item.material_index += 1;
+    assert!(
+        searched
+            .qualify(
+                handle,
+                &WorkshopCapture::decode(&changed.encode())?,
+                &fixture.context
+            )
+            .is_err()
+    );
+    let mut foreign = fixture.context.clone();
+    foreign.session_id = SessionId::new(foreign.session_id.get() + 1);
+    assert!(
+        searched
+            .qualify(handle, &workshop(&searched, 0)?, &foreign)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn tree_material_site_domains_refuse_empty_overflow_oversized_and_out_of_map_searches() -> Result<()>
+{
+    let mut fixture = open_fixture("designated", None, false)?;
+    let origin = origin(&mut fixture)?;
+    for extent in [
+        [0, 1, 1],
+        [1, 0, 1],
+        [1, 1, 0],
+        [65, 1, 1],
+        [8, 8, 2],
+        [u32::MAX, 2, 1],
+    ] {
+        assert!(
+            WorkshopMaterialDiscovery::for_site_search(
+                &origin,
+                supply()?,
+                [25, 25, 2],
+                extent,
+                &fixture.context,
+            )
+            .is_err()
+        );
+    }
+    let dimensions = supply()?.dimensions;
+    for center in [
+        [0, 25, 2],
+        [dimensions[0] - 2, 25, 2],
+        [25, dimensions[1] - 2, 2],
+        [25, 25, dimensions[2]],
+    ] {
+        assert!(
+            WorkshopMaterialDiscovery::for_site_search(
+                &origin,
+                supply()?,
+                center,
+                [2, 2, 1],
+                &fixture.context,
+            )
+            .is_err()
+        );
+    }
+    assert!(
+        WorkshopMaterialDiscovery::for_site_search(
+            &origin,
+            supply()?,
+            [25, 25, 2],
+            [8, 8, 1],
+            &fixture.context,
+        )
+        .is_ok()
+    );
+    Ok(())
+}
+
+#[test]
+fn tree_material_site_negatives_keep_site_blockers_but_refuse_material_or_source_drift()
+-> Result<()> {
+    let mut fixture = open_fixture("designated", None, false)?;
+    let origin = origin(&mut fixture)?;
+    let searched = WorkshopMaterialDiscovery::for_site_search(
+        &origin,
+        supply()?,
+        [25, 25, 2],
+        [2, 2, 1],
+        &fixture.context,
+    )?;
+    let handle = searched.offers()[0].handle();
+    let mut blocked = workshop(&searched, 0)?;
+    blocked.free_footprint = false;
+    blocked.workers[0].labor = false;
+    let WorkshopItem::Visible(item) = &mut blocked.item else {
+        return Err(invalid());
+    };
+    item.reachable = false;
+    let blocked = WorkshopCapture::decode(&blocked.encode())?;
+    let mut bounded = fixture.context.clone();
+    bounded.budget.max_bytes = 16 * 1024;
+    assert_eq!(
+        searched.qualify_material(handle, &blocked, &bounded)?,
+        blocked.selection()
+    );
+    assert!(searched.qualify(handle, &blocked, &bounded).is_err());
+    for case in 0..13 {
+        let mut changed = blocked.clone();
+        match case {
+            0 => changed.item = WorkshopItem::Missing,
+            1 => changed.item = WorkshopItem::Hidden,
+            2 => changed.tick += 1,
+            3 => changed.paused = false,
+            4 => changed.selection.item += 1,
+            _ => {
+                let WorkshopItem::Visible(item) = &mut changed.item else {
+                    return Err(invalid());
+                };
+                match case {
+                    5 => item.position[0] += 1,
+                    6 => item.material += 1,
+                    7 => item.material_index += 1,
+                    8 => item.log = false,
+                    9 => item.wood = false,
+                    10 => item.on_ground = false,
+                    11 => item.in_job = true,
+                    _ => item.other_flags |= 1 << 4,
+                }
+            }
+        }
+        assert!(
+            searched
+                .qualify_material(
+                    handle,
+                    &WorkshopCapture::decode(&changed.encode())?,
+                    &bounded,
+                )
+                .is_err(),
+            "case {case}"
+        );
+    }
+    bounded.budget.max_bytes -= 1;
+    assert!(
+        searched
+            .qualify_material(handle, &blocked, &bounded)
+            .is_err()
+    );
+    Ok(())
+}

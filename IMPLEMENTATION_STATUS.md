@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Qualify Tree material across bounded workshop candidates
+
+The adapter can bind a fresh harvested-material offer to up to 64 workshop
+centers and independently check the same material at every candidate. Existing
+fixed-center identities remain unchanged. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-11-30-tree-workshop-material-domain.md).
+
 ## Unreleased — Find native mining targets with an observed approach
 
 Bounded native discovery can skip disconnected wall rectangles and return a

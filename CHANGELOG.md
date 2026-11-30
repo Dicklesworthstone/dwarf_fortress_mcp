@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Bind harvested material to a bounded workshop site domain
+
+Tree material offers can now retain an exact bounded domain of workshop centers.
+Independent material checks reject source drift even when a candidate site is
+blocked, while the selected winner still needs full construction eligibility.
+See [adapter behavior](CHANGELOG.d/2026-11-30-tree-workshop-material-domain.md).
+
 ## Unreleased — Locate mining targets from a staging tile
 
 A read-only developer command combines multi-window target discovery with

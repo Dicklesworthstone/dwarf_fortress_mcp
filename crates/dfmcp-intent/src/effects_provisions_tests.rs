@@ -854,9 +854,10 @@ fn carpentry_keeps_its_separate_wood_recipe_without_provisions_history() -> Resu
     Ok(())
 }
 
-// Reconstruct the pre-provisions dispatch and one-unit completion writes.
-// This independently checks full canonical legacy bytes, including revisions,
-// rather than comparing only a few visible quantities.
+// Reconstruct ordinary food dispatch and one-unit completion independently of
+// the optional provisions model. Output-ledger custody is mandatory for new
+// ordinary orders; it does not add finite-input consumption semantics. Compare
+// complete canonical bytes, including that custody and every revision.
 fn legacy_reference(source: &WorldSnapshot, job: &str, key: &str) -> Result<WorldSnapshot> {
     let mut expected = source.clone();
     let id = created_entity_id(key, 0);
@@ -875,6 +876,9 @@ fn legacy_reference(source: &WorldSnapshot, job: &str, key: &str) -> Result<Worl
                 Value::List(Vec::new()),
             ),
             ("job_token".to_owned(), Value::Text(job.to_owned())),
+            ("food_output_inventory_bound".to_owned(), Value::Bool(true)),
+            ("inventory_ledger".to_owned(), Value::Entity(LEDGER)),
+            ("inventory_ledger_generation".to_owned(), Value::U64(1)),
             ("amount_total".to_owned(), Value::U64(1)),
             (AMOUNT_REMAINING_FIELD.to_owned(), Value::U64(1)),
             ("work_ticks".to_owned(), Value::U64(0)),
@@ -924,7 +928,7 @@ fn legacy_reference(source: &WorldSnapshot, job: &str, key: &str) -> Result<Worl
 }
 
 #[test]
-fn absent_model_preserves_exact_legacy_bytes_even_when_plant_inventory_is_unavailable() -> Result<()>
+fn absent_model_preserves_ordinary_food_bytes_even_when_plant_inventory_is_unavailable() -> Result<()>
 {
     for shared in [false, true] {
         for job in ["BREW_DRINK", "PREPARE_MEAL", "COOK_MEAL"] {

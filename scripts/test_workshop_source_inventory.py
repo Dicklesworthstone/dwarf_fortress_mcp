@@ -113,6 +113,10 @@ class WorkshopSourceInventoryTests(unittest.TestCase):
         mutations = (
             ("tree_material_adapter", "donor_writes", True),
             ("tree_material_adapter", "causal_provenance_known", True),
+            ("tree_material_site_search_adapter", "maximum_centers", 65),
+            ("tree_material_site_search_adapter", "fixed_center_handle_identity_preserved", False),
+            ("tree_material_site_search_adapter", "winner_requires_complete_workshop_eligibility", False),
+            ("tree_material_site_search_adapter", "native_write_authority_granted", True),
             ("tree_material_consumer", "recovery_tree_native_calls", True),
             ("tree_material_consumer", "maximum_offers", 65),
             ("project_tree_material_template", "pending_template_can_open_child", True),

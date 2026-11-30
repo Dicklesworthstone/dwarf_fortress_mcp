@@ -443,6 +443,39 @@ def check(root: Path = ROOT) -> dict:
     }
     if contract.get("tree_material_adapter") != expected_tree_material_adapter:
         raise ValueError("Tree material adapter contract differs")
+    expected_site_material_adapter = {
+        "discovery_api": "WorkshopMaterialDiscovery::for_site_search",
+        "candidate_join_api": "WorkshopMaterialDiscovery::qualify_material",
+        "winning_join_api": "WorkshopMaterialDiscovery::qualify",
+        "maximum_centers": 64,
+        "center_domain": "positive checked extents; all 3x3 footprints fit the pinned map",
+        "handle_binding": [
+            "exact original custody",
+            "canonical fresh Tree supply",
+            "session",
+            "complete center domain",
+            "item"
+        ],
+        "distinct_search_digest_domain": True,
+        "fixed_center_handle_identity_preserved": True,
+        "candidate_join": [
+            "exact selected item",
+            "fortress",
+            "map dimensions",
+            "same paused game tick",
+            "visible ground WOOD",
+            "position",
+            "material",
+            "material index",
+            "eligible item flags"
+        ],
+        "candidate_site_blockers_allowed": True,
+        "winner_requires_complete_workshop_eligibility": True,
+        "generations_independently_pinned": True,
+        "native_write_authority_granted": False
+    }
+    if contract.get("tree_material_site_search_adapter") != expected_site_material_adapter:
+        raise ValueError("Tree material site-search adapter contract differs")
     expected_tree_material_consumer = {
         "schema": "dfmcp.workshop-tree-material-mcp-development/1",
         "opt_in": "DFMCP_ALLOW_UNADMITTED_WORKSHOP_TREE_MATERIAL=1",
