@@ -11,8 +11,8 @@ No tool accepts a path, endpoint, native address, arbitrary command or Lua.
 
 The operator pins a fixed 3x3 Carpenter workshop center or a bounded domain of
 possible centers. The original and bounded site-search profiles pin a candidate
-log; the opt-in Tree material profile below discovers new log candidates from
-acknowledged Tree/1.21 custody at one fixed center.
+log; the opt-in Tree material profiles below discover new log candidates from
+acknowledged Tree/1.21 custody at a fixed center or within a bounded center domain.
 `open_session(mode="control")` and `observe` expose the actual workshop/1.20
 source, all nine floor witnesses, exact material, bounded complete worker census,
 eligibility blockers and a witness-bound material handle. This is bounded
@@ -136,9 +136,10 @@ bounds remain in force.
 Recovery never runs site discovery. The original selection comes from the
 retained immutable plan and must still match the pinned log and lie inside the
 operator's domain. A center outside that domain cannot be imported, and the
-original native key cannot be replaced. Fixed-center and Tree material schemas
-reject `center_extent`, including null; this search schema accepts a pinned log
-and cannot be combined with Tree material discovery.
+original native key cannot be replaced. Fixed-center schemas reject
+`center_extent`, including null. This pinned-log search schema rejects Tree
+donor configuration; the separately closed Tree-plus-search schema below
+combines acknowledged material discovery with a bounded center domain.
 
 ### Open the Workshop profile
 
@@ -314,6 +315,78 @@ the Tree endpoint or rerun material discovery. Preserve the original workshop
 journal, ACK and external pin, keep the chosen material policy in operator
 configuration, and set `initialize=false` as described below. Loss of a commit
 reply remains attached to the same original key and log.
+
+### Search sites for a harvested log
+
+To start without either a log ID or a known usable footprint, retain the exact
+Tree donor configuration above and use
+`schema="dfmcp.workshop-tree-material-site-search-mcp-development/1"`.
+Keep `item_id` omitted and add a positive `center_extent` to the configured
+center origin. For example, this fragment searches 64 possible centers for a
+freshly observed donor log:
+
+```json
+{
+  "schema": "dfmcp.workshop-tree-material-site-search-mcp-development/1",
+  "center": [8, 8, 2],
+  "center_extent": [8, 8, 1]
+}
+```
+
+This fragment belongs in the complete Tree material configuration, including
+its exact source pins, private donor custody, host scope, protected regions and
+independent opt-ins. Every complete footprint must fit the map and host scope.
+The fixed-center Tree schema retains its original behavior and rejects
+`center_extent`. The new material handles bind the complete domain as well as
+the original Tree acknowledgement, current supply witness and session; a
+fixed-center or differently scoped handle cannot select a site here.
+
+Opening and Observe first refresh the original Tree's bounded material offers,
+then search the configured centers for the first host-allowed offered log.
+`host_selection_allowed` means the log fits the operator's spatial policy at
+at least one configured center. A log lying on the origin footprint can still
+be offered when a later allowed center leaves it outside the footprint. The
+flag does not assert native construction eligibility.
+
+Each candidate capture, including a rejected site and the winner's independent
+confirmation, must identify the exact donor log at the same paused fortress,
+map and game tick as the fresh Tree supply read. Position, material, material
+index and visible ground-WOOD predicates must agree. Missing or changed
+material refuses the whole search. Site-dependent connectivity, worker and
+footprint blockers can reject individual centers. Workshop's own source,
+generation, sequence and allocator checks still bind the entire scan; Tree and
+Workshop generation numbers remain independent.
+
+Use the unchanged `carpenters_from_tree_supply` Plan request with a published
+Tree witness and material handle. Planning refreshes that selected log, repeats
+the bounded site search for it, confirms the winning full capture, and prepares
+the ordinary immutable Workshop original at the actual selected center. Review
+that original before the separate Commit. The domain origin is never a
+substitute for the confirmed selection.
+
+The search examines at most 64 centers for **one selected log**. It does not
+multiply the center domain by the entire offer list. `site_search` records the
+selected material handle and donor witness and sets
+`all_tree_materials_examined=false`. If every center is rejected, the response
+keeps the complete material offers and reports a bounded negative for that log
+only. Plan returns that read result without an original or preparation. The
+caller may inspect blockers, choose another already observed material handle,
+or refresh observations after the relevant state changes. Other logs have not
+been proved unusable.
+
+The default remains 256 MiB of logical work for Tree plus site search. Enabling
+the independent Workshop clock with this combination uses a 384 MiB default to
+cover maximum-domain scanning and all three custody owners. Explicit request
+ceilings remain authoritative. Each per-candidate material join uses 16 KiB
+within the search's existing prepaid read allowance, so no extra per-center
+projection reserve is needed. Native payload and complete-output limits remain
+unchanged.
+
+After preparation, the retained original owns the exact log and center.
+Recover and Offline reopen that original selection within its configured
+domain; they do not reopen the Tree donor or rediscover a material or site.
+The native key, capture, plan digest and reviewed construction identity remain
+the same after restart.
 
 ## Original plan and one attempt
 

@@ -5,12 +5,15 @@ use super::{
     WorkshopSource, area, cuboids_intersect, denied, error, exhausted, invalid,
 };
 use dfmcp_adapter::workshop_construction::rpc::WorkshopManifest;
-use dfmcp_core::{MapCoord, MapCuboid, Result};
+use dfmcp_core::{MapCoord, MapCuboid, OperationContext, Result};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 pub(super) const SCHEMA: &str = "dfmcp.workshop-site-search-mcp-development/1";
+pub(super) const TREE_SCHEMA: &str = "dfmcp.workshop-tree-material-site-search-mcp-development/1";
+pub(super) const PROJECT_TREE_SCHEMA: &str =
+    "dfmcp.workshop-project-tree-material-site-search-mcp-development/1";
 const MAX_CENTERS: u32 = 64;
 
 #[derive(Clone, Debug)]
@@ -68,7 +71,10 @@ impl Domain {
     pub(super) fn contains(&self, center: [u32; 3]) -> bool {
         (0..3).all(|axis| (self.origin[axis]..=self.last[axis]).contains(&center[axis]))
     }
-    fn centers(&self) -> impl Iterator<Item = [u32; 3]> + '_ {
+    pub(super) fn extent(&self) -> [u32; 3] {
+        self.extent
+    }
+    pub(super) fn centers(&self) -> impl Iterator<Item = [u32; 3]> + '_ {
         (self.origin[2]..=self.last[2]).flat_map(move |z| {
             (self.origin[1]..=self.last[1])
                 .flat_map(move |y| (self.origin[0]..=self.last[0]).map(move |x| [x, y, z]))
@@ -92,6 +98,20 @@ pub(super) struct Outcome {
 
 impl Config {
     pub(super) fn discover_site(&self, work: &mut Work, mode: WorkshopMode) -> Result<Outcome> {
+        let item = self
+            .input
+            .item_id
+            .ok_or_else(|| invalid("site search requires one selected log"))?;
+        self.discover_site_for_material(item, work, mode, &mut |_, _| Ok(()))
+    }
+
+    pub(super) fn discover_site_for_material(
+        &self,
+        item: u32,
+        work: &mut Work,
+        mode: WorkshopMode,
+        qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
+    ) -> Result<Outcome> {
         let domain = self
             .site_search
             .as_ref()
@@ -102,7 +122,9 @@ impl Config {
         let allowance = domain.allowance(work)?;
         let connect = work.reserve(allowance)?;
         let mut source = self.source(&connect, mode)?;
-        let result = scan(self, domain, &mut source, work, allowance - CONNECT_BYTES);
+        let result = scan(
+            self, domain, item, &mut source, work, allowance - CONNECT_BYTES, qualify,
+        );
         source.fence();
         result
     }
@@ -170,6 +192,7 @@ fn observe(
     selection: WorkshopSelection,
     work: &mut Work,
     remaining: &mut u64,
+    qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
 ) -> Result<WorkshopCapture> {
     let current = work.current(*remaining)?;
     *remaining = remaining.checked_sub(CONNECT_BYTES).ok_or_else(exhausted)?;
@@ -193,22 +216,26 @@ fn observe(
     if !capture.paused() {
         return Err(denied("workshop site search requires a paused source"));
     }
+    // The prepaid per-read allowance covers this bounded 16 KiB join as well
+    // as the <=8 KiB native reply. Never allocate a fresh 1 MiB projection for
+    // every candidate: a maximum-size domain must fit the request ceiling.
+    let mut join = current;
+    join.budget.max_bytes = 16 * 1024;
+    qualify(&capture, &join)?;
     Ok(capture)
 }
 
 fn scan(
     config: &Config,
     domain: &Domain,
+    item: u32,
     source: &mut impl WorkshopSource,
     work: &mut Work,
     mut remaining: u64,
+    qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
 ) -> Result<Outcome> {
     let manifest: WorkshopManifest = source.manifest().clone();
     let summary = source.native_summary();
-    let item = config
-        .input
-        .item_id
-        .ok_or_else(|| invalid("site search requires one pinned log"))?;
     let mut first: Option<WorkshopCapture> = None;
     let mut selected = None;
     let mut checked = 0u32;
@@ -221,6 +248,7 @@ fn scan(
             WorkshopSelection::new(item, center)?,
             work,
             &mut remaining,
+            qualify,
         )?;
         reads += 1;
         checked += 1;
@@ -251,7 +279,7 @@ fn scan(
         }
         // Native ReadWorkshop is the sole search operation. Repeat the complete
         // winning witness; neither a search nor a cached offer prepares a build.
-        let confirmed = observe(config, source, capture.selection(), work, &mut remaining)?;
+        let confirmed = observe(config, source, capture.selection(), work, &mut remaining, qualify)?;
         reads += 1;
         if source.manifest() != &manifest
             || source.native_summary() != summary

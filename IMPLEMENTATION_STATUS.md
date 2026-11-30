@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Compose Tree material with Workshop site discovery
+
+Both Workshop development consumers now support discovered Tree material plus
+a bounded center domain, including exact-selection recovery and maximum-domain
+clock budgets. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-11-30-tree-workshop-site-search-mcp.md).
+
 ## Unreleased — Qualify Tree material across bounded workshop candidates
 
 The adapter can bind a fresh harvested-material offer to up to 64 workshop

@@ -231,3 +231,36 @@ fn project_workshop_clock_cannot_initialize_during_existing_child_recovery() -> 
     assert!(ProjectWorkshopTemplate::parse(&value.to_string(), None, Arc::new(|| Ok(()))).is_err());
     Ok(())
 }
+
+#[test]
+fn deferred_tree_site_search_activates_only_the_exact_parent_donor_and_keeps_domain_identity() -> Result<()> {
+    let mut value = input()?;
+    value["schema"] = json!(site_search::PROJECT_TREE_SCHEMA);
+    value["center_extent"] = json!([2, 2, 1]);
+    assert!(Config::parse(&value.to_string()).is_err());
+    let mut template = template()?;
+    let mut config = Config::parse_project_template(&value.to_string(), true)?;
+    config.parent_check = Some(Arc::new(|| Ok(())));
+    let deadline = template.tree.as_ref().ok_or_else(exhausted)?.deadline;
+    template.config = config.with_project_deadline(deadline)?;
+    let handoff = historical_reference(&template)?;
+    let activated = template.activate_verified_policy(Some(&handoff))?;
+    assert_eq!(activated.project_identity(), template.project_identity());
+    assert!(activated.tree_material.is_some() && !activated.project_tree_pending);
+    assert_eq!(activated.site_search.as_ref().ok_or_else(exhausted)?.extent(), [2,2,1]);
+    assert!(activated.selection_allowed(WorkshopSelection::new(42, [26,26,2])?));
+    assert!(!activated.selection_allowed(WorkshopSelection::new(42, [27,26,2])?));
+    assert!(template.activate_verified_policy(None).is_err());
+    let mut other = value.clone();
+    other["center_extent"] = json!([3,2,1]);
+    assert_ne!(
+        Config::parse_project_template(&other.to_string(), true)?.project_identity(),
+        Config::parse_project_template(&value.to_string(), true)?.project_identity()
+    );
+    for field in ["item_id", "tree_material_source"] {
+        let mut changed = value.clone();
+        changed[field] = Value::Null;
+        assert!(Config::parse_project_template(&changed.to_string(), true).is_err());
+    }
+    Ok(())
+}

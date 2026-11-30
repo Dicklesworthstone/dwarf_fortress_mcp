@@ -103,3 +103,49 @@ fn workshop_legacy_material_and_recovery_configuration_remain_distinct() -> Resu
     // to exist. Runtime recovery obtains selection only from its original plan.
     Ok(())
 }
+
+#[test]
+fn workshop_tree_material_search_has_closed_domain_and_recovery_selection() -> Result<()> {
+    let mut value = configured();
+    value["schema"] = json!(super::super::site_search::TREE_SCHEMA);
+    value["center_extent"] = json!([2, 1, 1]);
+    let config = WorkshopConfig::parse(&value.to_string())?;
+    assert!(config.tree_material.is_some() && config.selection.is_none());
+    assert_eq!(config.default_bytes(), 256 * 1024 * 1024);
+    assert!(config.selection_allowed(WorkshopSelection::new(42, [21, 20, 2])?));
+    assert!(!config.selection_allowed(WorkshopSelection::new(42, [22, 20, 2])?));
+    assert!(!config.selection_allowed(WorkshopSelection::new(42, [19, 20, 2])?));
+    // A log on the origin footprint may be used at a different permitted center.
+    let selected = WorkshopSelection::new(42, config.input.center)?;
+    assert!(!host_candidate(&config, selected, [19, 20, 2]));
+    assert!(host_material_candidate(&config, selected, [19, 20, 2]));
+    assert!(!host_material_candidate(&config, selected, [20, 20, 2]));
+    let mut clocked = value.clone();
+    clocked["clock"] = json!({
+        "initialize":true, "generation":9, "recovery_generation":null,
+        "deadline_tick":19000, "recovery":null
+    });
+    assert_eq!(WorkshopConfig::parse(&clocked.to_string())?.default_bytes(), 384 * 1024 * 1024);
+    clocked["schema"] = json!(SCHEMA);
+    clocked.as_object_mut().ok_or_else(exhausted)?.remove("center_extent");
+    assert_eq!(WorkshopConfig::parse(&clocked.to_string())?.default_bytes(), 256 * 1024 * 1024);
+    let mut fixed = value.clone();
+    fixed["schema"] = json!(SCHEMA);
+    assert!(WorkshopConfig::parse(&fixed.to_string()).is_err());
+    for (field, bad) in [
+        ("center_extent", Value::Null), ("center_extent", json!([0,1,1])),
+        ("center_extent", json!([65,1,1])), ("item_id", json!(42)),
+        ("scope", json!([0,0,0,21,47,3])),
+    ] {
+        let mut changed = value.clone();
+        changed[field] = bad;
+        assert!(WorkshopConfig::parse(&changed.to_string()).is_err(), "{field}");
+    }
+    value["initialize"] = json!(false);
+    value["acknowledged"] = json!({"journal_id":"c".repeat(64),"head":"d".repeat(64),"frames":3});
+    let recovery = WorkshopConfig::parse(&value.to_string())?;
+    assert!(recovery.selection.is_none());
+    assert!(recovery.selection_allowed(WorkshopSelection::new(42, [21,20,2])?));
+    assert!(!recovery.selection_allowed(WorkshopSelection::new(42, [22,20,2])?));
+    Ok(())
+}

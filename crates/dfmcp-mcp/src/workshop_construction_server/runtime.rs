@@ -214,6 +214,19 @@ fn area(raw: [u32; 6], dimensions: [u32; 3]) -> Result<MapCuboid> {
     )
 }
 impl Config {
+    pub(super) fn default_bytes(&self) -> u64 {
+        let tree = self.tree_material.is_some() || self.project_tree_pending;
+        // A complete 64-center scan plus both independently retained donors
+        // and clock custody must fit before the first source contact.
+        if tree && self.site_search.is_some() && self.clock.is_some() {
+            384 * 1024 * 1024
+        } else if tree || self.clock.is_some() {
+            256 * 1024 * 1024
+        } else {
+            128 * 1024 * 1024
+        }
+    }
+
     fn require_resolved_project_material(&self) -> Result<()> {
         if self.project_tree_pending {
             return Err(denied(
@@ -244,7 +257,9 @@ impl Config {
             .directory
             .to_str()
             .ok_or_else(|| invalid("custody path must be UTF-8"))?;
-        let project_tree_pending = allow_project_tree && i.schema == project_template::SCHEMA;
+        let project_tree_pending = allow_project_tree
+            && [project_template::SCHEMA, site_search::PROJECT_TREE_SCHEMA]
+                .contains(&i.schema.as_str());
         if project_tree_pending
             && (policy.get("item_id").is_some() || policy.get("tree_material_source").is_some())
         {
@@ -257,6 +272,7 @@ impl Config {
                 "dfmcp.workshop-mcp-development/1",
                 tree_material::SCHEMA,
                 site_search::SCHEMA,
+                site_search::TREE_SCHEMA,
             ]
             .contains(&i.schema.as_str()))
             || !i.directory.is_absolute()
@@ -296,10 +312,11 @@ impl Config {
         let tree_material = match (&i.schema[..], &i.tree_material_source, selection) {
             ("dfmcp.workshop-mcp-development/1", None, Some(_)) => None,
             (site_search::SCHEMA, None, Some(_)) => None,
-            (tree_material::SCHEMA, Some(source), None) => {
+            (tree_material::SCHEMA | site_search::TREE_SCHEMA, Some(source), None) => {
                 Some(tree_material::Config::parse(source.clone(), &i)?)
             }
-            (project_template::SCHEMA, None, None) if project_tree_pending => None,
+            (project_template::SCHEMA | site_search::PROJECT_TREE_SCHEMA, None, None)
+                if project_tree_pending => None,
             _ => {
                 return Err(invalid(
                     "workshop schema must select exactly one material policy",
@@ -318,7 +335,8 @@ impl Config {
             .iter()
             .map(|p| area(*p, i.map_dimensions))
             .collect::<Result<Vec<_>>>()?;
-        let site_search = if i.schema == site_search::SCHEMA {
+        let site_search = if [site_search::SCHEMA, site_search::TREE_SCHEMA,
+            site_search::PROJECT_TREE_SCHEMA].contains(&i.schema.as_str()) {
             Some(site_search::Domain::new(
                 i.center,
                 i.center_extent.ok_or_else(|| {
@@ -835,7 +853,7 @@ impl Runtime {
         let mut search_anchor = None;
         let expected = if config.input.initialize {
             let observed = if config.site_search.is_some() {
-                let outcome = config.discover_site(&mut work, mode)?;
+                let outcome = config.discover_material_site(tree_material.as_mut(), &mut work, mode)?;
                 search_anchor = Some(anchor(&outcome.anchor));
                 observation = outcome.selected;
                 site_search = Some(outcome.report);
@@ -1171,7 +1189,9 @@ impl Runtime {
                     if self.mode != WorkshopMode::Control || !self.config.input.initialize {
                         return Err(denied("recovery cannot grant fresh construction authority"));
                     }
-                    self.select_material(&request, &mut work)?;
+                    if !self.select_material(&request, &mut work)? {
+                        return self.view(&work.current(self.config.view_bytes())?, false);
+                    }
                     let before = self
                         .observation
                         .as_ref()

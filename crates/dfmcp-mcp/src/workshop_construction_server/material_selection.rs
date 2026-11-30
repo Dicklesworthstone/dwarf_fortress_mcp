@@ -1,9 +1,31 @@
 //! Material acquisition before the immutable workshop intent is written.
 use super::{
-    CONNECT_BYTES, ErrorCode, PlanInput, Runtime, Work, WorkshopSource, anchor, denied, digest,
-    error, invalid, material,
+    CONNECT_BYTES, Config, ErrorCode, PlanInput, Runtime, Work, WorkshopMode, WorkshopSource,
+    anchor, denied, digest, error, invalid, material, site_search, tree_material,
 };
 use dfmcp_core::Result;
+
+impl Config {
+    pub(super) fn discover_material_site(
+        &self,
+        donor: Option<&mut tree_material::Owner>,
+        work: &mut Work,
+        mode: WorkshopMode,
+    ) -> Result<site_search::Outcome> {
+        match donor {
+            None => self.discover_site(work, mode),
+            Some(donor) => {
+                let material = donor.refresh(self, work)?;
+                let mut outcome = self.discover_site_for_material(
+                    material.item_id(), work, mode,
+                    &mut |capture, current| donor.qualify_site_capture(capture, current),
+                )?;
+                donor.qualify_site_outcome(&mut outcome, work)?;
+                Ok(outcome)
+            }
+        }
+    }
+}
 
 impl Runtime {
     pub(super) fn observe_material(&mut self, work: &mut Work) -> Result<()> {
@@ -11,7 +33,7 @@ impl Runtime {
             self.observation = None;
             self.site_search = None;
             self.guard.selection = None;
-            let outcome = self.config.discover_site(work, self.mode);
+            let outcome = self.config.discover_material_site(self.tree_material.as_mut(), work, self.mode);
             self.authority_tick = self.authority_tick.max(work.context.anchor.tick.get());
             let outcome = outcome?;
             self.anchor = Some(
@@ -65,7 +87,7 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn select_material(&mut self, request: &PlanInput, work: &mut Work) -> Result<()> {
+    pub(super) fn select_material(&mut self, request: &PlanInput, work: &mut Work) -> Result<bool> {
         if self.config.tree_material.is_some() {
             if request.kind != "carpenters_from_tree_supply" {
                 return Err(invalid(
@@ -82,15 +104,35 @@ impl Runtime {
                 &request.material,
                 work,
             )?;
-            let mut source = self
-                .config
-                .source(&work.reserve(CONNECT_BYTES)?, self.mode)?;
-            let current = work.reserve(CONNECT_BYTES)?;
-            let capture = source.observe(
-                selection,
-                &current,
-                std::time::Duration::from_millis(current.budget.max_wall_millis),
-            )?;
+            let capture = if self.config.site_search.is_some() {
+                let outcome = self.config.discover_site_for_material(
+                    selection.item_id(), work, self.mode,
+                    &mut |capture, current| donor.qualify_site_capture(capture, current),
+                );
+                self.authority_tick = self.authority_tick.max(work.context.anchor.tick.get());
+                let mut outcome = outcome?;
+                donor.qualify_site_outcome(&mut outcome, work)?;
+                self.site_search = Some(outcome.report);
+                match outcome.selected {
+                    Some(capture) => capture,
+                    None => {
+                        self.anchor = Some(anchor(&outcome.anchor));
+                        self.observation = None;
+                        self.guard.selection = None;
+                        // A complete negative search is a useful read result,
+                        // not a new original or reason to erase other offers.
+                        return Ok(false);
+                    }
+                }
+            } else {
+                let mut source = self.config.source(&work.reserve(CONNECT_BYTES)?, self.mode)?;
+                let current = work.reserve(CONNECT_BYTES)?;
+                source.observe(
+                    selection,
+                    &current,
+                    std::time::Duration::from_millis(current.budget.max_wall_millis),
+                )?
+            };
             self.config.capture(&capture)?;
             self.authority_tick = self.authority_tick.max(capture.tick());
             work.advance_authorization_tick(self.authority_tick);
@@ -107,7 +149,7 @@ impl Runtime {
                     "workshop observation clock regressed",
                 ));
             }
-            self.guard.selection = Some(selection);
+            self.guard.selection = Some(capture.selection());
             self.anchor = Some(anchor(&capture));
             self.observation = Some(capture);
         } else {
@@ -125,6 +167,6 @@ impl Runtime {
                 ));
             }
         }
-        Ok(())
+        Ok(true)
     }
 }

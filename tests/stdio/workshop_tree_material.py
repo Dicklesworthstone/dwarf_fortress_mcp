@@ -19,7 +19,7 @@ import workshop
 
 ROOT = Path(__file__).resolve().parents[2]
 LOGS: Path
-TEST_COUNT = 5
+TEST_COUNT = 10
 
 
 def fixtures():
@@ -329,6 +329,133 @@ class WorkshopTreeMaterialTests(unittest.TestCase):
         self.assertFalse(resumed["result"]["original"]["prepared_in_this_connection"])
         self.assertEqual(len(self.tree_peer.calls), tree_calls)
         self.assertEqual(self.workshop_peer.writer_count, 1)
+        self.assert_read_only_donor()
+
+    def site_search_config(self):
+        value = self.donor()
+        value.update(schema="dfmcp.workshop-tree-material-site-search-mcp-development/1",
+                     center=[14, 15, 2], center_extent=[2, 1, 1])
+        self.workshop_peer.site_search = True
+        return value
+
+    def test_tree_site_search_prepares_the_confirmed_center_and_recovers_without_rediscovery(self):
+        value = self.site_search_config()
+        client = self.client(value)
+        opened = client.open()
+        self.assertTrue(opened["result"]["ok"], opened)
+        result = opened["result"]
+        self.assertEqual(result["site_search"]["centers_checked"], 2)
+        self.assertEqual(result["site_search"]["selected_center"], [15, 15, 2])
+        self.assertEqual(result["site_search"]["material_policy"], "tree_supply")
+        self.assertFalse(result["site_search"]["all_tree_materials_examined"])
+        self.assertEqual(result["tree_material"]["center_extent"], [2, 1, 1])
+        self.assertNotIn(2, self.workshop_peer.calls)
+        planned = self.plan(client, opened)
+        self.assertTrue(planned["result"]["ok"], planned)
+        original = planned["result"]["original"]
+        self.assertEqual(original["footprint"], [14, 14, 16, 16, 2])
+        self.assertEqual(self.workshop_peer.writer_count, 0)
+        committed = client.execute_next(planned)
+        self.assertTrue(committed["result"]["ok"], committed)
+        sampled = client.execute_next(committed)
+        self.assertTrue(sampled["result"]["original"]["fresh_completion_proven"], sampled)
+        client.tool("cancel", session_id=opened["agent_turn"]["session_id"], scope="session")
+        client.close()
+        before = file_bytes(self.workshop_directory / "custody")
+        tree_calls, workshop_calls = len(self.tree_peer.calls), len(self.workshop_peer.calls)
+        value.update(initialize=False, acknowledged=sampled["result"]["acknowledged"])
+        offline = self.client(value, "offline-search", credential=False)
+        restored = offline.open("offline")
+        self.assertTrue(restored["result"]["ok"], restored)
+        for field in ("key", "plan_digest", "footprint"):
+            self.assertEqual(restored["result"]["original"][field], original[field])
+        self.assertEqual(len(self.tree_peer.calls), tree_calls)
+        self.assertEqual(len(self.workshop_peer.calls), workshop_calls)
+        self.assertEqual(file_bytes(self.workshop_directory / "custody"), before)
+        self.assertEqual(self.workshop_peer.writer_count, 1)
+        self.assert_read_only_donor()
+
+    def test_tree_site_search_negative_retains_other_offers_without_preparation(self):
+        value = self.site_search_config()
+        self.workshop_peer.no_eligible_site = True
+        client = self.client(value)
+        opened = client.open()
+        self.assertTrue(opened["result"]["ok"], opened)
+        self.assertIsNone(opened["result"]["observation"])
+        self.assertTrue(opened["result"]["site_search"]["complete_negative"])
+        planned = self.plan(client, opened)
+        self.assertTrue(planned["result"]["ok"], planned)
+        self.assertIsNone(planned["result"]["original"])
+        self.assertTrue(planned["result"]["site_search"]["complete_negative"])
+        self.assertEqual(planned["result"]["site_search"]["item_id"], 42)
+        self.assertFalse(planned["result"]["site_search"]["all_tree_materials_examined"])
+        self.assertEqual(len(planned["result"]["tree_material"]["offers"]), 2)
+        self.assertNotIn(2, self.workshop_peer.calls)
+        self.assertEqual(self.workshop_peer.writer_count, 0)
+        self.workshop_peer.no_eligible_site = False
+        observed = client.tool("observe", session_id=opened["agent_turn"]["session_id"])
+        self.assertTrue(observed["result"]["ok"], observed)
+        self.assertEqual(observed["result"]["site_search"]["selected_center"], [15, 15, 2])
+        self.assert_read_only_donor()
+
+    def test_tree_site_search_rejects_a_later_workshop_tick_and_retains_consumed_floor(self):
+        value = self.site_search_config()
+        client = self.client(value)
+        opened = client.open()
+        self.assertTrue(opened["result"]["ok"], opened)
+        before = workshop.VECTORS["capture"]
+        capture = bytearray(before)
+        tick = int.from_bytes(capture[24:32], "big")
+        capture[24:32] = struct.pack(">Q", tick + 1)
+        workshop.VECTORS["capture"] = bytes(capture)
+        rejected = self.plan(client, opened)
+        self.assertFalse(rejected["result"]["ok"], rejected)
+        workshop.VECTORS["capture"] = before
+        rejected = client.tool("observe", session_id=opened["agent_turn"]["session_id"])
+        self.assertFalse(rejected["result"]["ok"], rejected)
+        self.assertNotIn(2, self.workshop_peer.calls)
+        self.assertEqual(self.workshop_peer.writer_count, 0)
+        self.assert_read_only_donor()
+
+    def test_tree_site_search_maximum_domain_opens_and_prepares_with_default_budget(self):
+        value = self.site_search_config()
+        value.update(center=[8, 8, 2], center_extent=[8, 8, 1])
+        self.workshop_peer.site_search_origin = value["center"]
+        self.workshop_peer.site_search_extent = value["center_extent"]
+        client = self.client(value)
+        # No max_bytes override: the complete 64-center domain, exact donor
+        # custody and preparation must fit the ordinary 256 MiB Tree default.
+        opened = client.open()
+        self.assertTrue(opened["result"]["ok"], opened)
+        self.assertEqual(opened["result"]["site_search"]["centers_checked"], 64)
+        self.assertEqual(opened["result"]["site_search"]["native_capture_reads"], 65)
+        expected = [[x, y, 2] for y in range(8, 16) for x in range(8, 16)]
+        expected.append([15, 15, 2])
+        self.assertEqual(self.workshop_peer.site_search_reads, expected)
+        planned = self.plan(client, opened)
+        self.assertTrue(planned["result"]["ok"], planned)
+        self.assertEqual(self.workshop_peer.site_search_reads[65:130], expected)
+        self.assertTrue(planned["result"]["original"]["prepared_in_this_connection"])
+        self.assertEqual(planned["result"]["original"]["footprint"], [14, 14, 16, 16, 2])
+        self.assertEqual(self.workshop_peer.writer_count, 0)
+        self.assert_read_only_donor()
+
+    def test_tree_site_search_does_not_relabel_material_drift_as_no_eligible_site(self):
+        value = self.site_search_config()
+        client = self.client(value)
+        opened = client.open()
+        self.assertTrue(opened["result"]["ok"], opened)
+        self.workshop_peer.no_eligible_site = True
+        # The first negative capture is consistent; the second still has the
+        # same clock/frontier but describes a different material identity.
+        self.workshop_peer.site_material_drift_center = [15, 15, 2]
+        before = len(self.workshop_peer.site_search_reads)
+        rejected = self.plan(client, opened)
+        self.assertFalse(rejected["result"]["ok"], rejected)
+        self.assertEqual(self.workshop_peer.site_search_reads[before:], [[14, 15, 2], [15, 15, 2]])
+        self.assertFalse(rejected["result"]["current_goal_available"])
+        self.assertNotIn(2, self.workshop_peer.calls)
+        self.assertEqual(self.workshop_peer.writer_count, 0)
         self.assert_read_only_donor()
 
 

@@ -274,15 +274,30 @@ permission. The optional Tree clock retains its own configuration and
 only if a Tree or Workshop clock is selected; the other clock receives no
 authority just because those credentials exist.
 
-For this mode, Workshop uses the closed schema
-`dfmcp.workshop-project-tree-material-mcp-development/1`. Keep the existing
-Workshop source, footprint, safety, authority, clock and custody fields, and
+For this mode, Workshop uses the closed fixed-center schema
+`dfmcp.workshop-project-tree-material-mcp-development/1`, or the bounded-search
+schema `dfmcp.workshop-project-tree-material-site-search-mcp-development/1`.
+For bounded search, `center` is the inclusive center origin and
+`center_extent` supplies positive x/y/z counts with a product of at most 64.
+All complete 3x3 footprints must fit the host scope and pinned map. Keep the
+existing Workshop source, safety, authority, clock and custody fields, and
 omit `item_id` and `tree_material_source`. The template deliberately has no log
 or donor acknowledgement until the parent transfers its actual original Tree.
 `DFMCP_ALLOW_UNADMITTED_WORKSHOP_TREE_MATERIAL=1` remains required. A standalone
 Workshop owner cannot activate this unresolved template. The completed typed
 handoff supplies the original donor; the importer independently reopens its
 exact files and freshly qualifies available wood before construction planning.
+
+The bounded-search template also retains its entire configured center domain
+in the parent policy identity before any Tree operation starts. After the
+same exact Tree handoff, the Workshop owner discovers fresh donor material and
+searches that domain for one selected log. Every candidate, including rejected
+sites, must join to that log at the same paused source tick. A complete negative
+describes only that log and domain; other bounded material offers remain
+available for explicit selection. The confirmed center and material become
+the ordinary reviewed Workshop original. The parent retains its existing
+separate Plan/Commit transitions, deadline and recovery ownership; recovery
+does not discover a replacement site or donor.
 
 All selected child configurations are validated before initializing Tree.
 Recovery retains the same root, source policy and deadline. This mode harvests

@@ -121,6 +121,10 @@ class Peer:
         self.active = None
         self.writer_count = 0
         self.site_search = False
+        self.site_search_origin = [14, 15, 2]
+        self.site_search_extent = [2, 1, 1]
+        self.site_search_reads = []
+        self.site_material_drift_center = None
         self.no_eligible_site = False
         self.thread = threading.Thread(target=self.run, name="owned-workshop-peer")
         self.thread.start()
@@ -169,11 +173,19 @@ class Peer:
                             assert set(request) == {1, 2, 3, 4, 5, 6, 7, 8}
                             capture = bytearray(VECTORS["capture"])
                             if self.site_search:
-                                assert request[5] == 42 and request[6] in (14, 15)
-                                assert [request[t] for t in (7, 8)] == [15, 2]
-                                capture[82:86] = request[6].to_bytes(4, "big")
-                                if request[6] == 14 or self.no_eligible_site:
+                                center = [request[t] for t in (6, 7, 8)]
+                                assert request[5] == 42
+                                assert all(origin <= coordinate < origin + extent
+                                           for coordinate, origin, extent in
+                                           zip(center, self.site_search_origin, self.site_search_extent))
+                                self.site_search_reads.append(center)
+                                for axis, coordinate in enumerate(center):
+                                    capture[82 + axis * 4:86 + axis * 4] = coordinate.to_bytes(4, "big")
+                                if center != [15, 15, 2] or self.no_eligible_site:
                                     capture[74] = 0
+                                if center == self.site_material_drift_center:
+                                    assert int.from_bytes(capture[274:278], "big") == 163
+                                    capture[274:278] = (164).to_bytes(4, "big")
                             else:
                                 assert [request[t] for t in (5, 6, 7, 8)] == [42, 15, 15, 2]
                             if self.record and self.stale:

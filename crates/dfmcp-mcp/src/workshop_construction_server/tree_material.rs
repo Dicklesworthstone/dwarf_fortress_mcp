@@ -184,6 +184,20 @@ fn host_candidate(
             .any(|region| region.contains(material) || cuboids_intersect(region, &footprint))
 }
 
+fn host_material_candidate(
+    workshop: &WorkshopConfig,
+    selection: WorkshopSelection,
+    position: [u32; 3],
+) -> bool {
+    workshop.site_search.as_ref().map_or_else(
+        || host_candidate(workshop, selection, position),
+        |domain| domain.centers().any(|center| {
+            WorkshopSelection::new(selection.item_id(), center)
+                .is_ok_and(|candidate| host_candidate(workshop, candidate, position))
+        }),
+    )
+}
+
 pub(super) struct Owner {
     config: Config,
     journal: Journal<PrivateBuildFile>,
@@ -330,16 +344,19 @@ impl Owner {
             }
         };
         self.verify(work)?;
-        let discovery = WorkshopMaterialDiscovery::new(
-            &self.origin,
-            progress,
-            workshop.input.center,
-            &work.reserve(PROJECTION_BYTES)?,
-        )?;
+        let current = work.reserve(PROJECTION_BYTES)?;
+        let discovery = match &workshop.site_search {
+            Some(domain) => WorkshopMaterialDiscovery::for_site_search(
+                &self.origin, progress, workshop.input.center, domain.extent(), &current,
+            )?,
+            None => WorkshopMaterialDiscovery::new(
+                &self.origin, progress, workshop.input.center, &current,
+            )?,
+        };
         let first = discovery
             .offers()
             .iter()
-            .find(|offer| host_candidate(workshop, offer.selection(), offer.position()))
+            .find(|offer| host_material_candidate(workshop, offer.selection(), offer.position()))
             .or_else(|| discovery.offers().first())
             .ok_or_else(|| denied("fresh Tree material discovery found no eligible ground wood"))?
             .selection();
@@ -415,6 +432,47 @@ impl Owner {
             .qualify(handle, capture, &work.reserve(PROJECTION_BYTES)?)
     }
 
+    pub(super) fn qualify_site_outcome(
+        &mut self,
+        outcome: &mut super::site_search::Outcome,
+        work: &mut Work,
+    ) -> Result<()> {
+        let discovery = self.discovery.as_ref()
+            .ok_or_else(|| denied("Tree material observation was withdrawn"))?;
+        if outcome.anchor.tick() != discovery.progress().tick {
+            return Err(denied("Tree supply and site search require the same paused tick"));
+        }
+        let item = outcome.anchor.selection().item_id();
+        let offer = discovery.offers().iter()
+            .find(|offer| offer.selection().item_id() == item)
+            .ok_or_else(|| denied("site search selected a log outside the exact Tree supply"))?;
+        if let Some(capture) = &outcome.selected {
+            discovery.qualify(offer.handle(), capture, &work.reserve(PROJECTION_BYTES)?)?;
+        }
+        outcome.report["material_policy"] = json!("tree_supply");
+        outcome.report["tree_material_witness"] = json!(discovery.witness().to_hex());
+        outcome.report["material_handle"] = json!(format!("{HANDLE_PREFIX}{}", offer.handle().to_hex()));
+        outcome.report["all_tree_materials_examined"] = json!(false);
+        outcome.report["negative_scope"] = json!(
+            "only the configured center domain and this selected Tree-supply log at the joined paused frontier"
+        );
+        self.verify(work)
+    }
+
+    pub(super) fn qualify_site_capture(
+        &self,
+        capture: &WorkshopCapture,
+        current: &OperationContext,
+    ) -> Result<()> {
+        let discovery = self.discovery.as_ref()
+            .ok_or_else(|| denied("Tree material observation was withdrawn"))?;
+        let offer = discovery.offers().iter()
+            .find(|offer| offer.selection().item_id() == capture.selection().item_id())
+            .ok_or_else(|| denied("site search selected a log outside the exact Tree supply"))?;
+        discovery.qualify_material(offer.handle(), capture, current)?;
+        Ok(())
+    }
+
     pub(super) fn check_capture_clock(&self, capture: &WorkshopCapture) -> Result<()> {
         if capture.tick() < self.high_tick {
             return Err(denied(
@@ -446,13 +504,15 @@ impl Owner {
             "current_item_horizon":progress.next_item,
             "harvest_goal_completion_proven":false,"causal_provenance_known":false,
             "workshop_qualification":"each selected offer requires an independent fresh workshop/1.20 capture",
+            "site_policy":if workshop.site_search.is_some() {"bounded_search"} else {"fixed"},
+            "center_extent":workshop.site_search.as_ref().map(|domain|domain.extent()),
             "canonical_progress_hex":super::hex(progress.bytes()),
             "offers":discovery.offers().iter().map(|offer|json!({
                 "material_handle":format!("{HANDLE_PREFIX}{}",offer.handle().to_hex()),
                 "item_id":offer.selection().item_id(),"position":offer.position(),
                 "material":offer.material(),"material_index":offer.material_index(),
                 "center":offer.selection().center(),
-                "host_selection_allowed":host_candidate(workshop,offer.selection(),offer.position())
+                "host_selection_allowed":host_material_candidate(workshop,offer.selection(),offer.position())
             })).collect::<Vec<_>>()
         })
     }

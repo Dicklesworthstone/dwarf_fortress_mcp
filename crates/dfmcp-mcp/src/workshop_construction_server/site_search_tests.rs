@@ -197,7 +197,7 @@ fn search(config: &Config, source: &mut Source, work: &mut Work) -> Result<Outco
     let domain = config.site_search.as_ref().ok_or_else(exhausted)?;
     let allowance = domain.allowance(work)?;
     work.reserve(allowance)?;
-    scan(config, domain, source, work, allowance - CONNECT_BYTES)
+    scan(config, domain, config.input.item_id.ok_or_else(exhausted)?, source, work, allowance - CONNECT_BYTES, &mut |_, _| Ok(()))
 }
 
 #[test]
@@ -434,6 +434,49 @@ fn site_search_native_pending_or_full_retention_is_not_a_build_offer() -> Result
             2
         );
         assert_eq!(source.other_calls, 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn site_search_joins_each_negative_candidate_and_confirmation_within_prepaid_read_budget() -> Result<()> {
+    let config = Config::parse(&configured().to_string())?;
+    let domain = config.site_search.as_ref().ok_or_else(exhausted)?;
+    // Any material/source refusal, including one on the second blocked site,
+    // aborts the search instead of publishing a complete negative result.
+    for fail_at in [Some(1), Some(2), Some(3), None] {
+        let positive = fail_at != Some(2);
+        let winner = capture([16, 15, 2], positive)?;
+        let mut source = Source::new(vec![
+            capture([15, 15, 2], false)?, winner.clone(), winner,
+        ])?;
+        let mut work = work()?;
+        let before = work.bytes;
+        let allowance = domain.allowance(&work)?;
+        work.reserve(allowance)?;
+        let mut joined = Vec::new();
+        let result = scan(
+            &config, domain, 42, &mut source, &mut work, allowance - CONNECT_BYTES,
+            &mut |capture, current| {
+                assert_eq!(current.budget.max_bytes, 16 * 1024);
+                joined.push(capture.selection().center());
+                if fail_at == Some(joined.len()) {
+                    return Err(error(ErrorCode::StaleAnchor, "joined donor material changed"));
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(before - work.bytes, 4 * CONNECT_BYTES);
+        assert_eq!(source.other_calls, 0);
+        assert_eq!(work.context.anchor.tick.get(), 12345);
+        assert_eq!(joined.len(), fail_at.unwrap_or(3));
+        assert_eq!(joined.len(), source.reads.len());
+        if fail_at.is_some() {
+            assert!(result.is_err());
+        } else {
+            assert_eq!(result?.report["native_capture_reads"], 3);
+            assert_eq!(joined, vec![[15, 15, 2], [16, 15, 2], [16, 15, 2]]);
+        }
     }
     Ok(())
 }

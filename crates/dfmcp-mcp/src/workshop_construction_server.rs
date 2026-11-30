@@ -80,19 +80,7 @@ fn budgets(
 ) -> Result<WorkBudget> {
     let b = WorkBudget {
         max_wall_millis: wall.unwrap_or(60000),
-        max_bytes: bytes.unwrap_or_else(|| {
-            if [
-                "DFMCP_ALLOW_UNADMITTED_WORKSHOP_TREE_MATERIAL",
-                "DFMCP_ALLOW_UNADMITTED_WORKSHOP_CLOCK",
-            ]
-            .iter()
-            .any(|key| std::env::var(key).ok().as_deref() == Some("1"))
-            {
-                256 * 1024 * 1024
-            } else {
-                128 * 1024 * 1024
-            }
-        }),
+        max_bytes: bytes.unwrap_or(128 * 1024 * 1024),
         max_output_tokens: output.unwrap_or(32768),
         max_entities: 128,
         max_actions: 1,
@@ -263,13 +251,13 @@ pub fn fortress_open_session(
                 ));
             }
         };
+        let config = Config::environment()?;
         let display = budgets(
             max_wall_millis,
-            max_bytes,
+            Some(max_bytes.unwrap_or_else(|| config.default_bytes())),
             max_output_tokens,
             max_game_ticks,
         )?;
-        let config = Config::environment()?;
         let mut guard = lock()?;
         if guard.is_some() {
             return Err(error(

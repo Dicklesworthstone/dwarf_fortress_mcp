@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Discover workshop sites for freshly harvested logs
+
+Standalone and parent-project Workshop consumers can now combine observed Tree
+material with bounded site discovery, retain alternative material offers after
+a complete negative search, and recover the exact selected original. See
+[the composed workflow](CHANGELOG.d/2026-11-30-tree-workshop-site-search-mcp.md).
+
 ## Unreleased — Bind harvested material to a bounded workshop site domain
 
 Tree material offers can now retain an exact bounded domain of workshop centers.

@@ -96,7 +96,7 @@ def check(root: Path = ROOT) -> dict:
         MCP + "workshop_construction_server/production_handoff.rs": ["pub(crate)structProductionHandoff", "fncomplete_original(", "entry.goal_complete()", "entry.needs_reconciliation()", "acknowledgements.latest()!=Some(pin)", "self.handoff_ack(pin,", "pub(crate)fnproduction_handoff(", "pub(crate)fnproduction_handoff_view(", "\"current_completion_proven\":false", "\"production_ready\":false", "\"native_calls\":0", "self.withdraw();"],
         MCP + "workshop_construction_server/clock.rs": ["retained_tick_floor", "journal.cached_records().fold(", "pub(super)fnproduction_handoff(", "self.prepared_seal().is_some()", "view.pending", "view.unresolved", "self.advancement_fenced"],
         MCP + "workshop_construction_server/tree_material.rs": ["WorkshopMode::Offline", "self.journal.material_origin(", "source.progress(", "self.high_tick=self.high_tick.max(progress.tick)", "self.verify(work)?;", "handoff.verify_origin(&origin)?", "source.require_progress_at_or_after(self.high_tick)", "self.fenced|=self.config.project_handoff.is_some()"],
-        MCP + "workshop_construction_server/material_selection.rs": ["donor.qualify(handle,&capture,work)?;", "donor.verify(work)?;", "self.guard.selection=Some(selection);"],
+        MCP + "workshop_construction_server/material_selection.rs": ["donor.qualify(handle,&capture,work)?;", "donor.verify(work)?;", "self.guard.selection=Some(capture.selection());"],
         MCP + "workshop_construction_server/presentation.rs": ["spine(operation,session,request)", "canonical_world_anchor_available", "\"fortress_commit\"", "\"fortress_plan\"", "\"fortress_observe\""],
     }
     for name, tokens in required.items():
@@ -215,6 +215,53 @@ def check(root: Path = ROOT) -> dict:
     }
     if contract.get("site_search_consumer") != expected_site_search:
         raise ValueError("Workshop bounded site-search contract differs")
+    expected_tree_site_search = {
+        "configuration_schema": "dfmcp.workshop-tree-material-site-search-mcp-development/1",
+        "project_configuration_schema": "dfmcp.workshop-project-tree-material-site-search-mcp-development/1",
+        "donor_policy": "same exact acknowledged Tree original and independent source pins as fixed-center import",
+        "maximum_centers": 64,
+        "maximum_materials_per_search": 1,
+        "domain_handle_api": "WorkshopMaterialDiscovery::for_site_search",
+        "candidate_material_join_api": "WorkshopMaterialDiscovery::qualify_material",
+        "candidate_join": "every candidate and repeated winner must match the fresh Tree item identity and paused source tick",
+        "candidate_join_bytes": 16384,
+        "candidate_join_within_prepaid_read_allowance": True,
+        "host_offer_filter": "at least one configured center permits the exact log outside its footprint",
+        "search_before_original": ["Control opening", "Observe", "Tree material Plan"],
+        "plan_kind": "carpenters_from_tree_supply",
+        "negative_result": "selected log and bounded center domain only; retain other offers; no original or preparation",
+        "all_tree_materials_examined": False,
+        "default_request_bytes": 268435456,
+        "default_with_clock_bytes": 402653184,
+        "selection_latch": "confirmed complete Workshop capture in the ordinary immutable original",
+        "recovery_rediscovery": False,
+        "parent_activation_requires_exact_typed_tree_handoff": True,
+        "parent_domain_policy_identity_preserved": True,
+        "separate_review_and_commit_required": True,
+        "native_protocols_unchanged": True,
+        "public_tools_added": False,
+        "production_admitted": False
+    }
+    if contract.get("tree_material_site_search_consumer") != expected_tree_site_search:
+        raise ValueError("Workshop Tree-material site-search composition contract differs")
+    for path, tokens in {
+        MCP + "workshop_construction_server/site_search.rs": [
+            "join.budget.max_bytes=16*1024;", "qualify(&capture,&join)?;"
+        ],
+        MCP + "workshop_construction_server/material_selection.rs": [
+            "donor.qualify_site_capture(capture,current)", "returnOk(false);"
+        ],
+        MCP + "workshop_construction_server/tree_material.rs": [
+            "WorkshopMaterialDiscovery::for_site_search(",
+            "discovery.qualify_material(offer.handle(),capture,current)?;",
+            "host_material_candidate(", "\"all_tree_materials_examined\""
+        ],
+        MCP + "workshop_construction_server/runtime.rs": [
+            "site_search::TREE_SCHEMA", "site_search::PROJECT_TREE_SCHEMA", "384*1024*1024"
+        ]
+    }.items():
+        if any(token not in compact[path] for token in tokens):
+            raise ValueError("Workshop joined material/domain, negative result or bounded budget guard missing")
     search = compact[MCP + "workshop_construction_server/site_search.rs"]
     if any(token in search for token in ("source.prepare(", "source.commit(", "source.cancel(", "source.progress(")):
         raise ValueError("Workshop site search may only read native candidate captures")

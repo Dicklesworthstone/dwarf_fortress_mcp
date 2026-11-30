@@ -263,7 +263,11 @@ fn next_step(
             return (
                 "fortress_explain",
                 args,
-                "Every center in the configured search domain was checked at one paused source frontier without an eligible offer. Inspect the recorded blockers before changing game state or operator site/material policy.",
+                if result["material_policy"] == "tree_supply" {
+                    "Every center in the configured domain was checked for the selected Tree material without an eligible offer. Inspect the blockers or select another observed material handle; other materials and sites remain unexamined."
+                } else {
+                    "Every center in the configured search domain was checked at one paused source frontier without an eligible offer. Inspect the recorded blockers before changing game state or operator site/material policy."
+                },
             );
         }
         return (
