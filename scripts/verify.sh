@@ -166,6 +166,17 @@ PYTHONPATH=scripts python3 -m unittest \
   test_excavation_blueprint test_track_excavation_blueprint -v
 ok "Excavation and blueprint goal regressions"
 
+info "Running versioned room handoff and durable execution regressions"
+PYTHONPATH=scripts python3 -W error -m unittest \
+  test_room_route_handoff test_room_route_workflow test_room_route_delivery \
+  test_room_route_frontier test_room_route_batch test_room_route_sequenced_batch -v
+ok "Room handoff and durable execution regressions"
+
+info "Running read-only native Tree discovery regressions"
+PYTHONPATH=scripts python3 -W error -m unittest \
+  test_tree_harvest_capture test_locate_tree_harvest -v
+ok "Native Tree discovery regressions"
+
 info "Checking script syntax"
 python3 -m py_compile \
   scripts/announcement_source_custody.py \

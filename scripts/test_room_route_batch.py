@@ -27,7 +27,7 @@ import build_placement_store as storage
 from build_placement_wire import Capture, Insertion, Item, KINDS, Plan, Record, Tile
 from furniture_allocation import Candidate
 from furniture_plan import canonical
-from room_route_handoff import RoomRouteHandoff, _requirements
+from room_route_handoff import RoomRouteHandoff, SUPPORTED_POLICIES, _requirements
 import room_route_frontier as room_gate
 import route_furniture_batch as runtime
 import route_furniture_batch_store as stores
@@ -688,6 +688,7 @@ class RoomBatchTests(unittest.TestCase):
         contract = json.loads((Path(__file__).parents[1]/'architecture/room_route_batch_v1.json').read_bytes())
         self.assertEqual(contract['batch_schema'], stores.ROOM_SCHEMA)
         self.assertEqual(contract['legacy_schema'], stores.SCHEMA)
+        self.assertEqual(contract['handoff_policies'], SUPPORTED_POLICIES)
         self.assertEqual(contract['frontier_policy'], room_gate.POLICY)
         self.assertEqual(contract['predecessor_policy'], room_gate.INPUT_POLICY)
         self.assertEqual(contract['limits']['definition_bytes'], stores.MAX_DEFINITION)

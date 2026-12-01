@@ -68,6 +68,19 @@ root and effects-directory identity fields remain mandatory. The exact sealed
 `batch.json` bytes determine the batch ID and therefore every original child key.
 Parent identity also enters the fresh frontier evidence and paired confirmation.
 
+Both versioned parent policies are supported. Handoff v1 requires byte-exact
+original furnishing-request equality. Explicit handoff v2 permits only added
+delivery dependencies: the complete original room, source, every slot, selector,
+target, exclusion, distance limit and original dependency remain binding. The
+selected review and resulting order stay immutable after initialization.
+
+The nested schema, policy and digest domain are validated before any private
+root is created and again on every reopen. A v2 handoff cannot be relabeled v1
+or paired with the other version's policy. The outer batch format stays at
+version 1 because it already retains and validates the complete versioned
+parent; earlier handoff readers refuse a v2 parent. There is no automatic
+upgrade, resequencing, replacement item or new original after a lost reply.
+
 The root inventory remains `batch.json`, `index.jsonl`, `effects/` and optional
 `stop.json`. There is no optional parent sidecar to lose or ignore. Unknown fields,
 incomplete origins and relabeling the new definition as an old one refuse.
@@ -136,16 +149,25 @@ monitor/clock workflows and every native effect contract remain unchanged.
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts python3 -W error -m unittest \
-  test_room_route_frontier test_room_route_batch -v
+  test_room_route_frontier test_room_route_batch test_room_route_sequenced_batch -v
 ```
 
-41 distinct tests pass with no skips: 15 pure gate tests and 26 private-batch,
-coordinator, acquisition-shell, CLI and contract tests. The pure tests execute
+45 distinct tests pass with no skips: 15 pure gate tests, 26 existing private-batch,
+coordinator, acquisition-shell, CLI and contract tests, and 4 sequenced-parent
+integration tests. The pure tests execute
 the actual room/map/review codecs with an injected prior execution-report port.
 Integration tests execute real private batch/child files, synchronization and
 reopen, the unchanged placement coordinator, actual route/remaining-suffix
 analysis, room gate, input readers, argument handling and publication checks.
 Native placement I/O and current construction evidence are injected ports.
+
+The sequenced-parent tests execute a complete four-furnishing room that fixed
+delivery order strands. They reopen private custody before every placement,
+preserve the exact selected items and added order, reconcile a lost commit reply
+using only the original build authority/key, block commit when the whole-room
+gate changes after durable dispatch, and reject downgraded/cross-policy parents
+before creating any batch files. These execute the actual journal, coordinator,
+handoff decoder, route checks and room gate with explicit native/acquisition ports.
 
 Default acquisition-shell tests call the real `acquire_frontier`, but inject
 its read client, operations decoder/projection and construction-report producer.

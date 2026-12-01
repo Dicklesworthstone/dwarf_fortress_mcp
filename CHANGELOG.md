@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — Plan feasible and lower-cost room deliveries
+
+The room-route CLI can sequence furnishings before their sources become blocked
+and jointly optimize item assignments and delivery order. The complete original
+room remains binding through review, recheck and durable placement. See
+[options and behavior](CHANGELOG.d/2026-12-01-room-delivery-planning.md).
+
+## Unreleased — Preserve sequenced room plans through placement
+
+Complete-room handoffs can retain a sequenced route review without weakening the
+original room or furnishing constraints. The versioned parent survives durable
+placement and original-key recovery. See
+[behavior and compatibility](CHANGELOG.d/2026-12-01-sequenced-room-batches.md).
+
 ## Unreleased — Discover eligible native trees for the harvest workflow
 
 A bounded read-only locator finds a visible tree with observed worker/tool

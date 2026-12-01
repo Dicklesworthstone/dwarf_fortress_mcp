@@ -376,6 +376,13 @@ Open `starter_fortress_multilevel_resources` to combine finite WOOD/PLANT
 sources with the observed terrain needed to gather, furnish and connect rooms
 across levels through the same reviewed workflow.
 
+The [native room-route workflow](docs/ROOM_ROUTE_WORKFLOW.md) can sequence
+furnishings before their sources become blocked and jointly optimize item choice
+and delivery cost. Explicit options preserve every original room and furnishing
+constraint; subsequent checks retain the exact selected items and order. A
+complete handoff can enter the separately reviewed
+[durable room-backed batch](docs/ROOM_ROUTE_BATCH.md).
+
 The [original Carpenter workshop workflow](docs/WORKSHOP_CONSTRUCTION_MCP.md)
 documents the separate unadmitted workshop/1.20 native, safe-Rust and registered
 eleven-tool development consumer. Focused execution and an actual-SDK diagnostic

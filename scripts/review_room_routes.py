@@ -7,6 +7,7 @@ Beads: df-dfhack-bridge-plane-c-pic.3/.4/.5; dfmcp-wp-pln01-spatial-blueprint-la
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import stat
 import sys
@@ -104,15 +105,26 @@ def main(argv=None, *, backend=open_live, acquire=flow.acquire_native):
             if name == 'bind':
                 p.add_argument('--review-file', required=True)
                 p.add_argument('--expected-review', required=True)
+                p.add_argument('--allow-added-dependencies', action='store_true')
             if name == 'create':
                 p.add_argument('--origin', nargs=3, type=int, required=True)
                 p.add_argument('--size', nargs=3, type=int, required=True)
                 p.add_argument('--max-route-steps', type=int, default=flow.routes.MAX_ROUTE_STEPS)
+                p.add_argument('--sequence-deliveries', action='store_true')
+                p.add_argument('--minimize-delivery-cost', action='store_true')
+                p.add_argument('--require-optimal-delivery', action='store_true')
+                p.add_argument('--delivery-search-nodes', type=int, default=flow.optimal.MAX_SEARCH_NODES)
             if name in ('bind', 'create', 'inspect'):
                 p.add_argument('--emit', choices=('report', 'handoff'), default='report')
         args = parser.parse_args(argv)
         operation = args.operation
         integer(args.timeout_ms, 1, 60000)
+        if operation == 'create':
+            flow.validate_delivery_options(sequence_deliveries=args.sequence_deliveries,
+                minimize_delivery_cost=args.minimize_delivery_cost,
+                require_optimal_delivery=args.require_optimal_delivery,
+                max_search_nodes=args.delivery_search_nodes)
+            integer(args.max_route_steps, 0, flow.routes.MAX_ROUTE_STEPS)
         if operation in ('create', 'check'):
             budget, authority = backend(args.timeout_ms)
         else:
@@ -127,18 +139,26 @@ def main(argv=None, *, backend=open_live, acquire=flow.acquire_native):
         if operation == 'bind':
             review = reviews.Review.decode(read_file(args.review_file, reviews.MAX_BYTES, budget),
                                             args.expected_review, budget.work)
-            handoff = model.RoomRouteHandoff.create(room, review, budget.work)
+            handoff = model.RoomRouteHandoff.create(room, review, budget.work,
+                                                   allow_added_dependencies=args.allow_added_dependencies)
         if operation in ('bind', 'inspect'):
             room, review = handoff.unpack(budget.work)
-            raw = (handoff.encode(budget.work) if args.emit == 'handoff' else flow.encode(flow.packet(
-                operation, {'status': 'historical_intent_only', 'handoff_digest': handoff.digest,
-                    'room_plan_digest': room.digest, 'route_review_digest': review.digest,
-                    'plan': None, 'native_calls': 0, 'room_completion_proven': False}, handoff.json(budget.work))))
+            result = {'status': 'historical_intent_only', 'handoff_digest': handoff.digest,
+                'room_plan_digest': room.digest, 'route_review_digest': review.digest,
+                'plan': None, 'native_calls': 0, 'room_completion_proven': False}
+            if json.loads(handoff.raw)['schema'] == model.SEQUENCED_SCHEMA:
+                result['request_binding'] = model.request_binding(room, review.unpack(budget.work)[1],
+                    budget.work, allow_added_dependencies=True)
+            raw = (handoff.encode(budget.work) if args.emit == 'handoff' else
+                   flow.encode(flow.packet(operation, result, handoff.json(budget.work))))
         elif operation == 'create':
             raw = flow.create(room, tuple(args.origin), tuple(args.size), authority, budget,
-                              max_route_steps=args.max_route_steps, acquire=acquire)
+                              max_route_steps=args.max_route_steps,
+                              sequence_deliveries=args.sequence_deliveries,
+                              minimize_delivery_cost=args.minimize_delivery_cost,
+                              require_optimal_delivery=args.require_optimal_delivery,
+                              max_search_nodes=args.delivery_search_nodes, acquire=acquire)
             if args.emit == 'handoff':
-                import json
                 packet = json.loads(raw)
                 require(packet['result']['status'] == 'ready_in_captured_model'
                         and packet['handoff'] is not None, 'narrow export requires the whole room-route condition')

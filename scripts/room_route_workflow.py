@@ -14,11 +14,33 @@ from room_provisioning import RoomPlan
 import room_route_handoff as model
 import route_furniture_allocation as routes
 import route_furniture_fixed_order as fixed
+import route_furniture_optimal as optimal
 import route_furniture_review as reviews
+import route_furniture_sequence as sequencing
 
 MAX_OUTPUT = 256 * 1024
 EXPORT_WORK = 100_000
 SCHEMA = 'dfmcp.room-route-workflow/1'
+SEQUENCED_SCHEMA = 'dfmcp.room-route-workflow/2'
+
+
+def validate_delivery_options(*, sequence_deliveries: bool = False,
+                              minimize_delivery_cost: bool = False,
+                              require_optimal_delivery: bool = False,
+                              max_search_nodes: int = optimal.MAX_SEARCH_NODES) -> str:
+    """Reject inconsistent modes before inputs or acquisition consume resources."""
+    require(all(type(flag) is bool for flag in
+                (sequence_deliveries, minimize_delivery_cost, require_optimal_delivery)),
+            'room delivery mode requires Boolean options')
+    integer(max_search_nodes, 1, optimal.MAX_SEARCH_NODES)
+    require(not minimize_delivery_cost or sequence_deliveries,
+            'delivery cost optimization requires sequencing')
+    require(not require_optimal_delivery or minimize_delivery_cost,
+            'required optimality needs delivery cost optimization')
+    require(minimize_delivery_cost or max_search_nodes == optimal.MAX_SEARCH_NODES,
+            'delivery search limit requires cost optimization')
+    return ('minimum_delivery_cost' if minimize_delivery_cost else
+            'sequenced_delivery' if sequence_deliveries else 'fixed_delivery_order')
 
 
 def acquire_native(request, origin, size, authority, budget, original=None):
@@ -66,7 +88,9 @@ def _reserve(authority, budget) -> routes.Work:
 
 def packet(operation: str, result=None, handoff=None) -> dict:
     success = result is not None
-    return {'schema': SCHEMA, 'operation': operation, 'ok': success,
+    binding = result.get('request_binding') if success else None
+    sequenced = binding is not None and binding['policy'] == model.SEQUENCED_POLICY
+    value = {'schema': SEQUENCED_SCHEMA if sequenced else SCHEMA, 'operation': operation, 'ok': success,
         'result': result, 'handoff': handoff,
         'error': None if success else {'code': 'ROOM_ROUTE_REFUSED',
             'detail': 'Original intent, source, input, authority or budget refused. No room-route result established.'},
@@ -94,6 +118,19 @@ def packet(operation: str, result=None, handoff=None) -> dict:
                 'This unstarted-plan diagnostic grants no placement or room-assignment authority and is not a native commit gate.',
                 'No current room usability, continuous stability, native hauling or effect reconciliation is proved.'],
             'budget': {'maximum_output_bytes': MAX_OUTPUT, 'token_count_measured': False}}}
+    if sequenced:
+        value['agent_turn']['coverage']['request_binding'] = binding
+        value['agent_turn']['uncertainty'].append(
+            'Creation permits added delivery dependencies only; checks preserve the complete original room, selected items and frozen order.')
+        allocation = result.get('allocation')
+        proof = allocation.get('delivery_optimization') if allocation is not None else None
+        if proof is not None:
+            value['agent_turn']['briefing'].update(
+                delivery_cost_optimality_proven=proof['cost_optimality_proven'],
+                delivery_cost_gap=proof['absolute_cost_gap'])
+            value['agent_turn']['uncertainty'].append(
+                'Delivery cost proof is limited to supplied items and the captured target-removal route model; it does not minimize native hauling time.')
+    return value
 
 
 def encode(value: dict) -> bytes:
@@ -102,7 +139,8 @@ def encode(value: dict) -> bytes:
     return raw
 
 
-def _finish(operation, room, allocation, assessment, source, handoff, work, authority, budget):
+def _finish(operation, room, allocation, assessment, source, handoff, work, authority, budget,
+            *, binding=None, delivery_planning=None):
     _guard(authority, budget)
     result = {'status': assessment['status'] if assessment is not None else allocation['status'],
         'room_plan': room.json(), 'room_plan_digest': room.digest,
@@ -114,6 +152,11 @@ def _finish(operation, room, allocation, assessment, source, handoff, work, auth
         'original_request_unchanged': True, 'room_completion_proven': False,
         'placement_gate_enforced': False, 'game_effect_performed': False,
         'native_acquisition_independently_attested': False}
+    if binding is not None:
+        result['request_binding'] = binding
+        result['original_request_unchanged'] = binding['original_request_unchanged']
+    if delivery_planning is not None:
+        result['delivery_planning'] = delivery_planning
     # Export an original artifact only for create. Check returns its identity and
     # complete diagnostics, never a newly allocated or silently replaced review.
     artifact = handoff.json(budget.work) if operation == 'create' and handoff is not None else None
@@ -124,12 +167,20 @@ def _finish(operation, room, allocation, assessment, source, handoff, work, auth
 
 def create(room: RoomPlan, origin: tuple[int, int, int], size: tuple[int, int, int],
            authority, budget, *, max_route_steps: int = routes.MAX_ROUTE_STEPS,
+           sequence_deliveries: bool = False, minimize_delivery_cost: bool = False,
+           require_optimal_delivery: bool = False,
+           max_search_nodes: int = optimal.MAX_SEARCH_NODES,
            acquire: Callable = acquire_native) -> bytes:
-    """Select NEW items in the original order, then retain and assess the whole room.
+    """Select NEW items, optionally order/optimize them, then assess the whole room.
 
+    Default mode preserves the exact original request. Explicit sequencing uses
+    the versioned added-dependency policy without changing furnishing constraints.
     A complete handoff may retain blocked/unknown intent for later rechecking;
     only result.plan is conditional on combined readiness. Shortage has no handoff.
     """
+    mode = validate_delivery_options(sequence_deliveries=sequence_deliveries,
+        minimize_delivery_cost=minimize_delivery_cost, require_optimal_delivery=require_optimal_delivery,
+        max_search_nodes=max_search_nodes)
     integer(max_route_steps, 0, routes.MAX_ROUTE_STEPS)
     require(budget.work_steps > EXPORT_WORK, 'reserve complete room-route export before contact')
     room = model.check_region(room, origin, size, budget.work)
@@ -137,25 +188,42 @@ def create(room: RoomPlan, origin: tuple[int, int, int], size: tuple[int, int, i
     raw, source, candidates, types, _ = _acquire(
         request, origin, size, authority, budget, None, acquire)
     work = _reserve(authority, budget)
-    effective, allocation = fixed.allocate_fixed_order_routes(request, candidates, raw, work.check,
-        max_route_steps=max_route_steps, maximum_work=work.maximum)
+    if minimize_delivery_cost:
+        effective, allocation = optimal.allocate_optimal_routes(request, candidates, raw, work.check,
+            max_route_steps=max_route_steps, maximum_work=work.maximum,
+            max_search_nodes=max_search_nodes, require_optimal=require_optimal_delivery)
+    elif sequence_deliveries:
+        effective, allocation = sequencing.allocate_sequenced_routes(request, candidates, raw, work.check,
+            max_route_steps=max_route_steps, maximum_work=work.maximum)
+    else:
+        effective, allocation = fixed.allocate_fixed_order_routes(request, candidates, raw, work.check,
+            max_route_steps=max_route_steps, maximum_work=work.maximum)
     work.used = allocation['work_units']
-    require(canonical(effective.json()) == canonical(request.json()), 'allocator changed original room request')
+    binding = None
+    if sequence_deliveries:
+        binding = model.request_binding(room, effective, work, allow_added_dependencies=True)
+    else:
+        require(canonical(effective.json()) == canonical(request.json()), 'allocator changed original room request')
     assessment, handoff = None, None
     if allocation['status'] == 'allocated':
         selected_types = {}
         for row in allocation['assignments']:
             work()
             selected_types[row['item']] = types[row['item']]
-        review = reviews.create(request, allocation, source, selected_types, work)
-        handoff = model.RoomRouteHandoff.create(room, review, work)
+        review = reviews.create(effective, allocation, source, selected_types, work)
+        handoff = model.RoomRouteHandoff.create(room, review, work,
+                                               allow_added_dependencies=sequence_deliveries)
         allowance = work.maximum - work.used
         require(allowance > 0, 'no complete room check allowance remains')
         assessment = model.revalidate(handoff, candidates, types, raw, source,
                                       work.check, maximum_work=allowance)
         work.used += assessment['work_units']
     work.check()
-    return _finish('create', room, allocation, assessment, source, handoff, work, authority, budget)
+    planning = ({'mode': mode, 'require_optimal_delivery': require_optimal_delivery,
+                 'maximum_search_nodes': max_search_nodes if minimize_delivery_cost else None}
+                if sequence_deliveries else None)
+    return _finish('create', room, allocation, assessment, source, handoff, work, authority, budget,
+                   binding=binding, delivery_planning=planning)
 
 
 def check(handoff: model.RoomRouteHandoff, authority, budget,
@@ -171,4 +239,5 @@ def check(handoff: model.RoomRouteHandoff, authority, budget,
     assessment = model.revalidate(handoff, candidates, types, raw, source,
                                   work.check, maximum_work=work.maximum)
     work.used = assessment['work_units']
-    return _finish('check', room, None, assessment, source, handoff, work, authority, budget)
+    return _finish('check', room, None, assessment, source, handoff, work, authority, budget,
+                   binding=assessment.get('request_binding'))

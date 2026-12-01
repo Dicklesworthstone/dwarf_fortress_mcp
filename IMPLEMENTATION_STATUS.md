@@ -1,5 +1,21 @@
 # Implementation Status
 
+## Unreleased — Sequence and optimize complete-room deliveries
+
+Room-route creation now supports dependency-preserving sequencing and bounded
+joint item/order cost optimization. Frozen rechecks retain the selected items
+and order; strict optimality emits no partial executable artifact. The related
+suites pass 93 distinct room tests, including 19 new methods. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-12-01-room-delivery-planning.md).
+
+## Unreleased — Retain sequenced rooms through durable execution
+
+An explicit v2 handoff permits added delivery dependencies while preserving the
+complete original room and every furnishing constraint. Durable batches retain
+that exact parent and order through reopens, placement gates and lost-reply
+recovery. All 60 focused handoff/frontier/batch tests pass. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-12-01-sequenced-room-batches.md).
+
 ## Unreleased — Find native Tree harvest roots from bounded observations
 
 Read-only Tree/1.21 discovery supplies the observed root and source pins needed

@@ -11,7 +11,12 @@
   "optional_files": ["stop.json"],
   "batch_identity": "sha256_exact_sealed_batch_json_bytes",
   "child_key": "frt-<batch-id>-<original-slot-name>",
-  "parent_validation": "complete_room_route_handoff_decode_and_exact_child_request_equality",
+  "parent_validation": "complete_versioned_room_route_handoff_decode_and_exact_retained_review",
+  "handoff_policies": {
+    "dfmcp.room-route-handoff/1": "complete-original-room-and-unchanged-route-request/1",
+    "dfmcp.room-route-handoff/2": "complete-original-room-with-added-route-dependencies/1"
+  },
+  "request_binding": "v1_exact_original_or_v2_only_added_dependencies_with_all_original_constraints_preserved",
   "limits": {
     "definition_bytes": 131072,
     "index_bytes": 32768,
