@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Discover trees with a complete staging approach
+
+Tree harvest discovery can now require a modeled route from a chosen staging
+tile, preserve host restrictions and recheck both source families before
+publication. See
+[the new workflow](CHANGELOG.d/2026-12-01-tree-staging-approach.md).
+
 ## Unreleased — Route around selected vertices and relationships
 
 Weighted graph queries now accept bounded, source-verified exclusions and

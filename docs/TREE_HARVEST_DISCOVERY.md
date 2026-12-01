@@ -146,6 +146,20 @@ complete JSON output is capped at 384 KiB. Native capsules up to 128 KiB have
 a Tree-specific frame allowance; the shared Operations pager's smaller limit
 is unchanged. No reconnect or read retry is automatic.
 
+## Require a route from a staging tile
+
+For harvest supply connected to an explicitly chosen fortress entrance,
+stockpile district or workshop area, use
+[Tree discovery with a staging approach](TREE_HARVEST_APPROACH.md).
+The joined reader searches native-ready roots against a bounded Map/1.5
+cardinal floor-and-stair model, returns the complete path to a neighboring
+chopping stance, and rechecks the map after confirming the selected Tree.
+
+This adds a staging constraint to the native worker/tool readiness checks.
+It preserves host effect restrictions and requires ordinary fresh MCP
+preparation and review before any effect. Its route is observed model evidence,
+not a unit-specific pathfinding, hauling or harvest-completion certificate.
+
 ## Verification
 
 ~~~sh

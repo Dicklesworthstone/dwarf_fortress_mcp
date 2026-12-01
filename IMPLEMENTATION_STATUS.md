@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Find Tree harvest supply connected to a staging tile
+
+A bounded joined Map/Tree reader skips disconnected candidates, confirms the
+selected tree and returns its complete modeled approach while preserving source
+and host restrictions. All 50 focused Python tests pass. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-12-01-tree-staging-approach.md).
+
 ## Unreleased — Find source-qualified fallback routes
 
 The weighted-route query can avoid exact generation-bound vertices and
