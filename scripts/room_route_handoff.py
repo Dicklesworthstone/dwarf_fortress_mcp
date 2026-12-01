@@ -11,7 +11,7 @@ import hashlib
 import json
 import struct
 
-from furniture_allocation import Candidate, Guard, idle
+from furniture_allocation import Candidate, Guard, Request, idle
 from furniture_plan import canonical, integer, require, unique
 from room_provisioning import PRIVATE_ROOM_TEMPLATES, MAX_PLAN_BYTES, RoomPlan
 import route_furniture_allocation as routes
@@ -19,15 +19,20 @@ import route_furniture_review as reviews
 
 SCHEMA = 'dfmcp.room-route-handoff/1'
 POLICY = 'complete-original-room-and-unchanged-route-request/1'
+SEQUENCED_SCHEMA = 'dfmcp.room-route-handoff/2'
+SEQUENCED_POLICY = 'complete-original-room-with-added-route-dependencies/1'
+SUPPORTED_POLICIES = {SCHEMA: POLICY, SEQUENCED_SCHEMA: SEQUENCED_POLICY}
 MAX_BYTES = 100 * 1024
 MAX_RESULT_BYTES = 128 * 1024
 MAX_DEFICITS = 64
 CATEGORIES = ('matched', 'wrong_shape', 'liquid', 'designated', 'occupied_wall', 'hidden', 'missing')
 
 
-def object_digest(raw: bytes) -> str:
+def object_digest(raw: bytes, *, schema: str = SCHEMA) -> str:
     require(type(raw) is bytes and 1 <= len(raw) <= MAX_BYTES, 'invalid room-route extent')
-    return hashlib.sha256(b'dfmcp-room-route-handoff/1\0' + raw).hexdigest()
+    require(type(schema) is str and schema in SUPPORTED_POLICIES, 'unsupported room-route schema')
+    domain = b'dfmcp-room-route-handoff/1\0' if schema == SCHEMA else b'dfmcp-room-route-handoff/2\0'
+    return hashlib.sha256(domain + raw).hexdigest()
 
 
 def _json(raw: bytes, guard: Guard) -> dict:
@@ -60,7 +65,9 @@ def _json(raw: bytes, guard: Guard) -> dict:
     require(type(value) is dict and set(value) == {
         'schema', 'policy', 'room_plan', 'route_review', 'route_review_digest'},
         'invalid closed room-route envelope')
-    require(value['schema'] == SCHEMA and value['policy'] == POLICY, 'unsupported room-route policy')
+    require(type(value['schema']) is str and type(value['policy']) is str
+            and SUPPORTED_POLICIES.get(value['schema']) == value['policy'],
+            'unsupported room-route policy')
     require(canonical(value) == raw, 'room-route handoff is not canonical')
     guard()
     return value
@@ -121,6 +128,42 @@ def check_region(room: RoomPlan, origin: tuple[int, int, int], size: tuple[int, 
     return room
 
 
+def request_binding(room: RoomPlan, request: Request, guard: Guard = idle,
+                    *, allow_added_dependencies: bool = False) -> dict:
+    """Check a complete room with only explicitly permitted added precedence.
+
+    Regenerate the room and validate the bounded effective request before using
+    either. Preservation is derived, never supplied as a trusted Boolean.
+    """
+    require(type(allow_added_dependencies) is bool and type(room) is RoomPlan
+            and type(room._body) is bytes and 1 <= len(room._body) <= MAX_PLAN_BYTES
+            and type(request) is Request, 'closed room request binding required')
+    room = RoomPlan.decode(room.encode(), guard)
+    request.__post_init__()
+    original = room.request()
+    require((original.folder, original.site, original.excluded_items) ==
+            (request.folder, request.site, request.excluded_items)
+            and len(original.slots) == len(request.slots),
+            'route review changed original room scope or furnishing inventory constraints')
+    additions = 0
+    for before, after in zip(original.slots, request.slots):
+        guard()
+        old, new = before.json(), after.json()
+        old_edges, new_edges = old.pop('after'), new.pop('after')
+        require(old == new, 'route review changed an original room furnishing constraint')
+        require(set(old_edges) <= set(new_edges), 'route review removed an original room dependency')
+        added = set(new_edges) - set(old_edges)
+        for _ in added:
+            guard()
+        additions += len(added)
+    require(allow_added_dependencies or additions == 0,
+            'route review changed original room furnishing dependencies')
+    return {'policy': SEQUENCED_POLICY if allow_added_dependencies else POLICY,
+            'original_request_digest': original.digest, 'effective_request_digest': request.digest,
+            'original_request_unchanged': additions == 0, 'added_dependency_count': additions,
+            'original_dependencies_preserved': True, 'original_furnishing_constraints_preserved': True}
+
+
 def _parts(value: dict, guard: Guard) -> tuple[RoomPlan, reviews.Review]:
     review_raw = canonical(value['route_review'])
     review = reviews.Review.decode(review_raw, value['route_review_digest'], guard)
@@ -128,8 +171,11 @@ def _parts(value: dict, guard: Guard) -> tuple[RoomPlan, reviews.Review]:
     room_raw = canonical(value['room_plan'])
     require(len(room_raw) <= MAX_PLAN_BYTES, 'original room plan exceeds bound')
     room = RoomPlan.decode(room_raw, guard)
-    require(canonical(room.request().json()) == canonical(request.json()),
-            'route review changed original room furnishing constraints or dependencies')
+    if value['schema'] == SCHEMA:
+        require(canonical(room.request().json()) == canonical(request.json()),
+                'route review changed original room furnishing constraints or dependencies')
+    else:
+        request_binding(room, request, guard, allow_added_dependencies=True)
     room = check_region(room, source.origin, source.size, guard)
     # Source validates region-in-dimensions; complete room coverage above therefore
     # also proves dimension fit. Check native furnishing halos separately.
@@ -144,30 +190,43 @@ class RoomRouteHandoff:
     digest: str
 
     @classmethod
-    def create(cls, room: RoomPlan, review: reviews.Review, guard: Guard = idle) -> RoomRouteHandoff:
+    def create(cls, room: RoomPlan, review: reviews.Review, guard: Guard = idle,
+               *, allow_added_dependencies: bool = False) -> RoomRouteHandoff:
         guard()
+        require(type(allow_added_dependencies) is bool, 'dependency policy requires Boolean opt-in')
         require(type(room) is RoomPlan and type(room._body) is bytes
                 and 1 <= len(room._body) <= MAX_PLAN_BYTES and type(review) is reviews.Review,
                 'complete original room plan and route review required')
         room = RoomPlan.decode(room.encode(), guard)
-        raw = canonical({'schema': SCHEMA, 'policy': POLICY, 'room_plan': room.json(),
+        schema = SEQUENCED_SCHEMA if allow_added_dependencies else SCHEMA
+        raw = canonical({'schema': schema, 'policy': SUPPORTED_POLICIES[schema], 'room_plan': room.json(),
                          'route_review': review.json(guard), 'route_review_digest': review.digest})
-        return cls.decode(raw, object_digest(raw), guard)
+        return cls.decode(raw, object_digest(raw, schema=schema), guard)
 
     @classmethod
     def decode(cls, raw: bytes, expected_digest: str, guard: Guard = idle) -> RoomRouteHandoff:
         guard()
         reviews.digest_text(expected_digest)
-        require(object_digest(raw) == expected_digest, 'room-route handoff differs from selected identity')
-        _parts(_json(raw, guard), guard)
+        require(object_digest(raw) == expected_digest
+                or object_digest(raw, schema=SEQUENCED_SCHEMA) == expected_digest,
+                'room-route handoff differs from selected identity')
+        value = _json(raw, guard)
+        require(object_digest(raw, schema=value['schema']) == expected_digest,
+                'room-route handoff digest belongs to another schema')
+        _parts(value, guard)
         guard()
         return cls(raw, expected_digest)
 
     def unpack(self, guard: Guard = idle) -> tuple[RoomPlan, reviews.Review]:
         guard()
         reviews.digest_text(self.digest)
-        require(object_digest(self.raw) == self.digest, 'room-route bytes changed')
-        return _parts(_json(self.raw, guard), guard)
+        require(object_digest(self.raw) == self.digest
+                or object_digest(self.raw, schema=SEQUENCED_SCHEMA) == self.digest,
+                'room-route bytes changed')
+        value = _json(self.raw, guard)
+        require(object_digest(self.raw, schema=value['schema']) == self.digest,
+                'room-route handoff digest belongs to another schema')
+        return _parts(value, guard)
 
     def json(self, guard: Guard = idle) -> dict:
         self.unpack(guard)
@@ -242,7 +301,7 @@ def revalidate(handoff: RoomRouteHandoff, candidates: tuple[Candidate, ...], nat
     work = routes.Work(maximum_work, guard)
     require(type(handoff) is RoomRouteHandoff, 'original room-route handoff required')
     room, review = handoff.unpack(work)
-    original, _, baseline, plan = review.unpack(work)
+    original, request, baseline, plan = review.unpack(work)
     baseline.permits(source)
     allowance = maximum_work - work.used - 2
     require(allowance > 0, 'no complete room-route review allowance remains')
@@ -274,7 +333,12 @@ def revalidate(handoff: RoomRouteHandoff, candidates: tuple[Candidate, ...], nat
               'placement_gate_enforced': False, 'native_pathfinding_proven': False,
               'atomic_route_placement_proven': False, 'game_effect_performed': False,
               'work_units': work.used + 1, 'maximum_work': maximum_work}
-    result['evidence_digest'] = hashlib.sha256(b'dfmcp-room-route-check/1\0' + canonical(result)).hexdigest()
+    if json.loads(handoff.raw)['schema'] == SEQUENCED_SCHEMA:
+        result['schema'] = 'dfmcp.room-route-check/2'
+        result['request_binding'] = request_binding(room, request, work, allow_added_dependencies=True)
+        result['work_units'] = work.used + 1
+    domain = b'dfmcp-room-route-check/1\0' if result['schema'].endswith('/1') else b'dfmcp-room-route-check/2\0'
+    result['evidence_digest'] = hashlib.sha256(domain + canonical(result)).hexdigest()
     require(len(canonical(result)) <= MAX_RESULT_BYTES, 'complete room-route result exceeds bound')
     work()
     work.check()
