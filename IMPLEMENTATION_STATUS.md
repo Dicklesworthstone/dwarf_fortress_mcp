@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Find native Tree harvest roots from bounded observations
+
+Read-only Tree/1.21 discovery supplies the observed root and source pins needed
+to start the existing harvest workflow, preserving visibility, complete affected
+geometry and host restrictions. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-12-01-tree-harvest-discovery.md).
+
 ## Unreleased — Compose Tree material with Workshop site discovery
 
 Both Workshop development consumers now support discovered Tree material plus

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Discover eligible native trees for the harvest workflow
+
+A bounded read-only locator finds a visible tree with observed worker/tool
+readiness, checks the full affected area against host policy, and independently
+confirms the selected root. See
+[discovery behavior](CHANGELOG.d/2026-12-01-tree-harvest-discovery.md).
+
 ## Unreleased — Discover workshop sites for freshly harvested logs
 
 Standalone and parent-project Workshop consumers can now combine observed Tree
