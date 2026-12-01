@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Continue Tree discovery with exact source and readiness
+
+Paged searches require their previous anchor, distinguish incomplete eligibility
+from observed negatives, and derive the selected tree's effect scope for new
+host configuration. All 33 focused Python tests pass. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-12-01-tree-discovery-continuation.md).
+
 ## Unreleased — Sequence and optimize complete-room deliveries
 
 Room-route creation now supports dependency-preserving sequencing and bounded

@@ -249,6 +249,8 @@ def locate(client, search, pins=None, expected_anchor=None, host_digest=None):
     search.__post_init__()
     pins = {} if pins is None else pins
     validate_pins(pins)
+    require(search.start == 0 or expected_anchor is not None,
+            'Tree continuation requires the previous discovery anchor')
     if expected_anchor is not None:
         require(type(expected_anchor) is str and len(expected_anchor) == 64
                 and all(c in '0123456789abcdef' for c in expected_anchor), 'invalid discovery anchor')
@@ -260,6 +262,7 @@ def locate(client, search, pins=None, expected_anchor=None, host_digest=None):
               'search': policy, 'total_roots': search.count, 'start_index': search.start,
               'roots_examined': 0, 'observation_reads': 0, 'next_index': None, 'selection': None,
               'rejected_root_counts_by_blocker': {}, 'unobserved_roots': 0,
+              'unknown_eligibility_roots': 0,
               'atomic_snapshot_proven': False, 'plant_identity_proven': False}
     source = None
     trace = hashlib.sha256(b'dfmcp.tree-discovery-observations/1\0')
@@ -302,6 +305,10 @@ def locate(client, search, pins=None, expected_anchor=None, host_digest=None):
                 blockers.append('tree_effect_intersects_protected_region')
         result['roots_examined'] += 1
         result['unobserved_roots'] += int(observed['root_presence'] != 2)
+        # A visible empty root is observed negative evidence. A mature tree's
+        # incomplete body/halo or clipped actor census leaves readiness unknown.
+        result['unknown_eligibility_roots'] += int(observed['root_presence'] != 2
+                                                 or (observed['mature'] and not observed['complete']))
         for blocker in blockers:
             counts = result['rejected_root_counts_by_blocker']
             counts[blocker] = counts.get(blocker, 0) + 1
@@ -323,13 +330,14 @@ def locate(client, search, pins=None, expected_anchor=None, host_digest=None):
         })
         result['config_fields'] = {key: source[key] for key in (*PIN_FIELDS, 'endpoint', 'map_dimensions')}
         result['config_fields'].update(root=list(root), read_scope=search.read_scope,
-                                       scope=search.scope if search.scope is not None else search.read_scope,
+                                       scope=search.scope if search.scope is not None else confirmed['effect_scope'],
                                        protected=search.protected)
         break
     else:
         result.update(status='root_budget_exhausted' if end < search.count else 'no_eligible_tree_observed',
                       next_index=end if end < search.count else None)
     result['end_index_exclusive'] = search.start + result['roots_examined']
+    result['page_eligibility_complete'] = result['unknown_eligibility_roots'] == 0
     result['entire_domain_examined'] = search.start == 0 and result['roots_examined'] == search.count
     result['observations_sha256'] = trace.hexdigest()
     # A negative search is readiness evidence, never global absence of trees.
@@ -374,6 +382,8 @@ def main(argv=None):
             protected = tuple(cuboid(p) for p in args.protected)
         search = Search((args.x, args.y, args.z), (args.width, args.height, args.levels),
                         read_scope, scope, protected, args.start_index, args.max_roots)
+        require(search.start == 0 or args.expect_anchor is not None,
+                'Tree continuation requires the previous discovery anchor')
         if args.expect_anchor is not None:
             require(len(args.expect_anchor) == 64 and all(c in '0123456789abcdef' for c in args.expect_anchor),
                     'invalid discovery anchor')

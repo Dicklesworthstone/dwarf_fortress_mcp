@@ -56,8 +56,12 @@ The optional --scope is a direct-effect ceiling, distinct from the native read
 scope. Repeat --protected for up to 32 excluded cuboids. A candidate's entire
 body/halo **and complete touched 16×16 scheduling block** must fit the ceiling
 and avoid every protected cuboid. A protected scheduling tile outside the
-visible tree body still excludes that candidate. The default ceiling is the
-explicit read scope; no effect permission is inferred from it.
+visible tree body still excludes that candidate. When --scope is omitted, the
+suggested config_fields.scope is exactly the selected tree's computed effect
+scope, including that scheduling block. The complete loaded-map read scope
+remains a separate read requirement. An explicit --scope or configured host
+effect scope is preserved unchanged. These suggestions still require ordinary
+host preparation and review before any effect authority is granted.
 
 Optional --world-folder, --site-id, --generation, --df-version and
 --dfhack-version pins reject a different observed source. A read refusal,
@@ -113,17 +117,28 @@ The root is a coordinate/species predicate, not a stable plant ID. A discovery
 witness is not an MCP review seal. Open the configured session, obtain its own
 fresh observation, then use its original Plan/review/confirmed Commit workflow.
 
-A root_budget_exhausted result includes next_index. Continue with
---start-index and, optionally, the previous anchor_sha256 as --expect-anchor.
-The anchor covers source/counters and the complete search policy, not a
-retained native snapshot. Each page reads fresh evidence. Changed source or
-policy refuses the old anchor.
+A root_budget_exhausted result includes next_index. Every continuation with
+--start-index greater than zero **requires** the preceding anchor_sha256 as
+--expect-anchor. A missing or malformed continuation anchor is rejected before
+loading read credentials or opening a native connection. Keep the same source
+pins, root domain, read/effect scopes, protected regions and host configuration.
+The anchor covers the exact source, clock and high-water counters, native
+registry retention and complete search policy. Changed source or policy refuses
+the old anchor. Each page reads fresh evidence; an anchor does not retain a
+native snapshot or establish cumulative absence.
 
-A no_eligible_tree_observed result is a bounded readiness result. Hidden
-roots remain explicitly unobserved. Even entire_domain_examined set to true
-does not establish global tree absence. Equal paused source headers and the
-final exact candidate read do not make all individual captures an atomic
-snapshot or prove unchanged state between observations.
+A no_eligible_tree_observed result is a bounded readiness result.
+unobserved_roots counts missing or hidden root cells. unknown_eligibility_roots
+also includes visible mature trees whose body/halo evidence or worker/axe census
+is incomplete. A visibly empty root remains observed negative evidence even
+though its native complete flag is false. page_eligibility_complete is true
+only when no examined root in this page has unknown readiness; it describes
+these individual reads and does not certify earlier pages or untouched roots.
+
+Even entire_domain_examined set to true does not establish global tree absence.
+Equal paused source headers and the final exact candidate read do not make all
+individual captures an atomic snapshot or prove unchanged state between
+observations. A later confirmed candidate preserves earlier unknown counts.
 
 All connection, binding, handshake, fragmented-read, decoding and final-output
 work share one 1..60,000 ms deadline. Native traffic is capped at 40 MiB and the
@@ -135,13 +150,17 @@ is unchanged. No reconnect or read retry is automatic.
 
 ~~~sh
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts \
-  python3 -m unittest test_tree_harvest_capture test_locate_tree_harvest -v
+  python3 -m unittest test_tree_harvest_capture test_locate_tree_harvest \
+    test_tree_harvest_discovery_continuation -v
 ~~~
 
-The 25 focused tests passed. They exercise checked-in native capture vectors,
+The focused tests exercise checked-in native capture vectors,
 every truncation of the golden capsule, malformed geometry/visibility,
 readiness blockers, source and policy continuity, scoped/protected blocks,
-bounded pages, lost replies and large capsules. Joined loopback peers exercise
+mandatory continuation anchors before connection, incomplete census/body/halo
+classification, exact derived effect-scope handoff, bounded pages, lost replies,
+64 maximum-halo captures, malformed winner wire types and escaped source text.
+Joined loopback peers exercise
 fragmented DFHack framing and actual child CLI processes while asserting that
 no effect method is bound or called.
 

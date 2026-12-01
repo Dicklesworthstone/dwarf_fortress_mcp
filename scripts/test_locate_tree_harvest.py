@@ -165,7 +165,7 @@ class TreeLocatorTests(unittest.TestCase):
             'endpoint': peer.address, 'world_folder': 'region1', 'site_id': 1,
             'df_version': '53.16', 'dfhack_version': '53.16-r1', 'generation': 7,
             'map_dimensions': [64, 64, 8], 'root': [15, 15, 2],
-            'read_scope': [0, 0, 0, 63, 63, 7], 'scope': [0, 0, 0, 63, 63, 7], 'protected': []})
+            'read_scope': [0, 0, 0, 63, 63, 7], 'scope': [13, 0, 2, 31, 17, 2], 'protected': []})
         self.assertEqual((result['roots_examined'], result['observation_reads']), (2, 3))
         self.assertEqual(peer.calls, [('bind', 'Handshake'), ('bind', 'ReadTreeHarvest'), ('Handshake',),
             ('ReadTreeHarvest', (14, 15, 2)), ('ReadTreeHarvest', (15, 15, 2)), ('ReadTreeHarvest', (15, 15, 2))])

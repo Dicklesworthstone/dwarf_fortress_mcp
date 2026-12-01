@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Resume Tree searches and narrow their effect handoff
+
+Tree discovery now requires source-bound continuation, reports unknown readiness
+explicitly, and suggests the selected tree's complete effect scope when no
+ceiling is supplied. See
+[continuation and handoff behavior](CHANGELOG.d/2026-12-01-tree-discovery-continuation.md).
+
 ## Unreleased — Plan feasible and lower-cost room deliveries
 
 The room-route CLI can sequence furnishings before their sources become blocked
