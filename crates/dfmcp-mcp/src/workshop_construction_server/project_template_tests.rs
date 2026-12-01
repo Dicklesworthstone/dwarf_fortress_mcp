@@ -264,3 +264,160 @@ fn deferred_tree_site_search_activates_only_the_exact_parent_donor_and_keeps_dom
     }
     Ok(())
 }
+
+fn discovered_template() -> Result<(ProjectWorkshopTemplate, TreeProjectHandoff, Value)> {
+    let mut template = template()?;
+    let handoff = historical_reference(&template)?;
+    let selected = handoff.root();
+    let expected = template.tree.as_mut().ok_or_else(exhausted)?;
+    let origin = [selected[0] - 1, selected[1], selected[2]];
+    expected.root = origin;
+    expected.search = Some(ExpectedTreeSearch {
+        origin,
+        extent: [3, 1, 1],
+        recovered_root: None,
+    });
+    let checkpoint = selected_tree_checkpoint(&handoff);
+    Ok((template, handoff, checkpoint))
+}
+
+fn selected_tree_checkpoint(handoff: &TreeProjectHandoff) -> Value {
+    let pin = handoff.acknowledged();
+    json!({
+        "selected_root":handoff.root(),
+        "acknowledged":{"journal_id":pin.journal_id.to_hex(),
+            "head":pin.head.to_hex(),"frames":pin.frames},
+        "original":{"key":handoff.original_key(),
+            "plan_digest":handoff.original_plan_digest().to_hex(),
+            "deadline_tick":handoff.project_deadline_tick(),
+            "dispatch_started":true,"unresolved":false},
+    })
+}
+
+#[test]
+fn discovered_tree_template_accepts_later_selected_root_with_exact_parent_checkpoint() -> Result<()> {
+    let (template, handoff, checkpoint) = discovered_template()?;
+    let expected = template.tree.as_ref().ok_or_else(exhausted)?;
+    assert_ne!(expected.root, handoff.root());
+    assert!(template.activate_verified_policy(Some(&handoff)).is_err());
+    let activated = template.activate_verified_policy_with_checkpoint(
+        Some(&handoff), Some(&checkpoint),
+    )?;
+    assert_eq!(activated.project_identity(), template.project_identity());
+    assert!(!activated.project_tree_pending);
+    assert!(activated.selection.is_none());
+    assert_eq!(
+        activated.tree_material.as_ref().ok_or_else(exhausted)?.directory(),
+        handoff.directory()
+    );
+    assert_eq!(activated.scope, template.config.scope);
+    assert_eq!(activated.protected, template.config.protected);
+    assert_ne!(expected.binding.generation, activated.input.generation);
+    Ok(())
+}
+
+#[test]
+fn discovered_tree_material_refuses_another_selection_or_unacknowledged_original() -> Result<()> {
+    let (template, handoff, checkpoint) = discovered_template()?;
+    let root = handoff.root();
+    for (path, value) in [
+        ("/selected_root", json!([root[0] + 1, root[1], root[2]])),
+        ("/selected_root", Value::Null),
+        ("/acknowledged/journal_id", json!("d".repeat(64))),
+        ("/acknowledged/head", json!("e".repeat(64))),
+        ("/acknowledged/frames", json!(handoff.acknowledged().frames + 1)),
+        ("/original/key", json!("another-original")),
+        ("/original/plan_digest", json!("f".repeat(64))),
+        ("/original/deadline_tick", json!(handoff.project_deadline_tick() + 1)),
+        ("/original/dispatch_started", json!(false)),
+        ("/original/unresolved", json!(true)),
+    ] {
+        let mut changed = checkpoint.clone();
+        *changed.pointer_mut(path).ok_or_else(exhausted)? = value;
+        assert!(
+            template.activate_verified_policy_with_checkpoint(Some(&handoff), Some(&changed)).is_err(),
+            "{path}"
+        );
+    }
+    let mut erased = checkpoint.clone();
+    erased.as_object_mut().ok_or_else(exhausted)?.remove("selected_root");
+    assert!(
+        template.activate_verified_policy_with_checkpoint(Some(&handoff), Some(&erased)).is_err()
+    );
+    let mut replaced = handoff.to_json();
+    replaced["root"] = json!([root[0] + 1, root[1], root[2]]);
+    let replaced = TreeProjectHandoff::from_json(&replaced)?;
+    assert!(
+        template.activate_verified_policy_with_checkpoint(Some(&replaced), Some(&checkpoint)).is_err()
+    );
+    // These descriptors are syntax fixtures; passing the pure join still does
+    // not bypass the actual Offline journal/ACK/material importer.
+    template.validate_tree_handoff(&handoff, Some(&checkpoint))?;
+    Ok(())
+}
+
+#[test]
+fn discovered_tree_recovery_cannot_select_another_in_domain_donor() -> Result<()> {
+    let (mut template, handoff, checkpoint) = discovered_template()?;
+    let root = handoff.root();
+    template.tree.as_mut().ok_or_else(exhausted)?
+        .search.as_mut().ok_or_else(exhausted)?.recovered_root = Some(root);
+    template.validate_tree_handoff(&handoff, Some(&checkpoint))?;
+    let mut replaced = handoff.to_json();
+    replaced["root"] = json!([root[0] + 1, root[1], root[2]]);
+    let replaced = TreeProjectHandoff::from_json(&replaced)?;
+    // Even a matching replacement descriptor/checkpoint cannot override the
+    // selected_root retained in the operator's exact recovery configuration.
+    assert!(
+        template.validate_tree_handoff(&replaced, Some(&selected_tree_checkpoint(&replaced))).is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn discovered_tree_domain_rejects_outside_roots_without_changing_legacy_templates() -> Result<()> {
+    let (discovered, handoff, _) = discovered_template()?;
+    let root = handoff.root();
+    for replaced in [
+        [root[0] - 2, root[1], root[2]],
+        [root[0] + 2, root[1], root[2]],
+        [root[0], root[1] + 1, root[2]],
+        [root[0], root[1], root[2] + 1],
+    ] {
+        let mut value = handoff.to_json();
+        value["root"] = json!(replaced);
+        let changed = TreeProjectHandoff::from_json(&value)?;
+        assert!(
+            discovered.validate_tree_handoff(&changed, Some(&selected_tree_checkpoint(&changed))).is_err()
+        );
+    }
+    let legacy = template()?;
+    let handoff = historical_reference(&legacy)?;
+    legacy.activate_verified_policy(Some(&handoff))?;
+    assert!(legacy.tree.as_ref().ok_or_else(exhausted)?.search.is_none());
+    Ok(())
+}
+
+#[test]
+fn discovered_tree_material_composes_with_bounded_workshop_site_selection() -> Result<()> {
+    let (mut template, handoff, checkpoint) = discovered_template()?;
+    let mut value = input()?;
+    value["schema"] = json!(site_search::PROJECT_TREE_SCHEMA);
+    value["center_extent"] = json!([2, 2, 1]);
+    let mut config = Config::parse_project_template(&value.to_string(), true)?;
+    config.parent_check = Some(Arc::new(|| Ok(())));
+    template.config = config.with_project_deadline(handoff.project_deadline_tick())?;
+    let activated = template.activate_verified_policy_with_checkpoint(
+        Some(&handoff), Some(&checkpoint),
+    )?;
+    assert!(activated.tree_material.is_some() && activated.selection.is_none());
+    assert!(!activated.project_tree_pending);
+    assert_eq!(activated.project_identity(), template.project_identity());
+    assert_eq!(
+        activated.site_search.as_ref().ok_or_else(exhausted)?.extent(),
+        [2, 2, 1]
+    );
+    assert!(activated.selection_allowed(WorkshopSelection::new(42, [26, 26, 2])?));
+    assert!(!activated.selection_allowed(WorkshopSelection::new(42, [27, 26, 2])?));
+    Ok(())
+}

@@ -266,6 +266,33 @@ impl ProductionTargetRequest {
     }
 }
 
+/// A child may consume a clock before it has a retained owner/reference. Error
+/// metadata narrows authority only; it is never a canonical observation. A
+/// malformed clock cannot restore the previous permission window, so it fences
+/// the owner at the maximum native rejection floor without changing the cause.
+fn tree_error_floor(current: u64, cause: &dfmcp_core::DfmcpError) -> (u64, bool) {
+    let mut floor = current;
+    let mut malformed = false;
+    for (key, value) in &cause.details {
+        if key != "consumed_tree_tick" {
+            continue;
+        }
+        match value.parse::<u64>() {
+            Ok(tick)
+                if tick <= dfmcp_adapter::bounded_run::MAX_NATIVE_TICK
+                    && tick.to_string() == *value =>
+            {
+                floor = floor.max(tick);
+            }
+            _ => {
+                floor = floor.max(dfmcp_adapter::bounded_run::MAX_NATIVE_TICK);
+                malformed = true;
+            }
+        }
+    }
+    (floor, malformed)
+}
+
 struct Work {
     start: Instant,
     ceiling: WorkBudget,
@@ -460,6 +487,7 @@ impl Runtime {
                 }
             },
             Err(e) => {
+                runtime.retain_tree_error_floor(&e);
                 runtime.fenced = true;
                 runtime.withdraw();
                 Err(e)
@@ -468,6 +496,12 @@ impl Runtime {
         // Keep the owner after a child-opening failure. Its durable marker and
         // any surviving child custody must remain inspectable and closeable.
         Ok((runtime, value))
+    }
+
+    fn retain_tree_error_floor(&mut self, cause: &dfmcp_core::DfmcpError) {
+        let (floor, malformed) = tree_error_floor(self.high_tick, cause);
+        self.high_tick = floor;
+        self.fenced |= malformed;
     }
 
     pub(super) fn last_request_id(&self) -> RequestId {
@@ -672,7 +706,10 @@ impl Runtime {
                 } else {
                     None
                 };
-                let config = self.workshop_config.activate(tree_handoff.as_ref())?;
+                let config = self.workshop_config.activate_with_tree_checkpoint(
+                    tree_handoff.as_ref(),
+                    self.journal.snapshot().checkpoint.tree.as_ref(),
+                )?;
                 if (!self.config.initialize && config.project_initializing())
                     || self.config.handoff.is_some()
                 {
@@ -1359,7 +1396,8 @@ impl Runtime {
             }
             self.child_call(action, &mut work)
         })();
-        if outcome.is_err() {
+        if let Err(cause) = &outcome {
+            self.retain_tree_error_floor(cause);
             self.withdraw();
         }
         if self.stock_clock_withholds_goal() {
@@ -1449,6 +1487,29 @@ mod manager_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_tree_opening_retains_all_consumed_ticks_without_rewriting_the_error() {
+        let cause = error(ErrorCode::AdapterRejected, "read failed");
+        assert_eq!(tree_error_floor(100, &cause), (100, false));
+        let cause = cause
+            .with_detail("consumed_tree_tick", "90")
+            .with_detail("other_clock", "900")
+            .with_detail("consumed_tree_tick", "130")
+            .with_detail("consumed_tree_tick", "110");
+        assert_eq!(tree_error_floor(100, &cause), (130, false));
+        assert_eq!(tree_error_floor(150, &cause), (150, false));
+        assert_eq!(cause.code, ErrorCode::AdapterRejected);
+        for value in ["", "-1", "00130", "130.0", " 130", "18446744073709551615"] {
+            let malformed = cause.clone().with_detail("consumed_tree_tick", value);
+            assert_eq!(
+                tree_error_floor(100, &malformed),
+                (dfmcp_adapter::bounded_run::MAX_NATIVE_TICK, true),
+                "{value}"
+            );
+            assert_eq!(malformed.code, ErrorCode::AdapterRejected);
+        }
+    }
 
     #[test]
     fn shared_work_reserves_final_custody_before_child_io()

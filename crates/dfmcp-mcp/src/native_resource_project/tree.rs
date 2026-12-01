@@ -41,6 +41,10 @@ impl Runtime {
                 "project Tree handoff or original deadline changed on recovery",
             ));
         }
+        self.workshop_config.validate_tree_handoff(
+            &handoff,
+            self.journal.snapshot().checkpoint.tree.as_ref(),
+        )?;
         Ok(handoff)
     }
 
@@ -149,7 +153,10 @@ impl Runtime {
             ));
         }
         let handoff = self.tree_handoff()?;
-        let config = self.workshop_config.activate(Some(&handoff))?;
+        let config = self.workshop_config.activate_with_tree_checkpoint(
+            Some(&handoff),
+            self.journal.snapshot().checkpoint.tree.as_ref(),
+        )?;
         if !config.project_initializing() {
             return Err(denied(
                 "first Workshop entry requires fresh custody; recover retained opening markers separately",

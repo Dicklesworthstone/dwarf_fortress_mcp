@@ -104,7 +104,7 @@ There is no checkpoint provider or automatic rollback.
 
 ## Discover the original root inside MCP
 
-For a new standalone Tree session, use the closed host schema
+For a new standalone or project-owned Tree session, use the closed host schema
 `dfmcp.tree-harvest-search-mcp-development/1` to discover a harvest candidate
 during opening. Keep the source, read/effect scopes, protected regions,
 authority, private directory and optional clock configuration above. Replace
@@ -166,9 +166,24 @@ to the domain and match the actual root-bound journal. Recovery never rescans,
 selects another root, initializes missing files or restores preparation.
 Offline recovery needs neither a native token nor a connection.
 
-This first host increment keeps resource-project search activation disabled
-until the parent can bind the selected root through its acknowledged Tree
-checkpoint and Workshop handoff. Fixed-root resource projects are unchanged.
+The [native resource project](NATIVE_RESOURCE_PROJECT_MCP.md#optional-tree-stage)
+accepts this search schema with `harvest_tree: true`. Its original policy fixes
+the complete root domain before Tree opens. The first acknowledged Tree
+checkpoint retains the actual `selected_root`, including before any original
+designation has been planned. A fixed-center or bounded-site Workshop template
+can then import only that selection: the typed handoff must match the parent's
+exact Tree acknowledgement, original key, plan digest, deadline and resolved
+dispatch history. The importer still independently verifies the original files
+Offline and freshly qualifies the wood and Workshop candidate. Fixed-root
+projects retain their existing behavior.
+
+A refused search or later opening failure can consume a newer Tree tick before
+a child owner exists. The parent retains the greatest such tick in the returned
+`parent_acknowledged.authority_tick_floor`. Preserve that complete failure
+reference for recovery. When no new parent frame was appended, this floor is
+external rejection evidence; it does not invent a durable observation or a
+different selected root. Recovery keeps the original domain and exact selector
+and never repeats the root search.
 
 ## One original attempt and foreground proof
 

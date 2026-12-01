@@ -3183,3 +3183,112 @@ mod private_files {
 mod stock_clock_recovery;
 #[path = "stock_watch_recovery_tests.rs"]
 mod stock_watch_recovery;
+
+fn selected_tree_checkpoint() -> Checkpoint {
+    Checkpoint {
+        tree: Some(json!({
+            "selected_root":[16,15,2],
+            "acknowledged":{"journal_id":"selected-tree","head":"header","frames":0},
+            "original":null,
+            "project_source_frontier":{"high_tick":100,"high_generation":7,
+                "high_sequence":0,"high_next_item_id":42,"fenced":false},
+        })),
+        ..Checkpoint::default()
+    }
+}
+
+#[test]
+fn tree_selection_is_retained_before_any_original_and_reopens_without_reselection() -> TestResult {
+    let (mut journal, storage, acknowledgements) = seeded_tree()?;
+    let c = context();
+    let selected = selected_tree_checkpoint();
+    journal.advance(&c, Stage::Tree, selected.clone())?;
+    let pin = journal.pin();
+    let before = (storage.raw(), acknowledgements.raw());
+    for root in [json!([15,15,2]), json!([17,15,2]), Value::Null] {
+        let mut changed = selected.clone();
+        changed.tree.as_mut().ok_or_else(conflict)?["selected_root"] = root;
+        assert!(journal.advance(&c, Stage::Tree, changed).is_err());
+        assert_eq!(journal.pin(), pin);
+        assert_eq!((storage.raw(), acknowledgements.raw()), before);
+    }
+    let mut published = selected.clone();
+    let tree = published.tree.as_mut().ok_or_else(conflict)?;
+    tree["acknowledged"]["head"] = json!("original");
+    tree["acknowledged"]["frames"] = json!(1);
+    tree["original"] = json!({"key":"selected-tree","plan_digest":"selected-plan",
+        "deadline_tick":1000,"dispatch_started":false});
+    journal.advance(&c, Stage::Tree, published.clone())?;
+    let pin = journal.pin();
+    drop(journal);
+    let recovered = reopen_tree(&storage, &acknowledgements, pin, Mode::Offline)?;
+    assert_eq!(recovered.snapshot().checkpoint, published);
+    assert_eq!(
+        recovered.snapshot().checkpoint.tree.as_ref().ok_or_else(conflict)?["selected_root"],
+        json!([16,15,2])
+    );
+    assert_eq!(storage.state.borrow().truncates + acknowledgements.state.borrow().truncates, 0);
+    Ok(())
+}
+
+#[test]
+fn tree_selection_continuity_is_enforced_during_checksummed_parent_replay() -> TestResult {
+    let (mut journal, storage, _) = seeded_tree()?;
+    let c = context();
+    journal.advance(&c, Stage::Tree, selected_tree_checkpoint())?;
+    let pin = journal.pin();
+    let original = journal.snapshot().clone();
+    let prefix = storage.raw();
+    drop(journal);
+
+    let mut valid = prefix.clone();
+    valid.extend(frame(
+        parsed_digest(&pin.head)?,
+        pin.frames + 1,
+        &original,
+        c.anchor.tick.get(),
+    )?);
+    replay(&valid, &Work::new(&c)?)?;
+    for replacement in [Some(json!([15,15,2])), Some(Value::Null), None] {
+        let mut changed = original.clone();
+        let tree = changed.checkpoint.tree.as_mut().ok_or_else(conflict)?;
+        match replacement {
+            Some(value) => tree["selected_root"] = value,
+            None => {
+                tree.as_object_mut().ok_or_else(conflict)?.remove("selected_root");
+            }
+        }
+        let mut forged = prefix.clone();
+        // Construct a correctly checksummed frame, so rejection depends on
+        // retained semantic selection rather than a deliberately bad digest.
+        forged.extend(frame(
+            parsed_digest(&pin.head)?,
+            pin.frames + 1,
+            &changed,
+            c.anchor.tick.get(),
+        )?);
+        assert!(replay(&forged, &Work::new(&c)?).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn failed_child_opening_rejection_floor_survives_external_recovery_without_new_frames() -> TestResult {
+    let (journal, storage, acknowledgements) = seeded_tree()?;
+    let mut pin = journal.pin();
+    let durable_floor = pin.authority_tick_floor;
+    let durable_bytes = (storage.raw(), acknowledgements.raw());
+    // Runtime retains a consumed child-error tick in its returned parent pin
+    // even when no child owner exists and the failed call cannot append.
+    pin.authority_tick_floor = durable_floor + 17;
+    let retained_floor = pin.authority_tick_floor;
+    drop(journal);
+    let recovered = reopen_tree(&storage, &acknowledgements, pin, Mode::Offline)?;
+    assert_eq!(recovered.pin().authority_tick_floor, retained_floor);
+    assert_eq!(recovered.snapshot().stage, Stage::TreeOpening);
+    assert!(recovered.snapshot().checkpoint.tree.is_none());
+    assert_eq!((storage.raw(), acknowledgements.raw()), durable_bytes);
+    let replayed = replay(&storage.raw(), &Work::new(&context())?)?;
+    assert_eq!(replayed.heads.last().ok_or_else(corrupt)?.tick, durable_floor);
+    Ok(())
+}

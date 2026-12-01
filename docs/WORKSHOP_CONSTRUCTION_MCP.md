@@ -388,6 +388,34 @@ domain; they do not reopen the Tree donor or rediscover a material or site.
 The native key, capture, plan digest and reviewed construction identity remain
 the same after restart.
 
+### Receive a parent-selected Tree original
+
+The [native resource project](NATIVE_RESOURCE_PROJECT_MCP.md#optional-tree-stage)
+can supply the original Tree donor in the same session. Its deferred Workshop
+schemas are `dfmcp.workshop-project-tree-material-mcp-development/1` for a fixed
+center and `dfmcp.workshop-project-tree-material-site-search-mcp-development/1`
+for a bounded center domain. Both omit `item_id` and `tree_material_source`
+until the parent transfers its actual original. Standalone Workshop launch
+cannot activate an unresolved template.
+
+The parent Tree policy may pin one root or search a closed domain of at most
+32 roots. A search retains its original origin and extent as host policy and
+the actual `selected_root` in the parent's acknowledged Tree checkpoint. Before
+activating either Workshop template, the donor must match that selected root,
+the complete Tree journal/head/frame ACK, original key, plan digest, absolute
+deadline and resolved dispatch history. Another root inside the same domain
+cannot replace the acknowledged selection. The parent acknowledges the fresh
+Tree export checkpoint before handing it off and releasing the writer.
+
+The ordinary importer still opens the exact Tree files Offline and independently
+qualifies fresh wood. A bounded Workshop template then searches its own fixed
+center domain for one selected log using the existing material/source joins.
+Tree selection does not enlarge either child's scopes, protected regions or
+authority and does not select a Workshop center. Recovery preserves the exact
+Tree selection; after Workshop preparation, its immutable Intent owns the
+selected log and center. Neither recovery path discovers a replacement donor,
+material or site.
+
 ## Original plan and one attempt
 
 1. Call `fortress_open_session` with `mode="control"`. Review the complete source

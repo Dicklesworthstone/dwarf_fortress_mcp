@@ -445,6 +445,9 @@ fn transition(old: &Snapshot, new: &Snapshot, after_manager: Option<Stage>) -> R
     if !tree_active && (before.tree != after.tree || before.tree_handoff != after.tree_handoff) {
         return Err(conflict());
     }
+    if let Some(tree) = &before.tree {
+        super::continuity::same_original(tree, after.tree.as_ref().ok_or_else(conflict)?)?;
+    }
     if before.handoff.is_some() && before.handoff != after.handoff {
         return Err(conflict());
     }

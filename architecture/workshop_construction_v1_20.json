@@ -445,7 +445,7 @@
     "staged_server_cases": 7,
     "gameplay_cli_python_cases": 3,
     "project_mcp_cases": 9,
-    "project_template_mcp_cases": 6,
+    "project_template_mcp_cases": 11,
     "site_search_mcp_cases": 9
   },
   "shared_native_engine": {
@@ -776,7 +776,36 @@
     "carried_tick_sequence_item_floors_seeded_before_native_contact": true,
     "parent_injected_donor_connection_or_progress_failure_stickily_fences": true,
     "workshop_material_qualification_and_selection_latch_unchanged": true,
-    "original_tree_descriptor_is_current_supply_or_permission": false
+    "original_tree_descriptor_is_current_supply_or_permission": false,
+    "bounded_tree_root_selection": {
+      "tree_configuration_schema": "dfmcp.tree-harvest-search-mcp-development/1",
+      "maximum_roots": 32,
+      "domain_fields": [
+        "root",
+        "root_extent"
+      ],
+      "domain_retained_before_tree_open": true,
+      "activation_checkpoint": "parent acknowledged Tree checkpoint",
+      "handoff_match_fields": [
+        "selected_root",
+        "acknowledged.journal_id",
+        "acknowledged.head",
+        "acknowledged.frames",
+        "original.key",
+        "original.plan_digest",
+        "original.deadline_tick"
+      ],
+      "requires_dispatched_resolved_original": true,
+      "recovery_selector": "selected_root",
+      "recovery_requires_same_selected_root": true,
+      "recovery_reselects": false,
+      "workshop_center_forms": [
+        "fixed",
+        "bounded_search"
+      ],
+      "activation_expands_authority": false,
+      "fixed_root_behavior_preserved": true
+    }
   },
   "site_search_consumer": {
     "configuration_schema": "dfmcp.workshop-site-search-mcp-development/1",

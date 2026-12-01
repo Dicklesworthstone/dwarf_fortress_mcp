@@ -131,7 +131,18 @@
     "manager_rejection_floors_and_fences_retained": true,
     "portfolio_clock_heads_from_every_actual_owner": true,
     "portfolio_clock_summary_is_first_original_order": true,
-    "inactive_clock_ancestry_required_before_target_recovery": true
+    "inactive_clock_ancestry_required_before_target_recovery": true,
+    "tree_opening_error_floor": {
+      "detail": "consumed_tree_tick",
+      "all_repeated_details_maximum": true,
+      "malformed_metadata_fences_at_maximum_native_tick": true,
+      "original_error_cause_preserved": true,
+      "retained_on_initial_and_manager_transition_failure": true,
+      "external_pin": "parent_acknowledged.authority_tick_floor",
+      "durable_frame_required_to_retain_external_floor": false,
+      "external_floor_is_durable_observation": false,
+      "recovery_uses_externally_retained_floor": true
+    }
   },
   "production_publication": {
     "intent_schema": "dfmcp.project-production-intent/1",
@@ -494,7 +505,33 @@
     "fixed_original_root_and_deadline": true,
     "separate_designation_and_clock_reviews": true,
     "caller_selected_donor_or_item": false,
-    "unresolved_template_opens_runtime": false
+    "unresolved_template_opens_runtime": false,
+    "configuration_schemas": [
+      "dfmcp.tree-harvest-mcp-development/1",
+      "dfmcp.tree-harvest-search-mcp-development/1"
+    ],
+    "workshop_template_schemas": [
+      "dfmcp.workshop-project-tree-material-mcp-development/1",
+      "dfmcp.workshop-project-tree-material-site-search-mcp-development/1"
+    ],
+    "bounded_root_selection": {
+      "maximum_roots": 32,
+      "domain_fields": [
+        "root",
+        "root_extent"
+      ],
+      "domain_bound_in_original_policy": true,
+      "fresh_selected_root_allowed": false,
+      "selected_root_retained_before_designation_original": true,
+      "native_journal_bound_to_selected_root": true,
+      "root_domain_origin_replaced_by_selection": false,
+      "recovery_selector": "selected_root",
+      "recovery_selector_checked_before_child_open_when_parent_checkpoint_exists": true,
+      "selection_immutable_in_live_checkpoints_and_replay": true,
+      "recovery_reselects": false,
+      "native_effect_during_selection": false,
+      "fixed_root_behavior_and_bytes_preserved": true
+    }
   },
   "tree_handoff": {
     "schema": "dfmcp.tree-project-handoff/1",
@@ -511,7 +548,20 @@
     "independent_workshop_supply_refresh": true,
     "native_effect_dispatched": false,
     "tree_custody_frozen_in_later_stages": true,
-    "final_stock_goal_proven": false
+    "final_stock_goal_proven": false,
+    "search_selection_match_fields": [
+      "selected_root",
+      "acknowledged.journal_id",
+      "acknowledged.head",
+      "acknowledged.frames",
+      "original.key",
+      "original.plan_digest",
+      "original.deadline_tick"
+    ],
+    "search_requires_dispatched_resolved_original": true,
+    "fresh_tree_checkpoint_ack_before_handoff": true,
+    "search_selection_join_before_workshop_activation": true,
+    "fixed_or_bounded_workshop_center_supported": true
   },
   "no_work_stock_goal": {
     "schema": "dfmcp.stock-target-watch/1",
@@ -783,5 +833,17 @@
       "missing_watch_requires_inspection_or_explicit_cancellation": true,
       "guidance_grants_authority": false
     }
+  },
+  "bounded_tree_selection_validation": {
+    "source_reviewed": true,
+    "new_rust_cases_authored": 10,
+    "workshop_template_cases": 5,
+    "continuity_cases": 1,
+    "journal_replay_cases": 3,
+    "runtime_error_floor_cases": 1,
+    "rust_typecheck_completed": false,
+    "rust_tests_executed": false,
+    "integrated_mcp_or_live_qualification": false,
+    "historical_receipts_cover_this_increment": false
   }
 }

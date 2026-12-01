@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Use discovered Tree supply in the resource-project chain
+
+The optional Tree prerequisite now accepts bounded root discovery and binds its
+selected donor to the parent acknowledgement before Workshop construction.
+The original selection survives recovery through later project stages. See
+[project configuration and behavior](CHANGELOG.d/2026-12-01-project-tree-supply-search.md).
+
 ## Unreleased — Select a native Tree root when opening MCP custody
 
 An opt-in Tree development schema can find and confirm an eligible root within

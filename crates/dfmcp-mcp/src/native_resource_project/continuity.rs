@@ -32,9 +32,34 @@ pub(super) fn tick(reference: &Value) -> u64 {
     scalar.max(portfolio)
 }
 
+/// A selected search root belongs to the first Tree checkpoint even when no
+/// original plan has been published. Existing checkpoints cannot gain or lose
+/// this discriminator during recovery or a later acknowledged update.
+fn selected_tree_root(reference: &Value) -> Result<Option<[u32; 3]>> {
+    let Some(value) = reference.get("selected_root") else {
+        return Ok(None);
+    };
+    let root: [u32; 3] = serde_json::from_value(value.clone()).map_err(|_| {
+        error(ErrorCode::Conflict, "project child has a malformed retained Tree selection")
+    })?;
+    if root.iter().any(|coordinate| *coordinate >= 32768) {
+        return Err(error(
+            ErrorCode::Conflict,
+            "project child has an out-of-map retained Tree selection",
+        ));
+    }
+    Ok(Some(root))
+}
+
 /// Recovery may acquire a newer valid descendant, never another original.
 /// Source generations of different native families are deliberately not joined.
 pub(super) fn same_original(before: &Value, after: &Value) -> Result<()> {
+    if selected_tree_root(before)? != selected_tree_root(after)? {
+        return Err(error(
+            ErrorCode::Conflict,
+            "project child changed its retained Tree selection",
+        ));
+    }
     crate::live_production_runtime::project_stock_watch::verify_reference_continuity(
         before, after,
     )?;
@@ -984,6 +1009,55 @@ mod tests {
         same_original(&before, &after)?;
         after["clock"]["high_source_sequence"] = json!(8);
         assert!(same_original(&before, &after).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn discovered_tree_selection_survives_header_only_and_original_recovery() -> Result<()> {
+        let before = json!({
+            "acknowledged":{"journal_id":"tree","head":"header","frames":0},
+            "selected_root":[16,15,2],
+            "original":null,
+            "project_source_frontier":{"high_tick":100,"high_generation":7,
+                "high_sequence":0,"high_next_item_id":42,"fenced":false},
+        });
+        let mut after = before.clone();
+        after["acknowledged"]["head"] = json!("original");
+        after["acknowledged"]["frames"] = json!(1);
+        after["original"] = json!({
+            "key":"selected-tree","plan_digest":"selected-plan",
+            "deadline_tick":200,"dispatch_started":false,
+        });
+        same_original(&before, &after)?;
+        for changed in [
+            json!([15,15,2]), json!([17,15,2]), Value::Null, json!("16,15,2"),
+        ] {
+            let mut replaced = after.clone();
+            replaced["selected_root"] = changed;
+            assert!(same_original(&before, &replaced).is_err());
+        }
+        let mut erased = after.clone();
+        erased.as_object_mut().ok_or_else(|| {
+            error(ErrorCode::InternalInvariantViolation, "Tree test reference missing")
+        })?.remove("selected_root");
+        assert!(same_original(&before, &erased).is_err());
+        let mut completed = after.clone();
+        completed["original"]["dispatch_started"] = json!(true);
+        same_original(&after, &completed)?;
+        completed["selected_root"] = json!([15,15,2]);
+        assert!(same_original(&after, &completed).is_err());
+
+        // Earlier fixed-root references remain unchanged and need no new field.
+        let legacy = json!({"acknowledged":{"journal_id":"legacy"},"original":null});
+        same_original(&legacy, &legacy)?;
+        let mut inserted = legacy.clone();
+        inserted["selected_root"] = json!([16,15,2]);
+        assert!(same_original(&legacy, &inserted).is_err());
+        for bad in [Value::Null, json!([16,15]), json!([32768,15,2]), json!([-1,15,2])] {
+            let mut malformed = before.clone();
+            malformed["selected_root"] = bad;
+            assert!(same_original(&malformed, &malformed).is_err());
+        }
         Ok(())
     }
 }

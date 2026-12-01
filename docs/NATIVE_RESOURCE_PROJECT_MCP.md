@@ -81,6 +81,17 @@ Raising it withdraws old offers and preparations; it does not rewrite the tick
 or witness of an actual native observation. A new stage therefore cannot reset
 expiry checks or recover authority from an older source response.
 
+A Tree search or opening failure can consume a tick before a child owner or
+checkpoint exists. Both initial opening and a Manager-to-Tree transition retain
+the greatest `consumed_tree_tick` from that failure before withdrawing offers.
+The returned `parent_acknowledged.authority_tick_floor` carries it into recovery;
+preserve the complete reference even when the request failed. If no new parent
+frame was appended, the last journal/ACK bytes remain unchanged. The higher
+external floor narrows future authority without claiming a new durably
+acknowledged observation or canonical world anchor. Malformed clock metadata
+fences the owner at the maximum native rejection floor and preserves the
+original error cause.
+
 ## Start the profile
 
 Select the fixed profile with the standard executable:
@@ -266,13 +277,47 @@ donor remains supported when `appoint_manager` is absent or false.
 ### Optional Tree stage
 
 Add `"harvest_tree": true` to the parent configuration and supply the existing
-closed `DFMCP_TREE_HARVEST_MCP_CONFIG`, including the fixed root, source binding,
-visible/protected domain, authority and private directory. Require the existing
+closed `DFMCP_TREE_HARVEST_MCP_CONFIG`, including a fixed root or bounded root
+domain, source binding, visible/protected domain, authority and private directory.
+Require the existing
 `DFMCP_ALLOW_UNADMITTED_TREE_HARVEST_V1_21=1` opt-in, Tree token and designation
 permission. The optional Tree clock retains its own configuration and
 `DFMCP_ALLOW_UNADMITTED_TREE_CLOCK=1` opt-in. Shared Run credentials are accepted
 only if a Tree or Workshop clock is selected; the other clock receives no
 authority just because those credentials exist.
+
+The fixed-root schema remains `dfmcp.tree-harvest-mcp-development/1`. To let the
+Tree owner choose an eligible root, use
+`dfmcp.tree-harvest-search-mcp-development/1` and add `root_extent` to the
+complete Tree host configuration:
+
+```json
+{
+  "schema": "dfmcp.tree-harvest-search-mcp-development/1",
+  "root": [13, 13, 2],
+  "root_extent": [8, 4, 1]
+}
+```
+
+`root` is the inclusive search origin; the positive x/y/z extents may contain
+at most 32 roots. The entire domain must fit the pinned map and Tree effect
+ceiling. Fresh configuration must omit `selected_root`. After the parent
+acknowledges `TreeOpening`, the child reads this domain once in z/y/x order,
+requires one paused source frontier, and independently confirms the first
+eligible root. It creates ordinary root-bound custody only after selection.
+Search performs no designation or clock effect. The existing host scopes,
+protected regions, complete-read requirements and shrinking request budget
+still apply; see [Tree root discovery](TREE_HARVEST_MCP.md#discover-the-original-root-inside-mcp).
+
+The original parent policy retains the complete domain. The first acknowledged
+Tree checkpoint retains the actual `selected_root`, even when no designation
+original exists yet. Later checkpoints and replay must preserve that selection.
+The origin remains the domain origin in host configuration; it is not replaced
+with the winner. On restart, keep both original domain fields and supply the
+exact retained `selected_root` with `initialize: false`. The recovery selector
+is checked separately from the stable domain policy and against any retained
+parent Tree checkpoint before child custody opens. Recovery never rescans or
+chooses another in-domain root.
 
 For this mode, Workshop uses the closed fixed-center schema
 `dfmcp.workshop-project-tree-material-mcp-development/1`, or the bounded-search
@@ -288,6 +333,15 @@ Workshop owner cannot activate this unresolved template. The completed typed
 handoff supplies the original donor; the importer independently reopens its
 exact files and freshly qualifies available wood before construction planning.
 
+Both Workshop templates accept a fixed-root or discovered Tree original. For a
+discovered root, activation additionally joins the handoff to the acknowledged
+parent Tree checkpoint: `selected_root`, the complete journal/head/frame ACK,
+original key, plan digest and fixed deadline must agree, dispatch must have
+started, and the original must be resolved. Membership in the configured root
+domain alone cannot select a donor. This check preserves the original Tree and
+Workshop source pins and spatial authority; the independent Offline importer
+and fresh material/site qualification still follow it.
+
 The bounded-search template also retains its entire configured center domain
 in the parent policy identity before any Tree operation starts. After the
 same exact Tree handoff, the Workshop owner discovers fresh donor material and
@@ -301,7 +355,7 @@ does not discover a replacement site or donor.
 
 All selected child configurations are validated before initializing Tree.
 Recovery retains the same root, source policy and deadline. This mode harvests
-one configured visible tree; it does not infer additional trees, assert that
+one fixed or bounded-search-selected visible tree; it does not infer additional trees, assert that
 one harvest is sufficient for every stock target, or change Manager policy.
 
 ## One-session workflow
@@ -376,7 +430,9 @@ The parent verifies the original Tree journal and independent ACK and obtains
 a **fresh paused, same-incarnation supply read**. A cached achieved tick cannot
 satisfy this transfer. Source tick, sequence, generation and item allocator
 floors are retained even when a later check refuses. The parent acknowledges
-the updated Tree checkpoint and immutable handoff, releases the Tree writer,
+the updated Tree checkpoint before publishing the immutable handoff. A search
+selection must match that exact checkpoint before Workshop activation. The
+parent releases the Tree writer,
 then acknowledges `WorkshopOpening` before constructing the real Workshop
 owner. This performs no designation, construction or clock effect. Continue
 with the normal Workshop workflow below using its freshly published Tree
@@ -888,7 +944,11 @@ never regains a preparation or automatically repeats the appointment.
 
 A Tree-first restart also keeps `harvest_tree: true` and the original Tree
 policy. Its retained Tree checkpoint binds the exact journal/ACK, original
-plan, deadline and clock recovery. An optional `tree_handoff` configuration
+plan, deadline and clock recovery. A search policy also preserves its original
+`root`/`root_extent` domain and exact `selected_root`, including a header-only
+child checkpoint with no original yet. Changing, erasing or inserting a
+selection into an already retained checkpoint refuses both live advancement
+and checksummed journal replay. An optional `tree_handoff` configuration
 must equal the actual handoff in the parent journal; it cannot select a donor.
 An authenticated newer child original must still match the fixed parent
 deadline, including when the older checkpoint had no original. Neither opening
@@ -1083,6 +1143,17 @@ historical custody and current production goal anchors remain explicit and
 separate.
 
 ## Validation record
+
+### Bounded Tree selection through the Workshop handoff
+
+Ten new Rust tests cover the selected-root/domain relation, exact acknowledged
+donor join, fixed-root compatibility, composition with bounded Workshop site
+search, header-only recovery, checksummed replay substitution, and consumed-tick
+retention after a failed child opening. Independent source review found no
+blocker in the selection, transition, recovery or rejection-floor boundaries.
+These tests have not been compiled or executed in this session. Static contract
+checks and source review do not transfer the historical component receipts
+below to this increment or establish integrated MCP/stdio or live qualification.
 
 ### Original no-order stock-watch recovery
 

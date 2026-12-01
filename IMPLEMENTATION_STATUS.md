@@ -1,5 +1,13 @@
 # Implementation Status
 
+## Unreleased — Discover Tree supply within native resource projects
+
+The native resource project can now discover its original Tree prerequisite and
+carry that exact acknowledged donor into fixed or bounded-site Workshop
+construction, followed by the existing production stage. Recovery retains the
+selected root and rejects donor substitution. See
+[implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-01-project-tree-supply-search.md).
+
 ## Unreleased — Discover a Tree harvest root inside the MCP owner
 
 The Tree MCP owner can now search a bounded host-defined domain, confirm one

@@ -71,11 +71,6 @@ impl Config {
             &std::env::var(CONFIG)
                 .map_err(|_| denied("resource project Tree configuration is missing"))?,
         )?;
-        // The standalone search increment does not silently widen the parent
-        // template's existing fixed-root relation.
-        if config.has_root_search() {
-            return Err(denied("resource project Tree search requires its selected-root handoff integration"));
-        }
         if config.clock.is_some()
             && config.policy["clock"]["initialize"] != json!(config.input.initialize)
         {
