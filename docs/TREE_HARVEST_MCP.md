@@ -18,8 +18,10 @@ source, native address, path, endpoint, arbitrary command or Lua.
 
 ## Scope and evidence
 
-The host pins one visible mature-root coordinate, world/site, software versions,
-generation and map dimensions. There is no stable plant ID in this SDK. Root and
+The host pins world/site, software versions, generation and map dimensions.
+The default profile also pins one visible mature-root coordinate. The optional
+bounded-search profile selects that coordinate from a closed host domain before
+creating the same root-bound original custody. There is no stable plant ID in this SDK. Root and
 species continuity are coordinate predicates, never original entity identity.
 Capture validates bounded tree dimensions and every cell of the body cuboid plus
 a horizontal halo for visibility before serializing body data. Belowground roots
@@ -100,9 +102,77 @@ custody exclusively creates regular single-link 0600 `tree-harvest.journal` and
 `tree-harvest.ack`; missing, corrupt, empty or rolled-back recovery files refuse.
 There is no checkpoint provider or automatic rollback.
 
+## Discover the original root inside MCP
+
+For a new standalone Tree session, use the closed host schema
+`dfmcp.tree-harvest-search-mcp-development/1` to discover a harvest candidate
+during opening. Keep the source, read/effect scopes, protected regions,
+authority, private directory and optional clock configuration above. Replace
+the schema and add a bounded extent:
+
+```json
+{
+  "schema": "dfmcp.tree-harvest-search-mcp-development/1",
+  "root": [13, 13, 2],
+  "root_extent": [8, 4, 1]
+}
+```
+
+This is a fragment of the complete host configuration. In this schema, `root`
+is the inclusive search origin and `root_extent` contains positive x/y/z counts.
+The product must be at most **32 roots**, and the complete domain must fit the
+pinned map and the host effect ceiling. The existing fixed-root schema rejects search and selection fields.
+A fresh search rejects `selected_root`; the caller cannot supply a preferred
+winner through either configuration or an MCP request.
+
+Opening reads candidates in deterministic z, then y, then x order. It requires
+one paused source and registry frontier throughout, skips candidates without
+complete native tree/worker/tool readiness or whose derived effect scope
+violates the host policy, and independently rereads the first eligible winner.
+The winning canonical capture must match exactly. A changed winner or source
+refuses the opening; it does not continue to another candidate.
+
+The scan uses only `ReadTreeHarvest` after the normal handshake. It neither
+prepares a designation nor advances time. Only after selection succeeds does
+the owner create the ordinary journal and independent acknowledgement, both
+bound to the selected root. A search refusal before selection creates no Tree
+custody. Hidden roots and incomplete native coverage remain explicit unknown
+evidence; a negative search describes only the inspected host domain and policy
+at that observed frontier.
+
+If selection succeeds but later private-custody opening fails, the error retains
+the selected-root report and explicitly says custody creation may have started.
+Keep that selector and inspect the existing files; the failed opening does not
+authorize a new root, repair or another initialization attempt.
+
+The `root_search` result describes the domain, deterministic selection,
+examined/unknown counts and selected witness. The selected root also appears
+in the retained custody reference. Treat the search report as opening evidence,
+not as a newly sampled claim on later Query or recovery calls. Later Observe,
+Plan, Commit and Wait use the same selected root and the existing original
+review, confirmation, lease and proof rules.
+
+Search sessions default to **512 MiB of logical byte-work**, within the
+unchanged public maximum. The owner reserves the complete worst-case scan,
+winning reread and remaining opening work before native contact. Each read
+uses the same shrinking foreground wall deadline; unused search allowance
+cannot be recycled into more candidates. Ordinary fixed-root defaults remain
+256 MiB without a clock and 512 MiB with a clock.
+
+On reopening, preserve the original search origin and extent and supply
+`selected_root` from the retained reference, alongside `initialize: false`
+and the exact existing acknowledgement. The selected coordinate must belong
+to the domain and match the actual root-bound journal. Recovery never rescans,
+selects another root, initializes missing files or restores preparation.
+Offline recovery needs neither a native token nor a connection.
+
+This first host increment keeps resource-project search activation disabled
+until the parent can bind the selected root through its acknowledged Tree
+checkpoint and Workshop handoff. Fixed-root resource projects are unchanged.
+
 ## One original attempt and foreground proof
 
-Open control (default wall budget 60000ms), observe the fixed offer, and call `fortress_plan` with a JSON
+Open control (default wall budget 60000ms), observe the original selected offer, and call `fortress_plan` with a JSON
 `request` containing only `kind="fell_one_visible_tree"`, exact
 `expected_observation`, and `deadline_tick`. Review root/species/body, computed
 target, source, worker/tool offers, effects, lease and the exact review seal.

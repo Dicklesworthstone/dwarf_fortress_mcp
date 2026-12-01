@@ -132,6 +132,7 @@ fn fixture_with_original(
         },
         clock: None,
         project: State::from_observation(Some(&capture)),
+        root_search: None,
     };
     Ok((runtime, directory, context, progress))
 }
@@ -361,6 +362,7 @@ fn project_tree_empty_parent_checkpoint_binds_recovered_descendant_deadline() ->
             next_request: 3,
             clock: None,
             project: State::default(),
+            root_search: None,
         };
         // The same production state-restoration body runs after the host's
         // separately checked current-environment and exact recovery-pin gates.
@@ -607,5 +609,29 @@ fn resource_tree_open_rejects_unbound_policy_or_invalid_floor_before_io() -> Res
             Some(ErrorCode::CapabilityDenied)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn project_tree_search_recovery_binds_the_selected_root_before_any_original() -> Result<()> {
+    let (mut runtime, directory, _, _) = fixture_with_original(false)?;
+    let capture = Capture::decode(&vector("capture")?)?;
+    let mut value = configured(&capture, &directory.0);
+    value["schema"] = json!(root_search::CONFIG_SCHEMA);
+    value["root"] = json!([14,15,2]);
+    value["root_extent"] = json!([2,1,1]);
+    value["initialize"] = json!(false);
+    value["selected_root"] = json!(capture.root);
+    value["acknowledged"] = runtime.reference()["acknowledged"].clone();
+    runtime.config = project_config(value, capture.tick + 12000)?;
+    let reference = runtime.project_recovery_reference();
+    assert!(reference["original"].is_null());
+    assert_eq!(reference["selected_root"], json!(capture.root));
+    runtime.config.project_recovery_pins(&reference)?;
+    let mut changed = reference.clone();
+    changed["selected_root"] = json!([14,15,2]);
+    assert!(runtime.config.project_recovery_pins(&changed).is_err());
+    changed.as_object_mut().ok_or_else(|| invalid("reference object"))?.remove("selected_root");
+    assert!(runtime.config.project_recovery_pins(&changed).is_err());
     Ok(())
 }

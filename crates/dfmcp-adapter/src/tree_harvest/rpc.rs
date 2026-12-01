@@ -215,6 +215,11 @@ impl TreeRpc {
     pub fn binding(&self) -> &Binding {
         &self.binding
     }
+    /// Last observed bounded native registry size. Read-only discovery keeps
+    /// this and `unresolved` unchanged across its handshake and captures.
+    pub fn retained_records(&self) -> u64 {
+        self.retained
+    }
     /// Narrow fresh progress to an independently consumed clock frontier.
     /// This cannot grant authority, renew an original goal or lower the floor.
     pub fn require_progress_at_or_after(&mut self, tick: u64) {

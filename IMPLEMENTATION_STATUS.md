@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Discover a Tree harvest root inside the MCP owner
+
+The Tree MCP owner can now search a bounded host-defined domain, confirm one
+eligible root, and retain that selection through its ordinary custody and
+recovery flow. The new search is read-only; it does not authorize harvest writes.
+See [implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-01-mcp-tree-root-search.md).
+
 ## Unreleased — Find Tree harvest supply connected to a staging tile
 
 A bounded joined Map/Tree reader skips disconnected candidates, confirms the

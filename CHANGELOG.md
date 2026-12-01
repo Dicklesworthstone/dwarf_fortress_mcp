@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Select a native Tree root when opening MCP custody
+
+An opt-in Tree development schema can find and confirm an eligible root within
+32 configured candidates, then use the existing harvest workflow without
+replacement discovery during recovery. See
+[configuration and behavior](CHANGELOG.d/2026-12-01-mcp-tree-root-search.md).
+
 ## Unreleased — Discover trees with a complete staging approach
 
 Tree harvest discovery can now require a modeled route from a chosen staging

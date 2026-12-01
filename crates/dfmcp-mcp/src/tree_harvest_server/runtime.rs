@@ -25,6 +25,8 @@ use std::time::Instant;
 mod clock;
 #[path = "project.rs"]
 mod project;
+#[path = "root_search.rs"]
+mod root_search;
 pub(crate) use project::TreeProjectHandoff;
 pub(super) const RESPONSE_BYTES: u64 = 512 * 1024;
 const CONFIG: &str = "DFMCP_TREE_HARVEST_MCP_CONFIG";
@@ -114,6 +116,8 @@ struct Input {
     recovery_generation: Option<u64>,
     map_dimensions: [u32; 3],
     root: [u32; 3],
+    root_extent: Option<[u32; 3]>,
+    selected_root: Option<[u32; 3]>,
     read_scope: [u32; 6],
     scope: [u32; 6],
     protected: Vec<[u32; 6]>,
@@ -134,6 +138,7 @@ pub(crate) struct Config {
     parent_check: Option<Arc<dyn Fn() -> Result<()> + Send + Sync>>,
     project_deadline: Option<u64>,
     policy: Value,
+    root_search: Option<root_search::Domain>,
 }
 fn area(raw: [u32; 6], d: [u32; 3]) -> Result<MapCuboid> {
     if (0..3).any(|i| raw[i] > raw[i + 3] || raw[i + 3] >= d[i]) {
@@ -151,7 +156,7 @@ impl Config {
         if raw.is_empty() || raw.len() > 16384 {
             return Err(error(ErrorCode::InvalidRequest, "tree configuration bound"));
         }
-        let i: Input = serde_json::from_str(raw).map_err(|_| {
+        let mut i: Input = serde_json::from_str(raw).map_err(|_| {
             error(
                 ErrorCode::InvalidRequest,
                 "invalid closed tree configuration",
@@ -164,7 +169,8 @@ impl Config {
             .to_str()
             .ok_or_else(|| denied("tree custody path must be UTF-8"))?;
         let d = i.map_dimensions;
-        if i.schema != "dfmcp.tree-harvest-mcp-development/1"
+        if !["dfmcp.tree-harvest-mcp-development/1", root_search::CONFIG_SCHEMA]
+            .contains(&i.schema.as_str())
             || !i.directory.is_absolute()
             || path.len() < 2
             || path.len() > 3800
@@ -196,6 +202,33 @@ impl Config {
             .iter()
             .map(|p| area(*p, d))
             .collect::<Result<Vec<_>>>()?;
+        let root_search = if i.schema == root_search::CONFIG_SCHEMA {
+            let domain = root_search::Domain::new(
+                i.root,
+                i.root_extent.ok_or_else(|| denied("tree search requires root_extent"))?,
+                d,
+                scope,
+            )?;
+            if i.initialize {
+                if policy.get("selected_root").is_some() {
+                    return Err(denied("fresh tree search cannot supply a selected root"));
+                }
+            } else {
+                let root = i.selected_root.ok_or_else(|| {
+                    denied("tree search recovery requires its exact selected_root")
+                })?;
+                if !domain.contains(root) {
+                    return Err(denied("recovered tree root lies outside the original search domain"));
+                }
+                i.root = root;
+            }
+            Some(domain)
+        } else {
+            if policy.get("root_extent").is_some() || policy.get("selected_root").is_some() {
+                return Err(denied("fixed-root tree configuration rejects search selectors"));
+            }
+            None
+        };
         let binding = Binding {
             endpoint,
             source: FortressIdentity::new(&i.world_folder, i.site_id)?,
@@ -233,6 +266,7 @@ impl Config {
             parent_check: None,
             project_deadline: None,
             policy,
+            root_search,
         })
     }
     pub(super) fn load() -> Result<Self> {
@@ -245,6 +279,9 @@ impl Config {
     }
     pub(super) fn has_clock(&self) -> bool {
         self.clock.is_some()
+    }
+    pub(super) fn has_root_search(&self) -> bool {
+        self.root_search.is_some()
     }
     fn clock_environment(&self) -> Result<()> {
         let opted_in = std::env::var(clock::OPT_IN).ok().as_deref() == Some("1");
@@ -487,6 +524,7 @@ pub(crate) struct Runtime {
     high_sequence: u64,
     clock: Option<clock::Owner>,
     project: project::State,
+    root_search: Option<Value>,
 }
 impl Runtime {
     pub(crate) fn open(
@@ -499,7 +537,7 @@ impl Runtime {
         Self::open_at_floor(config, mode, session, budget, start, 0)
     }
     fn open_at_floor(
-        config: Config,
+        mut config: Config,
         mode: Mode,
         session: SessionId,
         budget: WorkBudget,
@@ -518,101 +556,125 @@ impl Runtime {
         let mut work = TurnWork::new(&initial, start)?;
         config.current()?;
         let mut observation = None;
+        let mut root_search = None;
         if config.input.initialize {
             if mode != Mode::Control {
                 return Err(denied("new tree custody requires control"));
             }
-            let mut source = config.connect(&work.reserve(&initial, CONNECT_BYTES)?, mode)?;
-            let c = source.observe(config.input.root, &work.reserve(&initial, CONNECT_BYTES)?)?;
-            config.binding.capture(&c)?;
-            if c.tick < authority_tick_floor {
-                return Err(error(
-                    ErrorCode::StaleAnchor,
-                    "tree initialization predates the consumed parent authority floor",
-                ));
+            if config.has_root_search() {
+                let outcome = config.discover_root(&mut work, &initial, mode)?;
+                let capture = outcome.selected
+                    .ok_or_else(|| root_search::no_candidate(&outcome.report))?;
+                // The raw configuration/hash and immutable domain remain unchanged.
+                // Every subsequent read, original and journal uses only this winner.
+                config.input.root = capture.root;
+                config.input.selected_root = Some(capture.root);
+                observation = Some(capture);
+                root_search = Some(outcome.report);
+            } else {
+                let mut source = config.connect(&work.reserve(&initial, CONNECT_BYTES)?, mode)?;
+                let c = source.observe(config.input.root, &work.reserve(&initial, CONNECT_BYTES)?)?;
+                config.binding.capture(&c)?;
+                if c.tick < authority_tick_floor {
+                    return Err(error(
+                        ErrorCode::StaleAnchor,
+                        "tree initialization predates the consumed parent authority floor",
+                    ));
+                }
+                if !c.paused {
+                    return Err(denied("tree initialization requires paused source"));
+                }
+                observation = Some(c);
             }
-            if !c.paused {
-                return Err(denied("tree initialization requires paused source"));
-            }
-            observation = Some(c);
         }
-        let current = context(
-            &config,
-            mode,
-            session,
-            budget,
-            1,
-            authority_tick_floor.max(observation.as_ref().map_or(0, |c| c.tick)),
-            Digest32::ZERO,
-        );
-        let entropy = if config.input.initialize {
-            nonce(&work.reserve(&current, 32)?, config.scope)?
-        } else {
-            [0; 32]
-        };
-        let (journal, acks) = journal::open_private(
-            &config.input.directory,
-            &work.reserve(&current, 32 * 1024 * 1024)?,
-            mode,
-            &config.binding,
-            config.input.root,
-            config.input.initialize,
-            config.external,
-            entropy,
-        )?;
-        let high_tick = journal
-            .high_tick
-            .max(authority_tick_floor)
-            .max(observation.as_ref().map_or(0, |c| c.tick));
-        let high_sequence = journal
-            .high_sequence
-            .max(observation.as_ref().map_or(0, |c| c.sequence));
-        let mut leases = LeaseManager::new();
-        let lease = if mode == Mode::Control && config.input.initialize {
-            Some(leases.acquire_spatial_lease(
-                session,
-                config.scope,
-                true,
-                GameTick(high_tick),
-                config.input.lease_ticks,
-            )?)
-        } else {
-            None
-        };
-        let project = project::State::from_observation(observation.as_ref());
-        let mut runtime = Self {
-            config,
-            session,
-            mode,
-            budget,
-            journal,
-            acks,
-            source: None,
-            observation,
-            leases,
-            lease,
-            next_request: 2,
-            high_tick,
-            high_sequence,
-            clock: None,
-            project,
-        };
-        // Initial publication belongs to the same opening operation, not a renewed Query budget.
-        let mut current = current;
-        current.anchor.tick = GameTick(high_tick);
-        if runtime.config.has_clock() {
-            runtime.clock = Some(clock::Owner::open(
-                &runtime.config,
+        // A later local opening failure may have created partial custody. Keep
+        // the confirmed root in the bounded refusal so recovery never searches
+        // for another tree or guesses the journal's root.
+        let retained_search = root_search.clone();
+        let result = (|| {
+            let current = context(
+                &config,
                 mode,
-                &mut work,
-                &current,
-            )?);
-        }
-        let clock = runtime.clock_view(&mut work, &current, false)?;
-        work.reserve(&current, 0)?;
-        let mut view = runtime.view(false);
-        view["clock"] = clock;
-        Ok((runtime, view))
+                session,
+                budget,
+                1,
+                authority_tick_floor.max(observation.as_ref().map_or(0, |c| c.tick)),
+                Digest32::ZERO,
+            );
+            if config.has_root_search() {
+                config.current()?;
+            }
+            let entropy = if config.input.initialize {
+                nonce(&work.reserve(&current, 32)?, config.scope)?
+            } else {
+                [0; 32]
+            };
+            let (journal, acks) = journal::open_private(
+                &config.input.directory,
+                &work.reserve(&current, 32 * 1024 * 1024)?,
+                mode,
+                &config.binding,
+                config.input.root,
+                config.input.initialize,
+                config.external,
+                entropy,
+            )?;
+            let high_tick = journal
+                .high_tick
+                .max(authority_tick_floor)
+                .max(observation.as_ref().map_or(0, |c| c.tick));
+            let high_sequence = journal
+                .high_sequence
+                .max(observation.as_ref().map_or(0, |c| c.sequence));
+            let mut leases = LeaseManager::new();
+            let lease = if mode == Mode::Control && config.input.initialize {
+                Some(leases.acquire_spatial_lease(
+                    session,
+                    config.scope,
+                    true,
+                    GameTick(high_tick),
+                    config.input.lease_ticks,
+                )?)
+            } else {
+                None
+            };
+            let project = project::State::from_observation(observation.as_ref());
+            let mut runtime = Self {
+                config,
+                session,
+                mode,
+                budget,
+                journal,
+                acks,
+                source: None,
+                observation,
+                leases,
+                lease,
+                next_request: 2,
+                high_tick,
+                high_sequence,
+                clock: None,
+                project,
+                root_search,
+            };
+            // Initial publication belongs to the same opening operation, not a renewed Query budget.
+            let mut current = current;
+            current.anchor.tick = GameTick(high_tick);
+            if runtime.config.has_clock() {
+                runtime.clock = Some(clock::Owner::open(
+                    &runtime.config,
+                    mode,
+                    &mut work,
+                    &current,
+                )?);
+            }
+            let clock = runtime.clock_view(&mut work, &current, false)?;
+            work.reserve(&current, 0)?;
+            let mut view = runtime.view(false);
+            view["clock"] = clock;
+            Ok((runtime, view))
+        })();
+        result.map_err(|cause| root_search::retain_opening_failure(cause, retained_search.as_ref()))
     }
     fn withdraw(&mut self) {
         self.observation = None;
@@ -1029,6 +1091,9 @@ impl Runtime {
         if let Some(clock) = &self.clock {
             reference["clock"] = clock.reference();
         }
+        if self.config.has_root_search() {
+            reference["selected_root"] = json!(self.config.input.root);
+        }
         reference
     }
     fn view(&self, fresh: bool) -> Value {
@@ -1040,12 +1105,24 @@ impl Runtime {
             "unresolved":matches!(self.journal.state,State::Intent|State::Dispatched|State::Tracking)||self.journal.sample_pending,"sample_publication_pending":self.journal.sample_pending,"designation_acknowledged":self.journal.native.as_ref().is_some_and(|n|n.phase==2),
             "historical_supply_observed_tick":self.journal.achieved_tick,"fresh_supply_observed":fresh&&self.journal.achieved_tick.is_some(),
             "continuity_lost":self.journal.continuity_lost,"samples":self.journal.samples,"latest_progress":self.journal.latest.as_ref().map(progress_json)}));
-        json!({"ok":true,"source_profile":"tree-harvest/1.21","mode":self.mode.as_str(),"retained_state_currently_verified":true,"original":original,
+        let mut view = json!({"ok":true,"source_profile":"tree-harvest/1.21","mode":self.mode.as_str(),"retained_state_currently_verified":true,"original":original,
             "observation":if self.journal.original.is_none(){self.observation.as_ref().map(|capture|self.capture_view(capture,false))}else{None},"recommended_deadline_tick":self.observation.as_ref().map(|c|self.config.project_deadline.unwrap_or(u64::MAX).min(c.tick+journal::MAX_HORIZON_TICKS).min(self.config.input.authority_expires_tick)),"custody":if self.config.parent_check.is_some(){self.project_recovery_reference()}else{self.reference()},"canonical_world_anchor":null,"canonical_world_continuity":"unestablished",
             "direct_effect_scope":"observed tree/halo plus complete designation scheduling block","deferred_clock_exposure":"separately authorized; fallout unproved","local_lease_global_fence":false,"visibility_policy":"complete_tree_body_and_horizontal_halo_visible; belowground roots unobserved",
             "tool_assignment_proven":false,"clock_advanced":if self.config.has_clock(){Value::Null}else{json!(false)},"max_game_ticks":self.budget.max_game_ticks,
-            "automatic_redispatch":false,"runtime_admitted":false})
+            "automatic_redispatch":false,"runtime_admitted":false});
+        if let Some((origin, extent)) = self.config.project_root_search_domain() {
+            view["root_search_policy"] = json!({
+                "root_origin":origin, "root_extent":extent,
+                "selected_root":self.config.input.root, "replacement_search_allowed":false,
+            });
+            view["root_search"] = self.root_search.clone().unwrap_or(Value::Null);
+        }
+        view
     }
+}
+
+pub(super) fn root_search_failure(cause: &DfmcpError) -> Option<Value> {
+    root_search::failure_report(cause)
 }
 
 #[cfg(test)]

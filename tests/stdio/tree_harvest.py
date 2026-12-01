@@ -88,6 +88,21 @@ def keyed(name, key, vectors=None):
     return bytes(raw)
 
 
+def empty_root_capture(root, presence=2):
+    """Independent canonical non-tree observation sharing the golden source.
+
+    Visible empty roots are known negatives; hidden or missing roots carry no
+    tree/body/actor evidence and remain unknown. Neither changes native goldens.
+    """
+    base = VECTORS["capture"]
+    root_at = 54 + int.from_bytes(base[52:54], "big")
+    assert base[:8] == b"DFMTC021" and base[54:root_at] == b"region1"
+    assert len(root) == 3 and presence in (0, 1, 2)
+    return (base[:root_at] + struct.pack(">III", *root) + bytes([presence])
+            + struct.pack(">iIIIIII", -1, 0, 0, 0, 0, 0, 0)
+            + bytes([1, 0, 0, 0, 0]) + bytes(6))
+
+
 def large_vectors(width):
     """Independent canonical fixtures, never rewrites native golden vectors.
 
@@ -208,6 +223,9 @@ class Peer:
         self.drop_commit = False
         self.writer_count = 0
         self.reads = 0
+        self.read_script = []
+        self.read_roots = []
+        self.connections = 0
         self.thread = threading.Thread(target=self.run, name="owned-tree-peer")
         self.thread.start()
 
@@ -221,6 +239,7 @@ class Peer:
                     stream, _ = self.listener.accept()
                 except socket.timeout:
                     continue
+                self.connections += 1
                 self.active = stream
                 with stream:
                     stream.settimeout(self.request_timeout)
@@ -249,9 +268,16 @@ class Peer:
                         raw += number(6, generation) + blob(7, b"test-df") + blob(8, b"test-dfhack")
                         if op == 1:
                             assert set(request) == {1, 2, 3, 4, 6, 7, 8}
-                            assert [request[t] for t in (6, 7, 8)] == [15, 15, 2]
+                            root = [request[t] for t in (6, 7, 8)]
+                            self.read_roots.append(root)
+                            if self.read_script:
+                                expected_root, observed = self.read_script.pop(0)
+                                assert root == expected_root, (root, expected_root)
+                            else:
+                                assert root == [15, 15, 2]
+                                observed = self.vectors["capture"]
                             self.reads += 1
-                            capture = bytearray(self.vectors["capture"])
+                            capture = bytearray(observed)
                             if self.stale in {"tree", "worker", "tool"}:
                                 # Mutate an actual witness byte, leaving the canonical source vector untouched.
                                 pos = {"tree": 77, "worker": -38, "tool": -1}[self.stale]
@@ -324,6 +350,13 @@ def config(directory, peer, **changes):
     return value
 
 
+def search_config(directory, peer, **changes):
+    value = config(directory, peer, schema="dfmcp.tree-harvest-search-mcp-development/1",
+                   root=[14, 15, 2], root_extent=[2, 1, 1])
+    value.update(changes)
+    return value
+
+
 def environment(value):
     env = {k: v for k, v in os.environ.items() if not k.startswith("DFMCP_")}
     env.update(DFMCP_ALLOW_UNADMITTED_TREE_HARVEST_V1_21="1", DFMCP_TREE_HARVEST_ALLOW_DESIGNATE="1",
@@ -388,7 +421,7 @@ class Client:
         assert step["tool"].startswith("fortress_")
         return self.tool(step["tool"][len("fortress_"):], **step["arguments"])
 
-    def open(self, mode="control", max_wall_millis=None):
+    def open(self, mode="control", max_wall_millis=None, max_bytes=None):
         self.call("server/discover", {})
         tools = self.call("tools/list", {})["result"]["tools"]
         assert len(tools) == 11
@@ -396,6 +429,8 @@ class Client:
         arguments = {"mode": mode}
         if max_wall_millis is not None:
             arguments["max_wall_millis"] = max_wall_millis
+        if max_bytes is not None:
+            arguments["max_bytes"] = max_bytes
         return self.tool("open_session", **arguments)
 
     def close(self, crash=False):
@@ -703,6 +738,214 @@ class TreeStdioTests(unittest.TestCase):
         self.assertFalse(retained["result"]["custody"]["uncertain_effect"])
         self.assertFalse(retained["result"]["original"]["prepared_in_this_connection"])
 
+    def test_root_search_selects_later_root_and_keeps_original_recovery(self):
+        self.peer.read_script = [
+            ([14, 15, 2], empty_root_capture([14, 15, 2])),
+            ([15, 15, 2], VECTORS["capture"]),
+            ([15, 15, 2], VECTORS["capture"]),
+        ]
+        value = search_config(self.directory, self.peer)
+        client = self.client(value)
+        opened = client.open()
+        self.assertTrue(opened["result"]["ok"], opened)
+        selected = [15, 15, 2]
+        report = opened["result"]["root_search"]
+        self.assertEqual(report["schema"], "dfmcp.tree-root-search/1")
+        self.assertEqual(report["status"], "root_found")
+        self.assertEqual(report["root_origin"], [14, 15, 2])
+        self.assertEqual(report["root_extent"], [2, 1, 1])
+        self.assertEqual(report["selected_root"], selected)
+        self.assertEqual(report["selected_witness"], hashlib.sha256(VECTORS["capture"]).hexdigest())
+        self.assertEqual((report["roots_examined"], report["total_roots"], report["observation_reads"]), (2, 2, 3))
+        self.assertEqual(report["unknown_eligibility_roots"], 0)
+        self.assertTrue(report["examined_eligibility_complete"])
+        self.assertTrue(report["entire_domain_examined"])
+        self.assertEqual(opened["result"]["custody"]["selected_root"], selected)
+        self.assertEqual(opened["result"]["observation"]["root"], selected)
+        self.assertEqual(self.peer.read_roots, [[14, 15, 2], selected, selected])
+        self.assertEqual(self.peer.calls, [0, 1, 1, 1])
+        self.assertEqual(self.peer.connections, 1)
+        self.assertEqual(self.peer.read_script, [])
+        self.assertEqual(self.peer.writer_count, 0)
+
+        sid = opened["agent_turn"]["session_id"]
+        planned = client.execute_next(opened)
+        self.assertTrue(planned["result"]["ok"], planned)
+        original = planned["result"]["original"]
+        self.assertEqual(original["root"], selected)
+        self.assertEqual(bytes.fromhex(original["original_source"]["native_capture_hex"]), VECTORS["capture"])
+        self.assertEqual(self.peer.read_roots[3:], [selected])
+        committed = client.execute_next(planned)
+        self.assertTrue(committed["result"]["ok"], committed)
+        self.assertEqual(committed["result"]["original"]["native_phase"], 2)
+        self.assertEqual(self.peer.writer_count, 1)
+        sampled = client.tool("wait", session_id=sid)
+        self.assertTrue(sampled["result"]["ok"], sampled)
+        self.assertTrue(sampled["result"]["original"]["fresh_supply_observed"])
+        pin = sampled["result"]["custody"]["acknowledged"]
+        client.tool("cancel", session_id=sid, scope="session")
+        client.close()
+
+        custody = self.directory / "custody"
+        before = {p.name: p.read_bytes() for p in custody.iterdir()}
+        calls, connections = list(self.peer.calls), self.peer.connections
+        recovered_value = search_config(self.directory, self.peer, initialize=False,
+                                        acknowledged=pin, selected_root=selected)
+        recovered_env = environment(recovered_value)
+        recovered_env.pop("DFMCP_TREE_HARVEST_TOKEN")
+        recovered_env.pop("DFMCP_TREE_HARVEST_ALLOW_DESIGNATE")
+        offline = Client(self.directory, recovered_value, "search-offline", env=recovered_env)
+        self.clients.append(offline)
+        recovered = offline.open("offline")
+        self.assertTrue(recovered["result"]["ok"], recovered)
+        self.assertEqual(recovered["result"]["custody"]["selected_root"], selected)
+        self.assertEqual(recovered["result"]["original"]["plan_digest"], original["plan_digest"])
+        self.assertEqual(recovered["result"]["original"]["root"], selected)
+        self.assertFalse(recovered["result"]["original"]["prepared_in_this_connection"])
+        self.assertFalse(recovered["result"]["original"]["fresh_supply_observed"])
+        self.assertEqual(self.peer.calls, calls)
+        self.assertEqual(self.peer.connections, connections)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in custody.iterdir()})
+        self.assertEqual(self.peer.writer_count, 1)
+
+    def test_root_search_reports_bounded_unknown_and_negative_without_custody(self):
+        for label, presence, unknown in (("empty", 2, 0), ("hidden", 1, 2), ("missing", 0, 2)):
+            with self.subTest(coverage=label):
+                directory = self.directory / label
+                directory.mkdir(mode=0o700)
+                (directory / "custody").mkdir(mode=0o700)
+                peer = Peer(directory)
+                peer.read_script = [
+                    ([14, 15, 2], empty_root_capture([14, 15, 2], presence)),
+                    ([15, 15, 2], empty_root_capture([15, 15, 2], presence)),
+                ]
+                client = Client(directory, search_config(directory, peer))
+                try:
+                    failed = client.open()
+                    self.assert_error_spine(failed)
+                    report = failed["result"]["root_search"]
+                    self.assertEqual(report["schema"], "dfmcp.tree-root-search/1")
+                    self.assertEqual(report["status"], "no_eligible_root_observed")
+                    self.assertEqual((report["roots_examined"], report["total_roots"],
+                                      report["observation_reads"]), (2, 2, 2))
+                    self.assertEqual(report["unknown_eligibility_roots"], unknown)
+                    self.assertEqual(report["examined_eligibility_complete"], unknown == 0)
+                    self.assertEqual(report["complete_negative"], unknown == 0)
+                    self.assertTrue(report["entire_domain_examined"])
+                    self.assertTrue(report["read_only"])
+                    self.assertFalse(report["game_mutation_dispatched"])
+                    self.assertIsNone(report["selected_root"])
+                    self.assertIsNone(failed["result"].get("custody"))
+                    self.assertEqual(peer.read_script, [])
+                    self.assertEqual(peer.calls, [0, 1, 1])
+                    self.assertEqual(peer.connections, 1)
+                    self.assertEqual(peer.writer_count, 0)
+                    self.assertEqual(list((directory / "custody").iterdir()), [])
+                finally:
+                    drain_owned([client], peer)
+
+    def test_root_search_refuses_changed_frontier_and_winner_without_retry(self):
+        for label, offset, width in (("tick", 24, 8), ("sequence", 16, 8),
+                                     ("allocator", 48, 4), ("winner", None, None)):
+            with self.subTest(change=label):
+                directory = self.directory / label
+                directory.mkdir(mode=0o700)
+                (directory / "custody").mkdir(mode=0o700)
+                peer = Peer(directory)
+                changed = bytearray(VECTORS["capture"])
+                if offset is None:
+                    changed[-1] = 0  # Same source; the observed axe approach is lost.
+                else:
+                    counter = int.from_bytes(changed[offset:offset + width], "big")
+                    changed[offset:offset + width] = (counter + 1).to_bytes(width, "big")
+                peer.read_script = [([14, 15, 2], empty_root_capture([14, 15, 2]))]
+                if label == "winner":
+                    peer.read_script.append(([15, 15, 2], VECTORS["capture"]))
+                peer.read_script.append(([15, 15, 2], bytes(changed)))
+                expected = [root for root, _ in peer.read_script]
+                # A third root remains in the domain: refusal must not try it.
+                client = Client(directory, search_config(directory, peer, root_extent=[3, 1, 1]))
+                try:
+                    failed = client.open()
+                    self.assert_error_spine(failed)
+                    self.assertEqual(peer.read_roots, expected)
+                    self.assertEqual(peer.read_script, [])
+                    self.assertNotIn([16, 15, 2], peer.read_roots)
+                    self.assertTrue(all(op in (0, 1) for op in peer.calls))
+                    self.assertEqual(peer.connections, 1)
+                    self.assertEqual(peer.writer_count, 0)
+                    self.assertEqual(list((directory / "custody").iterdir()), [])
+                finally:
+                    drain_owned([client], peer)
+
+    def test_root_search_recovery_root_mismatch_refuses_without_native_contact(self):
+        self.peer.read_script = [
+            ([14, 15, 2], empty_root_capture([14, 15, 2])),
+            ([15, 15, 2], VECTORS["capture"]),
+            ([15, 15, 2], VECTORS["capture"]),
+        ]
+        client = self.client(search_config(self.directory, self.peer))
+        opened = client.open()
+        self.assertTrue(opened["result"]["ok"], opened)
+        pin = opened["result"]["custody"]["acknowledged"]
+        client.tool("cancel", session_id=opened["agent_turn"]["session_id"], scope="session")
+        client.close()
+        custody = self.directory / "custody"
+        before = {p.name: p.read_bytes() for p in custody.iterdir()}
+        calls, connections = list(self.peer.calls), self.peer.connections
+        for selected, suffix, succeeds in (([14, 15, 2], "wrong-root", False),
+                                           ([15, 15, 2], "correct-root", True)):
+            value = search_config(self.directory, self.peer, initialize=False,
+                                  acknowledged=pin, selected_root=selected)
+            env = environment(value)
+            env.pop("DFMCP_TREE_HARVEST_TOKEN")
+            env.pop("DFMCP_TREE_HARVEST_ALLOW_DESIGNATE")
+            recovered = Client(self.directory, value, suffix, env=env)
+            self.clients.append(recovered)
+            result = recovered.open("offline")
+            self.assertEqual(result["result"]["ok"], succeeds, result)
+            if succeeds:
+                self.assertEqual(result["result"]["custody"]["selected_root"], selected)
+                self.assertIsNone(result["result"]["original"])
+            else:
+                self.assert_error_spine(result)
+            self.assertEqual(self.peer.calls, calls)
+            self.assertEqual(self.peer.connections, connections)
+            self.assertEqual(before, {p.name: p.read_bytes() for p in custody.iterdir()})
+            recovered.close()
+
+    def test_root_search_closed_host_policy_refuses_before_contact(self):
+        cases = [
+            ("legacy-domain", {"schema": "dfmcp.tree-harvest-mcp-development/1"}),
+            ("null-domain", {"root_extent": None}),
+            ("empty-domain", {"root_extent": [0, 1, 1]}),
+            ("oversized-domain", {"root_extent": [33, 1, 1]}),
+            ("outside-map", {"root": [63, 15, 2]}),
+            ("fresh-selection", {"selected_root": [15, 15, 2]}),
+            ("null-selection", {"selected_root": None}),
+            ("unknown-field", {"candidate_roots": [[15, 15, 2]]}),
+        ]
+        for suffix, changes in cases:
+            with self.subTest(policy=suffix):
+                client = self.client(search_config(self.directory, self.peer, **changes), suffix)
+                failed = client.open()
+                self.assert_error_spine(failed)
+                self.assertEqual(self.peer.connections, 0)
+                self.assertEqual(self.peer.calls, [])
+                self.assertEqual(list((self.directory / "custody").iterdir()), [])
+                client.close()
+
+    def test_root_search_reserves_complete_domain_before_native_contact(self):
+        value = search_config(self.directory, self.peer, root=[1, 15, 2], root_extent=[32, 1, 1])
+        failed = self.client(value).open(max_bytes=64 * 1024 * 1024)
+        self.assert_error_spine(failed)
+        self.assertEqual(failed["result"]["error"]["code"], "budget_exceeded")
+        self.assertEqual(self.peer.connections, 0)
+        self.assertEqual(self.peer.calls, [])
+        self.assertEqual(self.peer.writer_count, 0)
+        self.assertEqual(list((self.directory / "custody").iterdir()), [])
+
+
 def main():
     global BINARY, LOGS, VECTORS, SERVER_ARGS
     parser = argparse.ArgumentParser(description=__doc__)
@@ -721,7 +964,7 @@ def main():
     print(json.dumps({"schema":"dfmcp.tree-stdio-component/1", "tests":result.testsRun, "failed":len(result.failures),
         "errors":len(result.errors), "skipped":len(result.skipped), "actual_modern_stdio":True,
         "loopback_peers_are_doubles":True, "live_game":False}))
-    raise SystemExit(0 if result.wasSuccessful() and result.testsRun == 7 and not result.skipped else 1)
+    raise SystemExit(0 if result.wasSuccessful() and result.testsRun == 13 and not result.skipped else 1)
 
 
 if __name__ == "__main__": main()

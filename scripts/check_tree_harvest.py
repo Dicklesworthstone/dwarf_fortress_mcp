@@ -28,6 +28,7 @@ SOURCES = [
     *[A + "tree_harvest/" + n for n in ("mod.rs", "rpc.rs", "journal.rs", "material_origin.rs", "tests.rs", "rpc_tests.rs", "journal_tests.rs")],
     *[A + "tree_harvest/" + n for n in ("clock.rs", "clock/tests.rs", "journal/clock_origin.rs", "journal/clock_origin_tests.rs")],
     M + "src/lib.rs", M + "src/tree_harvest_server.rs", M + "src/tree_harvest_server/runtime.rs",
+    *[M + "src/tree_harvest_server/" + n for n in ("root_search.rs", "root_search_tests.rs")],
     *[M + "src/tree_harvest_server/" + n for n in ("project.rs", "project_handoff.rs", "project_tests.rs")],
     M + "src/tree_harvest_server/presentation.rs",
     M + "src/tree_harvest_server/server_tests.rs",
@@ -71,6 +72,7 @@ def check(root: Path = ROOT) -> dict:
         M + "src/tree_harvest_server.rs": ["modserver_tests;", "modpresentation;", "modclock_presentation;", "spine(operation,session,request)", "\"fortress_plan\"", "\"fortress_commit\"", "reference[\"uncertain_effect\"]==true", "Action::ClockPlan(request)", "Action::ClockCommit(review_seal,confirmed)", "Action::ClockWait", "Action::ClockCancel", "presentation::publishable(&raw)", "runtime.withdraw_permission();"],
         M + "src/tree_harvest_server/presentation.rs": ["constCHUNK_BYTES:usize=24_000;", "ResultMeta::empty()", "CoreResult::Final(FinalCoreResult::ToolsCall{", ".encode()", "ENVELOPE_BYTES", ".len()+4096+", "\"dfmcp.tree-native-capture/1\"", "Digest32::of_bytes(chunk)", "overflow_packet(", "withdraw_unpublished_review("],
         M + "src/tree_harvest_server/runtime.rs": ["modclock;", "modclock_runtime_tests;", "self.withdraw();", "acks.latest()", "work.reserve(&current,32*1024*1024)", "journal::open_private(", "c.authorize(Capability::Query,RiskTier::ReadOnly,&[],Some(area))?;", "nonce(c,self.scope)?", "nonce(&work.reserve(&current,32)?,config.scope)?", "c.budget.max_bytes<32", "self.clock_allows_goal_sample(work,c)?;", "source.require_progress_at_or_after("],
+        M + "src/tree_harvest_server/root_search.rs": ["constMAX_ROOTS:u32=32;", "work.left<allowance+after", "work.reserve(context,allowance)?", "source.fence();", "Capture::decode(capture.bytes())?!=capture", "self.source.registry()!=self.registry", "same_frontier(first,&capture)", "confirmed!=capture", "retain_tick(cause,scanner.high_tick)", "modtests;"],
         M + "src/tree_harvest_server/clock.rs": ["modclock_config_tests;", "DFMCP_ALLOW_UNADMITTED_TREE_CLOCK", "DFMCP_RUN_ALLOW_CLOCK", "DFMCP_RUN_TOKEN", "Target::new(origin)?", "origin.require_capacity(ifmatches!(action,Action::Plan(_)){3}else{2})?;", "CLOCK_ORIGIN_BYTES+6*VIEW_BYTES+GUARD_BYTES+OPERATION_BYTES+CONNECT_BYTES+TREE_LOCAL_BYTES", "clock.prepare_guarded(", "clock.commit_guarded(", "journal.begin_sample(", "journal.consume_uncredited(", "journal.sample(", "before.require_capacity(1)?;", "owner.fence_advancement();"],
         M + "src/tree_harvest_server/clock_presentation.rs": [
             "modtests;", "args[\"scope\"]=json!(\"clock\");", "turn[\"briefing\"][\"clock_advanced\"]=Value::Null;",
@@ -89,6 +91,15 @@ def check(root: Path = ROOT) -> dict:
     for name, tokens in required.items():
         if any(token not in compact[name] for token in tokens):
             raise ValueError(f"tree required boundary missing: {name}")
+    search = compact[M + "src/tree_harvest_server/root_search.rs"]
+    if any(token in search for token in ("source.prepare(", "source.commit(", "source.cancel(", "source.progress(")):
+        raise ValueError("Tree root search may only read candidate captures")
+    if any(token not in compact[M + "src/tree_harvest_server/runtime.rs"] for token in (
+            "modroot_search;", "config.discover_root(", "config.input.root=capture.root;",
+            "root_search::retain_opening_failure(cause,retained_search.as_ref())")):
+        raise ValueError("Tree selection must precede immutable custody and retain opening failures")
+    if "config.has_clock()||config.has_root_search()" not in compact[M + "src/tree_harvest_server.rs"]:
+        raise ValueError("Tree search default must fit its prepaid opening inside the unchanged ceiling")
     server = texts[M + "src/tree_harvest_server.rs"]
     handlers = re.findall(r"pub fn (fortress_\w+)\(", server)
     if len(handlers) != 11 or set(handlers) != set(TOOLS):
@@ -132,7 +143,7 @@ def check(root: Path = ROOT) -> dict:
     if hashlib.sha256(texts["tests/native/tree_harvest/vectors.json"].encode()).hexdigest() != contract["native_vectors_sha256"]:
         raise ValueError("original tree vectors changed")
     rust = [A + "tree_harvest/" + n for n in ("tests.rs", "journal_tests.rs", "rpc_tests.rs", "clock/tests.rs", "journal/clock_origin_tests.rs")]
-    unit = [M + "src/tree_harvest_server/" + n for n in ("server_tests.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "clock_runtime_tests.rs", "project_tests.rs")]
+    unit = [M + "src/tree_harvest_server/" + n for n in ("server_tests.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "clock_runtime_tests.rs", "project_tests.rs", "root_search_tests.rs")]
     integration = [M + "tests/tree_harvest_stdio.rs"]
     actual = {
         "adapter_rust_cases": [name for p in rust for name in re.findall(r"#\[test\]\s*fn (\w+)", texts[p])],
@@ -146,6 +157,38 @@ def check(root: Path = ROOT) -> dict:
     for wrapper in ("scripts/verify.sh", "scripts/qualify_local.sh"):
         if any(name not in texts[wrapper] for name in ("check_tree_harvest.py", "test_tree_harvest_source_inventory.py", "test_tree_harvest_native.py --mutations", "tests/stdio/tree_harvest.py", "tests/stdio/tree_clock_runtime_peer.py")):
             raise ValueError("tree mandatory gate wiring absent")
+    expected_root_selection = {
+        "legacy_schema": "dfmcp.tree-harvest-mcp-development/1",
+        "search_schema": "dfmcp.tree-harvest-search-mcp-development/1",
+        "origin_field": "root",
+        "extent_field": "root_extent",
+        "maximum_roots": 32,
+        "order": "z_then_y_then_x",
+        "recovery_selector": "selected_root",
+        "fresh_selection_selector_allowed": False,
+        "selection_before_root_bound_custody": True,
+        "independent_exact_winner_reread": True,
+        "same_paused_source_and_registry_frontier": True,
+        "full_computed_effect_scope_and_protected_policy_required": True,
+        "hidden_or_incomplete_evidence_is_unknown": True,
+        "negative_scope": "examined host domain at the observed source frontier",
+        "native_search_methods": [
+            "ReadTreeHarvest"
+        ],
+        "complete_opening_work_reserved_before_contact": True,
+        "single_shrinking_wall_deadline": True,
+        "default_byte_work": 536870912,
+        "maximum_byte_work_unchanged": True,
+        "consumed_tick_retained_on_search_failure": True,
+        "observe_or_recovery_reselects": False,
+        "offline_recovery_native_contact": False,
+        "separate_plan_and_commit_required": True,
+        "new_native_protocol": False,
+        "new_public_tool": False,
+        "production_admitted": False
+    }
+    if contract["mcp_consumer"].get("root_selection") != expected_root_selection:
+        raise ValueError("Tree bounded root-selection contract differs")
     expected_clock = {
         "contract": "architecture/tree_clock_v1.json",
         "enabled_by_default": False,

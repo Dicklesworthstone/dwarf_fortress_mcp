@@ -288,6 +288,8 @@
     "crates/dfmcp-mcp/src/workshop_construction_server/tree_material_tests.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/runtime.rs",
+    "crates/dfmcp-mcp/src/tree_harvest_server/root_search.rs",
+    "crates/dfmcp-mcp/src/tree_harvest_server/root_search_tests.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/clock.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/project.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/project_handoff.rs",

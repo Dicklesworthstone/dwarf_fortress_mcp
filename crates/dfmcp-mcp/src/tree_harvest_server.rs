@@ -206,13 +206,16 @@ fn failed(
     e: dfmcp_core::DfmcpError,
     reference: Value,
 ) -> String {
-    packet(
-        operation,
-        session,
-        request,
-        json!({"ok":false,"error":{"code":e.code.as_str(),"message":e.message},"current_goal_available":false,"automatic_redispatch":false}),
-        reference,
-    )
+    let search = if operation == "fortress.open_session" && session.is_none() {
+        runtime::root_search_failure(&e)
+    } else {
+        None
+    };
+    let mut result = json!({"ok":false,"error":{"code":e.code.as_str(),"message":e.message},"current_goal_available":false,"automatic_redispatch":false});
+    if let Some(search) = search {
+        result["root_search"] = search;
+    }
+    packet(operation, session, request, result, reference)
 }
 fn parse_id(raw: &str) -> Result<SessionId> {
     if raw.len() != 32
@@ -296,7 +299,7 @@ pub(super) fn withdraw_unpublished_review(session: Option<SessionId>, retained: 
 }
 #[tool(
     name = "fortress_open_session",
-    description = "Open one isolated tree/1.21 root-predicate obligation. Default offline. Control requires explicit fortress-registry read scope, host-bounded tree/block effect scope, source pins, disposable-fortress permission and fresh journal/ACK custody. An optional independently configured clock requires explicit max_game_ticks (1..1200); its default is zero. Byte-work defaults to 512MiB with a clock, otherwise 256MiB. Opening never designates or advances time."
+    description = "Open one isolated tree/1.21 root-predicate obligation. Default offline. Control requires explicit fortress-registry read scope, host-bounded tree/block effect scope, source pins, disposable-fortress permission and fresh journal/ACK custody. An optional independently configured clock requires explicit max_game_ticks (1..1200); its default is zero. Byte-work defaults to 512MiB with a clock or bounded root search, otherwise 256MiB. A configured search confirms one eligible root before custody and never runs during recovery. Opening never designates or advances time."
 )]
 pub fn fortress_open_session(
     mode: Option<String>,
@@ -318,7 +321,7 @@ pub fn fortress_open_session(
             let config = Config::load()?;
             let budget = WorkBudget {
                 max_wall_millis: max_wall_millis.unwrap_or(60000),
-                max_bytes: max_bytes.unwrap_or(if config.has_clock() {
+                max_bytes: max_bytes.unwrap_or(if config.has_clock() || config.has_root_search() {
                     512 * 1024 * 1024
                 } else {
                     256 * 1024 * 1024

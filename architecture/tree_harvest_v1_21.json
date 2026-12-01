@@ -129,6 +129,8 @@
     "crates/dfmcp-mcp/src/lib.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/runtime.rs",
+    "crates/dfmcp-mcp/src/tree_harvest_server/root_search.rs",
+    "crates/dfmcp-mcp/src/tree_harvest_server/root_search_tests.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/project.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/project_handoff.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/project_tests.rs",
@@ -199,6 +201,36 @@
       "deadline": "inherited original Tree deadline; never renewed",
       "clock_receipt_proves_harvest": false,
       "recovery_restores_control": false
+    },
+    "root_selection": {
+      "legacy_schema": "dfmcp.tree-harvest-mcp-development/1",
+      "search_schema": "dfmcp.tree-harvest-search-mcp-development/1",
+      "origin_field": "root",
+      "extent_field": "root_extent",
+      "maximum_roots": 32,
+      "order": "z_then_y_then_x",
+      "recovery_selector": "selected_root",
+      "fresh_selection_selector_allowed": false,
+      "selection_before_root_bound_custody": true,
+      "independent_exact_winner_reread": true,
+      "same_paused_source_and_registry_frontier": true,
+      "full_computed_effect_scope_and_protected_policy_required": true,
+      "hidden_or_incomplete_evidence_is_unknown": true,
+      "negative_scope": "examined host domain at the observed source frontier",
+      "native_search_methods": [
+        "ReadTreeHarvest"
+      ],
+      "complete_opening_work_reserved_before_contact": true,
+      "single_shrinking_wall_deadline": true,
+      "default_byte_work": 536870912,
+      "maximum_byte_work_unchanged": true,
+      "observe_or_recovery_reselects": false,
+      "offline_recovery_native_contact": false,
+      "separate_plan_and_commit_required": true,
+      "new_native_protocol": false,
+      "new_public_tool": false,
+      "production_admitted": false,
+      "consumed_tick_retained_on_search_failure": true
     }
   },
   "independent_acknowledgement": {
@@ -300,7 +332,18 @@
       "project_tree_budget_narrows_every_allowance_without_renewal",
       "parent_authority_floor_withdraws_tree_offer_and_rejects_older_native_capture",
       "parent_authority_floor_preserves_tree_original_and_cannot_renew_expired_designation",
-      "resource_tree_open_rejects_unbound_policy_or_invalid_floor_before_io"
+      "resource_tree_open_rejects_unbound_policy_or_invalid_floor_before_io",
+      "project_tree_search_recovery_binds_the_selected_root_before_any_original",
+      "tree_search_configuration_preserves_fixed_schema_and_requires_exact_recovery_selection",
+      "tree_search_domains_are_bounded_canonical_and_inside_the_host_ceiling",
+      "tree_search_skips_known_empty_roots_and_confirms_the_first_eligible_capture",
+      "tree_search_unknown_roots_and_incomplete_native_census_never_prove_absence",
+      "tree_search_full_effect_block_and_protected_regions_constrain_ready_trees",
+      "tree_search_source_registry_and_canonical_capture_changes_fail_closed",
+      "tree_search_changed_or_lost_confirmation_never_retries_another_root",
+      "tree_search_prepays_maximum_domain_and_preserves_one_shrinking_deadline",
+      "tree_search_consumed_tick_survives_regression_expiry_and_negative_or_partial_opening",
+      "tree_search_decision_witness_binds_even_unused_host_policy"
     ],
     "rust_stdio_cases": [
       "tree_harvest_server_actual_modern_stdio_positive_negative_and_crash_recovery"
@@ -312,7 +355,13 @@
       "test_production_environment_refused_with_nine_raw_logs",
       "test_stale_tree_worker_tool_and_source_no_writer",
       "test_default_budget_allows_delayed_review_on_original_connection",
-      "test_expired_preparation_does_not_record_or_send_dispatch"
+      "test_expired_preparation_does_not_record_or_send_dispatch",
+      "test_root_search_selects_later_root_and_keeps_original_recovery",
+      "test_root_search_reports_bounded_unknown_and_negative_without_custody",
+      "test_root_search_refuses_changed_frontier_and_winner_without_retry",
+      "test_root_search_recovery_root_mismatch_refuses_without_native_contact",
+      "test_root_search_closed_host_policy_refuses_before_contact",
+      "test_root_search_reserves_complete_domain_before_native_contact"
     ],
     "python_inventory_cases": [
       "test_registered_consumer_and_fixed_source_inventory_agree",

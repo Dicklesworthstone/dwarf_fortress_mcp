@@ -100,7 +100,9 @@ class GameplayCliTests(unittest.TestCase):
                     self.assertIn(b"production", result.stderr.lower())
 
     def test_existing_tree_and_workshop_positive_and_recovery_suites_use_standard_cli(self):
-        for profile, script in (("tree", "tree_harvest.py"), ("workshop", "workshop.py")):
+        for profile, script, expected_tests in (
+            ("tree", "tree_harvest.py", 13), ("workshop", "workshop.py", 9)
+        ):
             with self.subTest(profile=profile):
                 argv = [sys.executable, "-B", str(ROOT / "tests/stdio" / script),
                     "--binary", str(BINARY), "--logs", str(self.directory / (profile + "-raw")),
@@ -110,7 +112,7 @@ class GameplayCliTests(unittest.TestCase):
                 retain(self.directory / profile, result)
                 self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
                 report = json.loads(result.stdout.splitlines()[-1])
-                self.assertEqual(report["tests"], 7)
+                self.assertEqual(report["tests"], expected_tests)
                 for key in ("failed", "errors", "skipped"):
                     self.assertEqual(report[key], 0)
                 self.assertTrue(report["actual_modern_stdio"])

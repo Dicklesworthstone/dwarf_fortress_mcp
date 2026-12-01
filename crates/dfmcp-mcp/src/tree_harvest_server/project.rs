@@ -71,6 +71,11 @@ impl Config {
             &std::env::var(CONFIG)
                 .map_err(|_| denied("resource project Tree configuration is missing"))?,
         )?;
+        // The standalone search increment does not silently widen the parent
+        // template's existing fixed-root relation.
+        if config.has_root_search() {
+            return Err(denied("resource project Tree search requires its selected-root handoff integration"));
+        }
         if config.clock.is_some()
             && config.policy["clock"]["initialize"] != json!(config.input.initialize)
         {
@@ -111,7 +116,7 @@ impl Config {
     pub(crate) fn project_identity(&self) -> Digest32 {
         let mut policy = self.policy.clone();
         if let Some(object) = policy.as_object_mut() {
-            for field in ["initialize", "acknowledged", "recovery_generation"] {
+            for field in ["initialize", "acknowledged", "recovery_generation", "selected_root"] {
                 object.remove(field);
             }
             if let Some(clock) = object.get_mut("clock").and_then(Value::as_object_mut) {
@@ -136,6 +141,9 @@ impl Config {
     pub(crate) fn project_root(&self) -> [u32; 3] {
         self.input.root
     }
+    pub(crate) fn project_root_search_domain(&self) -> Option<([u32; 3], [u32; 3])> {
+        self.root_search.as_ref().map(|domain| (domain.origin, domain.extent))
+    }
     pub(crate) fn project_deadline_tick(&self) -> Option<u64> {
         self.project_deadline
     }
@@ -156,6 +164,9 @@ impl Config {
             return Err(denied(
                 "project Tree recovery requires existing original custody",
             ));
+        }
+        if self.root_search.is_some() && reference.get("selected_root") != Some(&json!(self.input.root)) {
+            return Err(denied("Tree restart selected_root differs from the parent checkpoint"));
         }
         if self.external != Some(pin(&reference["acknowledged"])?) {
             return Err(denied(
