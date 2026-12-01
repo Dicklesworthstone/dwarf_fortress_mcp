@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Find source-qualified fallback routes
+
+The weighted-route query can avoid exact generation-bound vertices and
+revision-bound edges, with constrained witnesses, complete source validation
+and bounded output. See
+[implementation and verification scope](IMPLEMENTATION_STATUS.d/2026-12-01-weighted-route-exclusions.md).
+
 ## Unreleased — Continue Tree discovery with exact source and readiness
 
 Paged searches require their previous anchor, distinguish incomplete eligibility

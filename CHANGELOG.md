@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Route around selected vertices and relationships
+
+Weighted graph queries now accept bounded, source-verified exclusions and
+return witnessed alternatives while keeping excluded objects distinct from
+unreachable ones. See
+[fallback-route behavior](CHANGELOG.d/2026-12-01-weighted-route-exclusions.md).
+
 ## Unreleased — Resume Tree searches and narrow their effect handoff
 
 Tree discovery now requires source-bound continuation, reports unknown readiness

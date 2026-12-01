@@ -379,3 +379,171 @@ fn weighted_routes_have_closed_grammar_and_additive_discovery() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn route_exclusions_return_a_complete_fallback_without_reclassifying_excluded_vertices() -> TestResult {
+    let (source, context) = fixture();
+    let before = source.canonical_bytes();
+    let ordinary = execute(&source, &context, &request())?;
+    for empty in [json!({}), json!({"vertices":[],"edges":[]})] {
+        let mut query = request();
+        query["query"]["avoid"] = empty;
+        assert_eq!(execute(&source, &context, &query)?, ordinary);
+    }
+    let mut query = request();
+    query["query"]["targets"] = json!([{"entity_id":"4","generation":1}]);
+    query["query"]["avoid"] = json!({"vertices":[{"entity_id":"2","generation":1}]});
+    let result = execute(&source, &context, &query)?;
+    assert_eq!(result["paths"][0]["vertices"], json!(["1","4"]));
+    assert_eq!(result["paths"][0]["total_cost"], 9);
+    assert_eq!(result["reachable_vertices"], 2);
+    assert_eq!(result["unreachable_vertices"], 3);
+    assert_eq!(result["excluded_vertices"], 1);
+    assert_eq!(result["avoid"]["vertices"], json!([{"entity_id":"2","generation":1,"revision":2}]));
+    assert_eq!(result["coverage"]["excluded_vertices_are_unreachable"], false);
+    assert_eq!(result["model"]["exclusion_basis"], "caller_requested_constraints");
+    assert_eq!(result["model"]["hazard_status_proven"], false);
+    assert_eq!(result["model"]["native_walkability_proven"], false);
+    assert_eq!(result["coverage"]["all_selected_edge_costs_qualified"], true);
+    assert_eq!(result["mutation_dispatched"], false);
+    assert_ne!(result["witness"]["projection_digest"], ordinary["witness"]["projection_digest"]);
+    query["query"]["avoid"]["edges"] =
+        json!([{"edge_id":EdgeId::new(1).to_string(),"revision":1}]);
+    let blocked = execute(&source, &context, &query)?;
+    assert_eq!(blocked["paths"][0]["status"], "unreachable_in_projection");
+    assert_eq!(blocked["unreachable"], json!(["4"]));
+    assert_eq!(blocked["paths"][0]["total_cost"], Value::Null);
+    assert_eq!(source.canonical_bytes(), before);
+    Ok(())
+}
+
+#[test]
+fn route_exclusions_bind_revision_and_normalize_order_in_both_directions() -> TestResult {
+    let (source, context) = fixture();
+    let mut query = request();
+    query["query"]["avoid"] = json!({
+        "vertices":[{"entity_id":"6","generation":1},{"entity_id":"5","generation":1}],
+        "edges":[{"edge_id":EdgeId::new(5).to_string(),"revision":1},
+            {"edge_id":EdgeId::new(4).to_string(),"revision":1}]
+    });
+    query["query"]["targets"] = json!([{"entity_id":"4","generation":1}]);
+    let result = execute(&source, &context, &query)?;
+    assert_eq!(result["paths"][0]["total_cost"], 9);
+    query["query"]["avoid"]["vertices"].as_array_mut().ok_or("vertices missing")?.reverse();
+    query["query"]["avoid"]["edges"].as_array_mut().ok_or("edges missing")?.reverse();
+    assert_eq!(execute(&source, &context, &query)?, result);
+    query["query"]["roots"] = json!([{"entity_id":"4","generation":1}]);
+    query["query"]["targets"] = json!([{"entity_id":"1","generation":1}]);
+    query["query"]["direction"] = json!("incoming");
+    let reversed = execute(&source, &context, &query)?;
+    assert_eq!(reversed["paths"][0]["vertices"], json!(["4","1"]));
+    assert_eq!(reversed["paths"][0]["edges"][0]["edge_id"], EdgeId::new(1).to_string());
+    query["query"]["avoid"]["edges"][0]["revision"] = json!(99);
+    assert_eq!(execute(&source, &context, &query).map_err(|error| error.code),
+        Err(ErrorCode::Conflict));
+    Ok(())
+}
+
+#[test]
+fn route_exclusions_refuse_invalid_constraints_and_keep_original_raw_grammar_closed() -> TestResult {
+    let (source, context) = fixture();
+    let edge = json!({"edge_id":EdgeId::new(4).to_string(),"revision":1});
+    let vertex = json!({"entity_id":"2","generation":1});
+    for avoid in [
+        Value::Null,
+        json!({"vertices":null}), json!({"edges":null}), json!({"unknown":[]}),
+        json!({"vertices":[{"entity_id":"2","generation":0}]}),
+        json!({"vertices":[{"entity_id":"0","generation":1}]}),
+        json!({"vertices":[{"entity_id":"02","generation":1}]}),
+        json!({"vertices":[{"entity_id":"99","generation":1}]}),
+        json!({"vertices":[{"entity_id":"1","generation":1}]}),
+        json!({"vertices":[{"entity_id":"4","generation":1}]}),
+        json!({"vertices":[vertex.clone(),vertex.clone()]}),
+        json!({"vertices":vec![vertex.clone();65]}),
+        json!({"edges":[edge.clone(),edge.clone()]}),
+        json!({"edges":vec![edge;65]}),
+        json!({"edges":[{"edge_id":"4","revision":1}]}),
+        json!({"edges":[{"edge_id":"0000000000000000000000000000000A","revision":1}]}),
+        json!({"edges":[{"edge_id":EdgeId::NIL.to_string(),"revision":1}]}),
+        json!({"edges":[{"edge_id":EdgeId::new(99).to_string(),"revision":1}]}),
+        json!({"edges":[{"edge_id":EdgeId::new(4).to_string(),"revision":-1}]}),
+        json!({"edges":[{"edge_id":EdgeId::new(4).to_string(),"revision":1,"cost":0}]}),
+    ] {
+        let mut query = request();
+        query["query"]["targets"] = json!([{"entity_id":"4","generation":1}]);
+        query["query"]["avoid"] = avoid;
+        assert_eq!(execute(&source, &context, &query).map_err(|error| error.code),
+            Err(ErrorCode::InvalidRequest), "accepted {query}");
+    }
+    let duplicate = r#"{"schema":"dfmcp.query/1","query":{"kind":"weighted_routes","roots":[{"entity_id":"1","generation":1}],"edge_kinds":["uses"],"cost_field":"cost","avoid":{"edges":[{"edge_id":"00000000000000000000000000000004","revision":1,"revision":2}]}}}"#;
+    assert!(serde_json::from_str::<Envelope>(duplicate).is_err());
+    let mut other_kind = source.clone();
+    other_kind.graph.edges.get_mut(&EdgeId::new(4)).ok_or("edge missing")?.kind = EdgeKind::Requires;
+    other_kind.refresh_hash();
+    let mut current = context.clone();
+    current.anchor = other_kind.anchor();
+    let mut query = request();
+    query["query"]["avoid"] = json!({"edges":[{"edge_id":EdgeId::new(4).to_string(),"revision":1}]});
+    assert_eq!(execute(&other_kind, &current, &query).map_err(|error| error.code),
+        Err(ErrorCode::InvalidRequest));
+    Ok(())
+}
+
+#[test]
+fn route_exclusions_do_not_bypass_cost_qualification_authority_or_complete_output_bounds() -> TestResult {
+    let (mut source, mut context) = fixture();
+    let mut query = request();
+    query["query"]["avoid"] = json!({"vertices":[{"entity_id":"2","generation":1}],
+        "edges":[{"edge_id":EdgeId::new(4).to_string(),"revision":1}]});
+    query["query"]["targets"] = json!([{"entity_id":"4","generation":1}]);
+    let baseline = execute(&source, &context, &query)?;
+    let bytes = serde_json::to_vec(&baseline)?.len() as u64;
+    assert_eq!(execute_with_output_budget(&source, &context, &query, bytes)?, baseline);
+    assert_eq!(execute_with_output_budget(&source, &context, &query, bytes-1)
+        .map_err(|error| error.code), Err(ErrorCode::BudgetExceeded));
+    let mut denied = context.clone();
+    denied.grants.clear();
+    assert_eq!(execute(&source, &denied, &query).map_err(|error| error.code),
+        Err(ErrorCode::CapabilityDenied));
+    denied = context.clone();
+    denied.cancellation_requested = true;
+    assert!(execute(&source, &denied, &query).is_err());
+    denied = context.clone();
+    denied.budget.max_entities = 10;
+    assert_eq!(execute(&source, &denied, &query).map_err(|error| error.code),
+        Err(ErrorCode::BudgetExceeded));
+    source.graph.edges.get_mut(&EdgeId::new(4)).ok_or("edge missing")?
+        .fields.get_mut("cost").ok_or("cost missing")?
+        .presence = Some(FactPresence::Unknown("no cost evidence".to_owned()));
+    source.refresh_hash();
+    context.anchor = source.anchor();
+    assert_eq!(execute(&source, &context, &query).map_err(|error| error.code),
+        Err(ErrorCode::PreconditionsFailed));
+    Ok(())
+}
+
+#[test]
+fn retained_exclusion_handles_bind_the_selected_source_while_grants_remain_current() -> TestResult {
+    let (before, context) = fixture();
+    let mut query = request();
+    query["query"]["targets"] = json!([{"entity_id":"4","generation":1}]);
+    query["query"]["avoid"] = json!({"vertices":[{"entity_id":"2","generation":1}],
+        "edges":[{"edge_id":EdgeId::new(4).to_string(),"revision":1}]});
+    let mut after = before.clone();
+    after.tick = GameTick(20);
+    after.cursor.sequence += 1;
+    after.graph.entities.get_mut(&EntityId::new(2)).ok_or("vertex missing")?.generation += 1;
+    after.graph.edges.get_mut(&EdgeId::new(4)).ok_or("edge missing")?.revision += 1;
+    after.refresh_hash();
+    let mut current = context.clone();
+    current.anchor = after.anchor();
+    assert_eq!(execute(&after, &current, &query).map_err(|error| error.code),
+        Err(ErrorCode::Conflict));
+    let retained = execute_laboratory_source(&before, &current, &query, 60_000)?;
+    assert_eq!(retained["anchor"], anchor_json(before.anchor()));
+    assert_eq!(retained["paths"][0]["total_cost"], 9);
+    current.grants[0].expires_at_tick = Some(GameTick(10));
+    assert_eq!(execute_laboratory_source(&before, &current, &query, 60_000)
+        .map_err(|error| error.code), Err(ErrorCode::CapabilityDenied));
+    Ok(())
+}

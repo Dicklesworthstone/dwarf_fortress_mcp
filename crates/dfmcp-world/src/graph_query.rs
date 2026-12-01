@@ -43,8 +43,9 @@ pub use scheduling::{
 
 mod weighted_routes;
 pub use weighted_routes::{
-    WEIGHTED_ROUTE_POLICY, WeightedRoutePath, WeightedRouteQuery, WeightedRouteRecord,
-    WeightedRoutes, shortest_routes, shortest_routes_with_check,
+    MAX_ROUTE_EXCLUSIONS, WEIGHTED_ROUTE_POLICY, WeightedRouteExclusions, WeightedRoutePath,
+    WeightedRouteQuery, WeightedRouteRecord, WeightedRoutes, shortest_routes,
+    shortest_routes_avoiding, shortest_routes_avoiding_with_check, shortest_routes_with_check,
 };
 
 const MAX_VERTICES: usize = 100_000;

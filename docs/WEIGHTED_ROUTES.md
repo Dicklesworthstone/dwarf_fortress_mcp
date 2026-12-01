@@ -126,6 +126,79 @@ mutation authority is created. Live profiles keep their own discovery and
 history allowlists; this addition does not claim universal live-profile
 support or native cost coverage.
 
+## Request an observed fallback route
+
+The optional `avoid` object constrains the existing route analysis without
+changing the observed world or authorizing movement. It accepts up to 64
+`vertices` and 64 `edges`. Copy vertex IDs/generations and edge IDs/revisions
+from the same selected observation:
+
+```json
+{
+  "schema": "dfmcp.query/1",
+  "query": {
+    "kind": "weighted_routes",
+    "edge_kinds": ["uses"],
+    "cost_field": "haul_cost",
+    "roots": [{"entity_id": "10", "generation": 1}],
+    "targets": [{"entity_id": "42", "generation": 1}],
+    "avoid": {
+      "vertices": [{"entity_id": "23", "generation": 2}],
+      "edges": [{
+        "edge_id": "00000000000000000000000000000007",
+        "revision": 4
+      }]
+    }
+  }
+}
+```
+
+An excluded vertex and every incident traversal are removed from the candidate
+routes. An excluded edge removes only that exact edge, preserving parallel
+edges and the selected direction. Incoming queries still follow source edges
+in reverse and apply the same exclusion identities. The result is the
+least-cost route under the existing cost/hop/source/parent/edge tie policy
+after these explicit constraints.
+
+Both lists require distinct known handles. Vertex generations must be positive.
+Edge IDs use the existing 32-digit lowercase hexadecimal representation;
+revision must equal the observed revision and the edge must belong to a
+requested edge kind. Missing handles, stale versions, duplicate IDs and
+excluded roots or explicit targets refuse the complete request. A retained
+query resolves exclusions in its exact historical source while current Query
+authority remains mandatory.
+
+Exclusions cannot bypass complete-source admission or cost qualification:
+every originally selected-kind edge still needs its source-qualified cost,
+including excluded edges and edges incident to an excluded vertex. Original
+source bounds, cancellation/deadline checks, checked route arithmetic and
+whole-result publication remain in force. Additional exclusion validation,
+commitment and per-arc lookup work are charged. No omitted source is treated
+as a valid zero-cost connection.
+
+Nonempty constraints add canonical `avoid` handles and separate
+`excluded_vertices`/`excluded_edges` counts of explicitly named handles to the
+response. Incident arcs removed by a vertex constraint do not add to the edge
+handle count. Excluded vertices do not appear in reachable records or in the unreachable set.
+`model.routing_domain` identifies the constrained projection;
+`model.exclusion_basis` is `caller_requested_constraints`, and
+`model.hazard_status_proven` remains false. An unreachable target has no
+route in that constrained observed graph only. Avoidance does not prove
+that a named corridor is dangerous, that the remaining route is safe or
+walkable, or that unobserved alternatives are absent.
+
+The projection and decision commitments bind the normalized exclusion
+identities and versions, including a constraint on an otherwise unused edge.
+Reordering an exclusion list does not alter the answer or witness.
+Omitting `avoid`, using `{}`, or supplying two empty lists preserves
+the original response shape, work units and witness bytes.
+
+The additive core APIs `shortest_routes_avoiding` and
+`shortest_routes_avoiding_with_check` take `WeightedRouteExclusions`
+alongside the unchanged `WeightedRouteQuery`. The original APIs delegate
+with empty exclusions. This is a bounded constrained shortest-path query,
+not enumeration of all alternative paths.
+
 ## Verification scope
 
 `crates/dfmcp-world/tests/weighted_routes.rs` checks the real implementation
@@ -142,5 +215,12 @@ source/output/work limits, cancellation, restored-clock authorization, schema
 composition and duplicate raw keys. Public laboratory regression sources cover
 facade reachability, retained generations and current grants. Executed
 component and full-facade evidence are recorded separately in the status file.
+
+Fallback-route regressions add an independent exhaustive simple-path oracle
+over small directed graphs and their vertex/edge exclusion subsets, plus
+incoming/parallel/zero-cost routes, stale handles, exclusion ordering,
+complete-source and output refusal, cancellation and retained-source
+authorization. These test sources do not themselves establish execution or
+native qualification; current run results belong in the implementation status.
 
 Owning bead: `df-franken-storage-mvcc-54h.4.3`.

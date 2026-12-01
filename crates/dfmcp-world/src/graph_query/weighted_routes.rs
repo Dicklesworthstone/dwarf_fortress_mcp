@@ -17,6 +17,8 @@ use crate::{Fact, FactSource, Value};
 
 pub const WEIGHTED_ROUTE_POLICY: &str = "observed-weighted-routes-cost-hops-source-parent-edge/1";
 const MAX_ROOTS: usize = 64;
+/// Maximum individually named vertices or edges excluded from one analysis.
+pub const MAX_ROUTE_EXCLUSIONS: usize = 64;
 const MAX_FIELD_BYTES: usize = 128;
 const MAX_SOURCE_NAME_BYTES: usize = 256;
 
@@ -31,6 +33,24 @@ pub struct WeightedRouteQuery {
     /// Outgoing follows stored edges; Incoming reverses them. Undirected refuses.
     pub direction: GraphDirection,
     pub cost_field: String,
+}
+
+/// Explicit caller constraints over the exact observed graph. These are not
+/// claims that the excluded objects are unsafe, absent, or physically blocked.
+/// Both lists must contain distinct stable IDs with their observed versions.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WeightedRouteExclusions {
+    /// Entity ID and positive generation. Sources may not be excluded.
+    pub vertices: Vec<(EntityId, u32)>,
+    /// Edge ID and exact revision. Each edge must belong to a selected kind.
+    pub edges: Vec<(EdgeId, u64)>,
+}
+
+impl WeightedRouteExclusions {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.vertices.is_empty() && self.edges.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,8 +83,9 @@ pub struct WeightedRoutes {
     pub direction: GraphDirection,
     /// Reachable vertices in stable identity order, not settlement order.
     pub entries: Vec<WeightedRouteRecord>,
-    /// Observed vertices outside every selected source's reachable set. This
-    /// proves no path only in this projection, never in the complete game.
+    /// Eligible observed vertices outside every selected source's reachable
+    /// set. Explicitly excluded vertices are omitted, not declared unreachable.
+    /// This proves no path only in this projection, never in the complete game.
     pub unreachable: Vec<EntityId>,
     pub witness: GraphWitness,
 }
@@ -231,7 +252,11 @@ struct Run<F> {
 
 impl<F: FnMut() -> Result<()>> Run<F> {
     fn charge(&mut self) -> Result<()> {
-        self.index.charge(1)?;
+        self.charge_units(1)
+    }
+
+    fn charge_units(&mut self, units: u64) -> Result<()> {
+        self.index.charge(units)?;
         if self.index.work >= self.next_check {
             (self.check)()?;
             self.next_check = self.index.work + 128;
@@ -314,6 +339,43 @@ pub fn shortest_routes_with_check<F: FnMut() -> Result<()>>(
     scope_digest: Digest32,
     query: &WeightedRouteQuery,
     budget: GraphBudget,
+    check: F,
+) -> Result<WeightedRoutes> {
+    shortest_routes_avoiding_with_check(
+        snapshot,
+        scope_digest,
+        query,
+        &WeightedRouteExclusions::default(),
+        budget,
+        check,
+    )
+}
+
+/// Compute a fallback route forest without the named observed vertices/edges.
+/// Exclusions are bounded, version-checked constraints, not authority or hazard
+/// evidence. Empty exclusions preserve the original result and witness bytes.
+pub fn shortest_routes_avoiding(
+    snapshot: &WorldSnapshot,
+    scope_digest: Digest32,
+    query: &WeightedRouteQuery,
+    exclusions: &WeightedRouteExclusions,
+    budget: GraphBudget,
+) -> Result<WeightedRoutes> {
+    shortest_routes_avoiding_with_check(snapshot, scope_digest, query, exclusions, budget, || {
+        Ok(())
+    })
+}
+
+/// Like `shortest_routes_with_check`, with at most 64 excluded vertices and
+/// 64 excluded edges. All selected-kind costs still require qualification,
+/// including excluded and incident edges. Source admission cannot be bypassed
+/// with an exclusion. Excluded vertices are neither reached nor unreachable.
+pub fn shortest_routes_avoiding_with_check<F: FnMut() -> Result<()>>(
+    snapshot: &WorldSnapshot,
+    scope_digest: Digest32,
+    query: &WeightedRouteQuery,
+    exclusions: &WeightedRouteExclusions,
+    budget: GraphBudget,
     mut check: F,
 ) -> Result<WeightedRoutes> {
     check()?;
@@ -330,6 +392,13 @@ pub fn shortest_routes_with_check<F: FnMut() -> Result<()>>(
     }
     if query.roots.len() > MAX_ROOTS {
         return Err(budget_error("weighted routes exceed 64 source IDs"));
+    }
+    if exclusions.vertices.len() > MAX_ROUTE_EXCLUSIONS
+        || exclusions.edges.len() > MAX_ROUTE_EXCLUSIONS
+    {
+        return Err(budget_error(
+            "weighted routes exceed 64 vertex or edge exclusions",
+        ));
     }
     let index = Index::build(snapshot, &query.edge_kinds, budget)?;
     check()?;
@@ -355,6 +424,59 @@ pub fn shortest_routes_with_check<F: FnMut() -> Result<()>>(
     }
 
     let selected: BTreeSet<_> = query.edge_kinds.iter().collect();
+    let mut avoided_vertices = BTreeMap::new();
+    let mut avoided_nodes = vec![false; run.index.ids.len()];
+    for &(id, generation) in &exclusions.vertices {
+        run.charge()?;
+        if id == EntityId::NIL || generation == 0 {
+            return Err(invalid(
+                "route exclusions require nonzero entity IDs and generations",
+            ));
+        }
+        let node = run.index.ordinals.get(&id).copied().ok_or_else(|| {
+            invalid("excluded route vertex is absent from the authorized projection")
+        })?;
+        if run.index.versions[node].0 != generation {
+            return Err(DfmcpError::new(
+                ErrorCode::Conflict,
+                "excluded route vertex generation changed",
+            ));
+        }
+        if roots.binary_search(&id).is_ok() {
+            return Err(invalid("a weighted route source cannot also be excluded"));
+        }
+        if avoided_vertices.insert(id, generation).is_some() {
+            return Err(invalid(
+                "route vertex exclusions must name distinct entities",
+            ));
+        }
+        avoided_nodes[node] = true;
+    }
+    let mut avoided_edges = BTreeMap::new();
+    for &(id, revision) in &exclusions.edges {
+        run.charge()?;
+        let edge = snapshot.graph.edges.get(&id).ok_or_else(|| {
+            invalid("excluded route edge is absent from the authorized projection")
+        })?;
+        if id == EdgeId::NIL || !selected.contains(&edge.kind) {
+            return Err(invalid(
+                "excluded route edges must have nonzero IDs and selected kinds",
+            ));
+        }
+        if edge.revision != revision {
+            return Err(DfmcpError::new(
+                ErrorCode::Conflict,
+                "excluded route edge revision changed",
+            ));
+        }
+        if avoided_edges.insert(id, revision).is_some() {
+            return Err(invalid("route edge exclusions must name distinct edges"));
+        }
+    }
+    // One indexed vertex check and a bounded ordered edge lookup per arc.
+    // Empty exclusions add no work units to the established witness.
+    let exclusion_lookup_work = u64::from(!avoided_vertices.is_empty())
+        + u64::from(usize::BITS - avoided_edges.len().leading_zeros());
     let mut weights = BTreeMap::new();
     let mut projection = Vec::new();
     put_str(&mut projection, "dfmcp-weighted-route-projection/1");
@@ -375,6 +497,21 @@ pub fn shortest_routes_with_check<F: FnMut() -> Result<()>>(
         projection.extend_from_slice(&id.get().to_be_bytes());
         put_u64(&mut projection, weight);
         put_bytes(&mut projection, &fact.canonical_bytes());
+    }
+    if !exclusions.is_empty() {
+        put_str(&mut projection, "dfmcp-weighted-route-exclusions/1");
+        put_u64(&mut projection, avoided_vertices.len() as u64);
+        for (&id, &generation) in &avoided_vertices {
+            run.charge()?;
+            put_u64(&mut projection, id.get());
+            put_u32(&mut projection, generation);
+        }
+        put_u64(&mut projection, avoided_edges.len() as u64);
+        for (&id, &revision) in &avoided_edges {
+            run.charge()?;
+            projection.extend_from_slice(&id.get().to_be_bytes());
+            put_u64(&mut projection, revision);
+        }
     }
     run.index.projection_digest = Digest32::of_bytes(&projection);
     if query.direction == GraphDirection::Incoming {
@@ -410,6 +547,12 @@ pub fn shortest_routes_with_check<F: FnMut() -> Result<()>>(
         for offset in 0..run.index.outgoing[node].len() {
             run.arc()?;
             let arc = run.index.outgoing[node][offset];
+            if exclusion_lookup_work != 0 {
+                run.charge_units(exclusion_lookup_work)?;
+                if avoided_nodes[arc.target] || avoided_edges.contains_key(&arc.edge) {
+                    continue;
+                }
+            }
             let weight = weights
                 .get(&arc.edge)
                 .copied()
@@ -472,6 +615,10 @@ pub fn shortest_routes_with_check<F: FnMut() -> Result<()>>(
         run.charge()?;
         let id = run.index.ids[node];
         put_u64(&mut decisions, id.get());
+        if avoided_nodes[node] {
+            decisions.push(2);
+            continue;
+        }
         let Some(label) = label else {
             decisions.push(0);
             unreachable.push(id);

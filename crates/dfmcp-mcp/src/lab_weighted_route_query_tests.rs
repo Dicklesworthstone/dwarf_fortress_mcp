@@ -227,3 +227,71 @@ fn lab_weighted_routes_refuse_duplicate_raw_selectors_and_complete_packet_overfl
     );
     Ok(())
 }
+
+#[test]
+fn lab_route_exclusions_reach_fallback_paths_without_touching_prepared_work() -> TestResult {
+    let _serial = crate::test_serial();
+    let (session_id, source) = fixture()?;
+    let plan = parsed(&crate::agent_facade::fortress_plan(
+        Some(session_id.clone()), Some("retain reviewed pause change".to_owned()),
+        Some(false), None, None, None,
+    ))?;
+    assert_eq!(plan["ok"], true, "{plan}");
+    let mut selection = request(None);
+    selection["request"]["query"]["avoid"] = json!({
+        "edges":[{"edge_id":EdgeId::new(4).to_string(),"revision":1}]
+    });
+    let fallback = query(&session_id, selection)?;
+    assert_eq!(fallback["ok"], true, "{fallback}");
+    assert_eq!(fallback["paths"][0]["vertices"], json!(["1","4"]));
+    assert_eq!(fallback["paths"][0]["total_cost"], 9);
+    assert_eq!(fallback["excluded_edges"], 1);
+    assert_eq!(fallback["model"]["hazard_status_proven"], false);
+    assert_eq!(fallback["agent_turn"]["active_work"]["pending_plans"][0]["plan_digest"],
+        plan["plan_digest"]);
+    let session = resolve_session(Some(session_id))?;
+    assert_eq!(session.lock().map_err(|_| "session poisoned")?.adapter.snapshot(), &source);
+    Ok(())
+}
+
+#[test]
+fn lab_retained_route_exclusions_keep_original_versions_and_current_authority() -> TestResult {
+    let _serial = crate::test_serial();
+    let (session_id, before) = fixture()?;
+    let session = resolve_session(Some(session_id.clone()))?;
+    let after = {
+        let mut guard = session.lock().map_err(|_| "session poisoned")?;
+        remember_version(&mut guard);
+        let mut source = guard.adapter.snapshot().clone();
+        source.tick = GameTick(20);
+        source.cursor = source.cursor.checked_next().ok_or("cursor exhausted")?;
+        source.graph.edges.get_mut(&EdgeId::new(4)).ok_or("edge missing")?.revision += 1;
+        source.refresh_hash();
+        guard.adapter.inject_snapshot(source.clone())?;
+        source
+    };
+    let with_constraint = |at| {
+        let mut selection = request(at);
+        selection["request"]["query"]["avoid"] = json!({
+            "edges":[{"edge_id":EdgeId::new(4).to_string(),"revision":1}]
+        });
+        selection
+    };
+    refusal(&query(&session_id, with_constraint(None))?, "conflict");
+    let history = query(&session_id, with_constraint(Some(before.state_hash)))?;
+    assert_eq!(history["ok"], true, "{history}");
+    assert_eq!(history["paths"][0]["vertices"], json!(["1","4"]));
+    assert_eq!(history["anchor"], anchor_json(&before.anchor()));
+    assert_eq!(history["current_anchor"], anchor_json(&after.anchor()));
+    assert_eq!(history["historical"], true);
+    {
+        let mut guard = session.lock().map_err(|_| "session poisoned")?;
+        for grant in &mut guard.grants {
+            if grant.capability == Capability::Query {
+                grant.expires_at_tick = Some(before.tick);
+            }
+        }
+    }
+    refusal(&query(&session_id, with_constraint(Some(before.state_hash)))?, "capability_denied");
+    Ok(())
+}

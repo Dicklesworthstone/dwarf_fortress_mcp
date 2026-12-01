@@ -5,12 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use dfmcp_core::{
-    Capability, DfmcpError, Digest32, EntityId, ErrorCode, OperationContext, Result, RiskTier,
+    Capability, DfmcpError, Digest32, EdgeId, EntityId, ErrorCode, OperationContext, Result,
+    RiskTier,
 };
 use dfmcp_world::WorldSnapshot;
 use dfmcp_world::graph_query::{
-    GraphBudget, GraphDirection, WEIGHTED_ROUTE_POLICY, WeightedRouteQuery,
-    shortest_routes_with_check,
+    GraphBudget, GraphDirection, MAX_ROUTE_EXCLUSIONS, WEIGHTED_ROUTE_POLICY,
+    WeightedRouteExclusions, WeightedRouteQuery, shortest_routes_avoiding_with_check,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -42,6 +43,8 @@ enum Request {
         direction: Direction,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         targets: Vec<EntityRef>,
+        #[serde(default, skip_serializing_if = "Avoid::is_empty")]
+        avoid: Avoid,
     },
 }
 
@@ -67,6 +70,46 @@ impl Direction {
 struct EntityRef {
     entity_id: String,
     generation: u32,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Avoid {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    vertices: Vec<EntityRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    edges: Vec<EdgeRef>,
+}
+
+impl Avoid {
+    fn is_empty(&self) -> bool {
+        self.vertices.is_empty() && self.edges.is_empty()
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct EdgeRef {
+    edge_id: String,
+    revision: u64,
+}
+
+fn excluded_edge_id(raw: &str) -> Result<EdgeId> {
+    if raw.len() != 32
+        || !raw
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(invalid(
+            "excluded route edge IDs require 32 lowercase hexadecimal digits",
+        ));
+    }
+    let id = u128::from_str_radix(raw, 16)
+        .map_err(|_| invalid("invalid excluded route edge ID"))?;
+    if id == 0 {
+        return Err(invalid("excluded route edge IDs must be nonzero"));
+    }
+    Ok(EdgeId::new(id))
 }
 
 fn invalid(message: &str) -> DfmcpError {
@@ -205,10 +248,21 @@ fn execute_at_source(
         cost_field,
         direction,
         targets,
+        avoid,
     } = envelope.query;
     if roots.is_empty() || roots.len() > 64 || targets.len() > 64 || edge_kinds.is_empty() {
         return Err(invalid(
             "weighted routes require 1..64 roots, explicit edge kinds and at most 64 targets",
+        ));
+    }
+    if avoid.vertices.len() > MAX_ROUTE_EXCLUSIONS || avoid.edges.len() > MAX_ROUTE_EXCLUSIONS {
+        return Err(invalid(
+            "weighted routes accept at most 64 excluded vertices and 64 edges",
+        ));
+    }
+    if avoid.vertices.iter().any(|vertex| vertex.generation == 0) {
+        return Err(invalid(
+            "excluded route vertices require positive generations",
         ));
     }
     let edge_kinds = bounded_names(edge_kinds, 32)?;
@@ -229,6 +283,39 @@ fn execute_at_source(
     work.check()?;
     let roots = resolve_refs(snapshot, roots)?;
     let targets = resolve_refs(snapshot, targets)?;
+    let avoided_vertices = resolve_refs(snapshot, avoid.vertices)?;
+    if avoided_vertices
+        .keys()
+        .any(|id| roots.contains_key(id) || targets.contains_key(id))
+    {
+        return Err(invalid(
+            "route roots and explicit targets cannot also be excluded",
+        ));
+    }
+    let mut avoided_edges = BTreeMap::new();
+    for edge in avoid.edges {
+        let id = excluded_edge_id(&edge.edge_id)?;
+        if avoided_edges.insert(id, edge.revision).is_some() {
+            return Err(invalid("route edge exclusions must name distinct edges"));
+        }
+    }
+    let exclusions = WeightedRouteExclusions {
+        vertices: avoided_vertices
+            .keys()
+            .map(|id| {
+                snapshot
+                    .graph
+                    .entities
+                    .get(id)
+                    .map(|entity| (*id, entity.generation))
+                    .ok_or_else(|| invalid("excluded route vertex disappeared"))
+            })
+            .collect::<Result<_>>()?,
+        edges: avoided_edges
+            .iter()
+            .map(|(&id, &revision)| (id, revision))
+            .collect(),
+    };
     let query = WeightedRouteQuery {
         roots: roots.keys().copied().collect(),
         edge_kinds: kinds,
@@ -249,10 +336,17 @@ fn execute_at_source(
         }))
         .map_err(|_| invalid("weighted route scope cannot be encoded"))?,
     );
-    let analysis = shortest_routes_with_check(snapshot, scope, &query, graph_budget, || {
-        work.check()?;
-        check()
-    })?;
+    let analysis = shortest_routes_avoiding_with_check(
+        snapshot,
+        scope,
+        &query,
+        &exclusions,
+        graph_budget,
+        || {
+            work.check()?;
+            check()
+        },
+    )?;
     let maximum = context
         .budget
         .max_bytes
@@ -396,7 +490,7 @@ fn execute_at_source(
         paths.push(row);
     }
     let witness = &analysis.witness;
-    let payload = json!({
+    let mut payload = json!({
         "schema":"dfmcp.query.result/1", "kind":"weighted_routes",
         "analysis_schema":"dfmcp.weighted-routes/1",
         "anchor":anchor_json(snapshot.anchor()), "policy":WEIGHTED_ROUTE_POLICY,
@@ -423,6 +517,24 @@ fn execute_at_source(
             "examined_arcs":witness.examined_arcs,"work_units":witness.work_units,
             "source_structure_work_units":work.work,"total_charged_work_units":render_work}
     });
+    if !exclusions.is_empty() {
+        payload["avoid"] = json!({
+            "vertices":avoided_vertices.into_values().collect::<Vec<_>>(),
+            "edges":avoided_edges.into_iter().map(|(id, revision)| {
+                json!({"edge_id":id.to_string(),"revision":revision})
+            }).collect::<Vec<_>>()
+        });
+        payload["excluded_vertices"] = json!(exclusions.vertices.len());
+        payload["excluded_edges"] = json!(exclusions.edges.len());
+        payload["model"]["routing_domain"] =
+            json!("observed_projection_after_requested_exclusions");
+        payload["model"]["exclusion_basis"] = json!("caller_requested_constraints");
+        payload["model"]["hazard_status_proven"] = json!(false);
+        payload["coverage"]["excluded_vertices_are_unreachable"] = json!(false);
+        payload["interpretation"] = json!(
+            "Minimum summed qualified cost after the exact requested exclusions. Excluded vertices are neither reachable nor unreachable; remaining unreachability describes this constrained observed projection only. Avoidance does not prove that excluded objects are hazardous or that returned routes are safe, walkable, physically available, or authorized for movement."
+        );
+    }
     let mut complete_output = 0;
     charge_output(&payload, &mut complete_output, maximum)?;
     check()?;

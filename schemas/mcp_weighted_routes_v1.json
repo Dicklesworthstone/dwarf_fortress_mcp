@@ -1,6 +1,6 @@
 {
   "title": "Cost-aware routes in an authorized observed graph",
-  "description": "Compute the minimum summed nonnegative integer edge cost from one to 64 generation-fenced roots. Costs must be usable source-qualified facts on every selected edge, including unreachable edges. Direction is outgoing by default or incoming. Omitted or empty targets return the complete shortest-path forest; explicit targets return only those routes and their exact paths. Results describe this projection, not native walkability, resource feasibility or complete-world absence. Full source, work, wall and complete output budgets apply; no truncation, effect or authority is created. Runtime also checks UTF-8 byte lengths, u64 IDs and duplicate endpoint IDs.",
+  "description": "Compute the minimum summed nonnegative integer edge cost from one to 64 generation-fenced roots. Costs must be usable source-qualified facts on every selected edge, including unreachable edges. Direction is outgoing by default or incoming. Omitted or empty targets return the complete shortest-path forest; explicit targets return only those routes and their exact paths. Results describe this projection, not native walkability, resource feasibility or complete-world absence. Full source, work, wall and complete output budgets apply; no truncation, effect or authority is created. Runtime also checks UTF-8 byte lengths, u64 IDs and duplicate endpoint IDs. Optional avoid removes up to 64 generation-bound vertices and 64 revision-bound selected-kind edges from traversal. Roots and targets cannot be excluded. Every originally selected cost remains qualified. Exclusions are caller constraints, not hazard or safety evidence; omitted/empty avoid preserves legacy results.",
   "type": "object",
   "additionalProperties": false,
   "required": ["kind", "roots", "edge_kinds", "cost_field"],
@@ -36,6 +36,60 @@
         "properties": {
           "entity_id": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
           "generation": {"type": "integer", "minimum": 0, "maximum": 4294967295}
+        }
+      }
+    },
+    "avoid": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "vertices": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entity_id",
+              "generation"
+            ],
+            "properties": {
+              "entity_id": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]{0,19}$"
+              },
+              "generation": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              }
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edge_id",
+              "revision"
+            ],
+            "properties": {
+              "edge_id": {
+                "type": "string",
+                "pattern": "^(?!0{32}$)[0-9a-f]{32}$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              }
+            }
+          }
         }
       }
     }
