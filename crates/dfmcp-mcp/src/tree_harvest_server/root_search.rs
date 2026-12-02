@@ -6,6 +6,7 @@ use super::{
     denied, error,
 };
 use dfmcp_core::{Capability, RiskTier};
+use dfmcp_adapter::tree_harvest::approach::Model;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -109,10 +110,14 @@ impl Config {
             return Err(denied("retained tree custody cannot discover a replacement root"));
         }
         let allowance = domain.native_allowance(context)?;
+        let staging_allowance = if let Some(policy) = &self.staging {
+            policy.preflight(context)?;
+            super::staging::WORK_BYTES
+        } else { 0 };
         // Preflight the complete opening before contact, including Tree journal,
         // final ACK verification, entropy, bounded publication and optional clock.
         // The 32-root maximum fits the existing 512 MiB profile ceiling.
-        let after = 64 * 1024 * 1024 + 32 + RESPONSE_BYTES
+        let after = staging_allowance + 64 * 1024 * 1024 + 32 + RESPONSE_BYTES
             + if self.has_clock() {
                 6 * dfmcp_adapter::tree_harvest::clock::VIEW_BYTES
             } else {
@@ -125,11 +130,48 @@ impl Config {
         context.authorize(Capability::Observe, RiskTier::ReadOnly, &[], Some(self.binding.read_scope()?))?;
         context.authorize(Capability::Plan, RiskTier::Irreversible, &[], Some(self.scope))?;
         self.project_effect_deadline(context.anchor.tick.get())?;
-        let opening = work.reserve(context, allowance)?;
-        let mut source = self.connect(&opening, mode)?;
-        let result = scan(self, domain, &mut source, context, work, allowance - CONNECT_BYTES);
-        source.fence();
-        result
+        work.reserve(context, allowance)?;
+        work.reserve(context, staging_allowance)?;
+        let mut current = context.clone();
+        let mut approach = if self.staging.is_some() {
+            let before = self.staging_map(work, &current)?;
+            current.anchor.tick = GameTick(current.anchor.tick.get().max(before.tick().get()));
+            Some(self.staging_model(before, work, &current)
+                .map_err(|cause| retain_tick(cause, current.anchor.tick.get()))?)
+        } else { None };
+        let result = (|| {
+            // Recompute remaining wall time after Map acquisition. Its work and
+            // every Tree read were prepaid before the first native connection.
+            let mut opening = work.reserve(&current, 0)?;
+            opening.budget.max_bytes = allowance;
+            let mut source = self.connect(&opening, mode)?;
+            let result = if let Some(model) = approach.as_mut() {
+                scan_with_approach(
+                    self, domain, &mut source, &current, work,
+                    allowance - CONNECT_BYTES, Some(model), &|| self.current(),
+                )
+            } else {
+                scan(self, domain, &mut source, &current, work, allowance - CONNECT_BYTES)
+            };
+            source.fence();
+            drop(source);
+            let mut outcome = result?;
+            if let Some(model) = &approach {
+                let after = self.staging_map(work, &current)?;
+                current.anchor.tick = GameTick(current.anchor.tick.get().max(after.tick().get()));
+                super::staging::verify_bracket(model.observation(), &after)?;
+                outcome.report["staging_source"]["equal_map_endpoints_verified"] = json!(true);
+                outcome.report["staging_source"]["map_observation_reads"] = json!(2);
+                // The completed bracket is still only historical opening
+                // evidence. It is never a retained current route precondition.
+                outcome.report["staging_source"]["atomic_snapshot_proven"] = json!(false);
+                check_report_size(&outcome.report)?;
+            }
+            self.current()?;
+            work.reserve(&current, 0)?;
+            Ok(outcome)
+        })();
+        result.map_err(|cause| retain_tick(cause, current.anchor.tick.get()))
     }
 }
 
@@ -155,9 +197,20 @@ struct Scanner<'a, S> {
     first: Option<Capture>,
     reads: u32,
     captures_digest: Digest32,
+    approach: Option<&'a mut Model>,
+    checkpoint: &'a dyn Fn() -> Result<()>,
 }
 impl<S: Source> Scanner<'_, S> {
+    fn guard_work(&mut self) -> Result<()> {
+        let mut current = self.initial.clone();
+        current.anchor.tick = GameTick(self.high_tick);
+        (self.checkpoint)()?;
+        self.work.reserve(&current, 0)?;
+        Ok(())
+    }
+
     fn read(&mut self, root: [u32; 3]) -> Result<Capture> {
+        self.guard_work()?;
         let mut current = self.work.reserve(self.initial, 0)?;
         current.anchor.tick = GameTick(self.high_tick);
         current.budget.max_bytes = self.remaining;
@@ -185,6 +238,16 @@ impl<S: Source> Scanner<'_, S> {
         current.authorize(Capability::Plan, RiskTier::Irreversible, &[], Some(self.config.scope))?;
         self.config.project_effect_deadline(self.high_tick)?;
         self.work.reserve(&current, 0)?;
+        (self.checkpoint)()?;
+        if let Some(model) = &mut self.approach {
+            let work = &mut *self.work;
+            let checkpoint = self.checkpoint;
+            model.verify(&capture, &self.binding, || {
+                checkpoint()?;
+                work.reserve(&current, 0)?;
+                Ok(())
+            })?;
+        }
         if self.first.is_none() {
             self.first = Some(capture.clone());
         }
@@ -245,21 +308,42 @@ fn scan(
     work: &mut TurnWork,
     remaining: u64,
 ) -> Result<Outcome> {
+    scan_with_approach(config, domain, source, context, work, remaining, None, &|| Ok(()))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_with_approach(
+    config: &Config,
+    domain: &Domain,
+    source: &mut impl Source,
+    context: &OperationContext,
+    work: &mut TurnWork,
+    remaining: u64,
+    approach: Option<&mut Model>,
+    checkpoint: &dyn Fn() -> Result<()>,
+) -> Result<Outcome> {
     let binding = source.binding().clone();
     let registry = source.registry();
     if binding != config.binding || registry.0 || registry.1 >= 64 {
         return Err(denied("tree discovery requires its pinned source and an available native registry"));
     }
-    let policy = json!({
+    let mut policy = json!({
         "root_origin":domain.origin, "root_extent":domain.extent,
         "root_order":"z_then_y_then_x", "scope":config.input.scope,
         "protected":config.input.protected,
     });
+    if let Some(model) = &approach {
+        let staging = config.staging.as_ref().ok_or_else(|| denied("unconfigured Tree staging model"))?;
+        policy["staging"] = staging.policy();
+        policy["staging"]["map_source_sha256"] = json!(model.observation().source_digest()?.to_hex());
+    } else if config.staging.is_some() {
+        return Err(denied("configured Tree staging cannot bypass its Map model"));
+    }
     let policy_digest = Digest32::of_bytes(policy.to_string().as_bytes());
     let mut scanner = Scanner {
         config, source, initial:context, work, remaining,
         high_tick:context.anchor.tick.get(), binding, registry,
-        first:None, reads:0, captures_digest:policy_digest,
+        first:None, reads:0, captures_digest:policy_digest, approach, checkpoint,
     };
     let result = (|| {
         let mut selected = None;
@@ -277,6 +361,16 @@ fn scan(
                 }
                 continue;
             }
+            scanner.guard_work()?;
+            let approach_blocker = match &mut scanner.approach {
+                Some(model) => model.blocker(&capture)?,
+                None => None,
+            };
+            scanner.guard_work()?;
+            if let Some(blocker) = approach_blocker {
+                *rejected.entry(blocker).or_default() += 1;
+                continue;
+            }
             let confirmed = scanner.read(root)?;
             if confirmed != capture {
                 return Err(error(ErrorCode::StaleAnchor, "selected tree changed before confirmation"));
@@ -285,7 +379,7 @@ fn scan(
             break;
         }
         let first = scanner.first.as_ref().ok_or_else(|| denied("empty tree search domain"))?;
-        let report = json!({
+        let mut report = json!({
             "schema":REPORT_SCHEMA, "profile":"tree-harvest/1.21",
             "status":if selected.is_some() {"root_found"} else {"no_eligible_root_observed"},
             "root_origin":domain.origin, "root_extent":domain.extent, "root_order":"z_then_y_then_x",
@@ -311,18 +405,63 @@ fn scan(
             "evidence_scope":"historical opening observations; every later operation retains and rereads the selected root",
             "stable_plant_identity_proven":false, "felling_or_supply_proven":false,
         });
-        if report.to_string().len() > MAX_REPORT_BYTES {
-            return Err(error(ErrorCode::BudgetExceeded, "tree search report exceeds its publication bound"));
+        scanner.guard_work()?;
+        if let Some(model) = &mut scanner.approach {
+            let map = model.observation();
+            let coverage = model.coverage();
+            report["staging_source"] = json!({
+                "policy":config.staging.as_ref().ok_or_else(|| denied("missing staging policy"))?.policy(),
+                "map_source_sha256":map.source_digest()?.to_hex(),
+                "map_payload_sha256":Digest32::of_bytes(&map.encode_payload()?).to_hex(),
+                "map_generation":map.bridge_generation,
+                "map_observation_reads":1, "equal_map_endpoints_verified":false,
+                "coverage":{"tiles":coverage.tiles,"visible":coverage.visible,"hidden":coverage.hidden,
+                    "missing":coverage.missing,"modeled_route_tiles":coverage.modeled_route_tiles,
+                    "excluded_visible_tiles":coverage.excluded_visible_tiles},
+                "atomic_snapshot_proven":false,"continuous_stability_proven":false,
+            });
+            report["native_tree_evidence_complete"] = json!(unknown == 0);
+            report["complete_observed_model_negative"] = report["complete_negative"].clone();
+            report["complete_negative"] = json!(false);
+            report["negative_scope"] = json!("only inspected native-ready roots with a route in this bounded observed floor/stair model; no game-unreachability or future-safety claim");
+            report["staging_approach"] = match selected.as_ref() {
+                Some(capture) => {
+                    let route = model.selected(capture)?;
+                    json!({
+                        "staging":route.staging,"tree_root":route.tree_root,"designation":route.designation,
+                        "stance":route.stance,"steps":route.steps,"path":route.path,
+                        "tree_witness":route.tree_witness.to_hex(),
+                        "map_source_sha256":route.map_source_digest.to_hex(),
+                        "map_payload_sha256":route.map_payload_digest.to_hex(),
+                        "policy_sha256":route.policy_digest.to_hex(),
+                        "path_witness":route.path_witness.to_hex(),
+                        "witness_schema":"dfmcp-tree-staging-approach-rust/1",
+                        "native_staging_pathfinding_proven":false,"haul_route_proven":false,
+                        "harvest_completion_proven":false,"route_currently_verified_after_opening":false,
+                    })
+                }
+                None => Value::Null,
+            };
+            report["staging_source"]["model_work_units"] = json!(model.work_units());
+            report["prepaid_staging_byte_work"] = json!(super::staging::WORK_BYTES);
         }
-        scanner.work.reserve(context, 0)?;
+        check_report_size(&report)?;
+        scanner.guard_work()?;
         Ok(Outcome { selected, report })
     })();
     result.map_err(|cause| retain_tick(cause, scanner.high_tick))
 }
 
+fn check_report_size(report: &Value) -> Result<()> {
+    if report.to_string().len() > MAX_REPORT_BYTES {
+        return Err(error(ErrorCode::BudgetExceeded, "complete tree search report exceeds its publication bound"));
+    }
+    Ok(())
+}
+
 /// A failed entered read still narrows the caller's consumed game-time floor.
 /// Preserve an adapter's greater floor, including an error after decoding.
-fn retain_tick(cause: DfmcpError, tick: u64) -> DfmcpError {
+pub(super) fn retain_tick(cause: DfmcpError, tick: u64) -> DfmcpError {
     let high = cause.details.iter()
         .filter(|(key, _)| key == "consumed_tree_tick")
         .filter_map(|(_, value)| value.parse::<u64>().ok())

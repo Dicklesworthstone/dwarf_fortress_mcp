@@ -33,7 +33,7 @@ SOURCES = [
     MCP + "lib.rs", MCP + "workshop_construction_server.rs",
     *[MCP + "workshop_construction_server/" + name for name in ("runtime.rs", "project.rs", "project_tests.rs", "project_template.rs", "project_template_tests.rs", "production_handoff.rs", "production_handoff_tests.rs", "presentation.rs", "tests.rs", "clock.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "material_selection.rs", "site_search.rs", "site_search_tests.rs", "tree_material.rs", "tree_material_tests.rs")],
     MCP + "tree_harvest_server.rs",
-    *[MCP + "tree_harvest_server/" + name for name in ("runtime.rs", "root_search.rs", "root_search_tests.rs", "clock.rs", "project.rs", "project_handoff.rs", "project_tests.rs")],
+    *[MCP + "tree_harvest_server/" + name for name in ("runtime.rs", "root_search.rs", "root_search_tests.rs", "staging.rs", "staging_tests.rs", "clock.rs", "project.rs", "project_handoff.rs", "project_tests.rs")],
     MCP + "bin/dfmcp-workshop-v1-20-dev-server.rs", "crates/dfmcp-mcp/tests/workshop_construction_stdio.rs",
     *["tests/native/workshop/" + name for name in ("stubs.h", "handler.cpp", "vectors.json", "continuity_vectors.json")],
     "tests/stdio/workshop.py", "tests/stdio/workshop_tree_material.py", "tests/stdio/workshop_clock.py", "tests/stdio/tree_harvest.py",

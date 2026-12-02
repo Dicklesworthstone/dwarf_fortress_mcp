@@ -123,8 +123,9 @@ The dedicated profile requires:
 | `DFMCP_SEMANTIC_WORK_ORDER_CONFIG` | Existing finite-order source and custody configuration |
 
 All existing independent family opt-ins and permission flags remain required.
-Configured Tree ownership/material, Tree clock, Workshop clock, production clock, inventory clock and
-Manager credentials are accepted only for the corresponding configured feature.
+Configured Tree ownership/material, Tree staging, Tree clock, Workshop clock,
+production clock, inventory clock and Manager credentials are accepted only
+for the corresponding configured feature.
 Scalar and portfolio roots accept independently configured production and
 inventory clocks. Each original order retains its own custody and current
 review. Optional Tree and Workshop clocks keep their separate authority.
@@ -318,6 +319,53 @@ exact retained `selected_root` with `initialize: false`. The recovery selector
 is checked separately from the stable domain policy and against any retained
 parent Tree checkpoint before child custody opens. Recovery never rescans or
 chooses another in-domain root.
+
+To require an observed route from a chosen staging tile, use the third Tree
+schema `dfmcp.tree-harvest-staging-mcp-development/1` with the same bounded
+root domain and an additional closed host policy:
+
+```json
+{
+  "schema": "dfmcp.tree-harvest-staging-mcp-development/1",
+  "root": [13, 13, 2],
+  "root_extent": [8, 4, 1],
+  "staging": {
+    "map_generation": 91,
+    "region_origin": [10, 10, 2],
+    "region_size": [20, 12, 1],
+    "from": [28, 15, 2]
+  }
+}
+```
+
+This fragment belongs in the complete Tree configuration; the parent keeps
+`harvest_tree: true`. Set `DFMCP_ALLOW_UNADMITTED_TREE_STAGING=1` and supply
+`DFMCP_MAP_TOKEN` for fresh selection. The parent's closed environment accepts
+those names only when the original Tree stage configures staging. Map uses
+the same endpoint and shared software/fortress pins, with its own generation.
+The at-most-4,096-tile region contains the staging tile and the entire
+at-most-32-root domain. Existing protected regions exclude route cells; the
+Tree effect ceiling still bounds the body/halo and scheduling-block effects.
+
+The child owns sequential Map/Tree/Map acquisition before creating its
+root-bound custody. Both positive and negative search results require equal
+complete paused Map endpoints and coherent overlapping Tree evidence. It
+selects the first native-ready tree with a canonical complete modeled path
+to a cardinal neighbor of its actual chopping designation. Complete route
+and source reporting must fit 16 KiB or opening refuses without truncation.
+`complete_observed_model_negative` concerns only this examined model, never
+global tree absence or game unreachability. No atomic snapshot, unit-specific
+pathfinding, hauling, future route survival or completed harvest is inferred.
+
+The original parent identity retains the whole staging policy. Recovery keeps
+that policy and the exact selected root, performs no Map contact or new search,
+and cannot substitute another root. Offline recovery may omit the Map token;
+the configured staging opt-in remains required. The opening route stays
+historical evidence. The acknowledged Tree-to-Workshop transfer, later fresh
+material/site qualification, original deadline and separate effect reviews
+continue through the existing flow. See
+[staging discovery](TREE_HARVEST_MCP.md#discover-a-root-connected-to-an-observed-staging-tile)
+for the full source, coverage and recovery contract.
 
 For this mode, Workshop uses the closed fixed-center schema
 `dfmcp.workshop-project-tree-material-mcp-development/1`, or the bounded-search

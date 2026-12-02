@@ -27,6 +27,8 @@ mod clock;
 mod project;
 #[path = "root_search.rs"]
 mod root_search;
+#[path = "staging.rs"]
+mod staging;
 pub(crate) use project::TreeProjectHandoff;
 pub(super) const RESPONSE_BYTES: u64 = 512 * 1024;
 const CONFIG: &str = "DFMCP_TREE_HARVEST_MCP_CONFIG";
@@ -70,11 +72,13 @@ fn family_environment() -> Result<()> {
 pub(super) fn environment() -> Result<()> {
     family_environment()?;
     let clock = std::env::var(clock::OPT_IN).ok().as_deref() == Some("1");
+    let staging = std::env::var(staging::OPT_IN).ok().as_deref() == Some("1");
     for (name, _) in std::env::vars_os() {
         let name = name.to_string_lossy();
         if name.starts_with("DFMCP_")
             && ![CONFIG, OPT, TOKEN, WRITE].contains(&name.as_ref())
             && !(clock && [clock::OPT_IN, clock::TOKEN, clock::ALLOW].contains(&name.as_ref()))
+            && !(staging && [staging::OPT_IN, staging::TOKEN].contains(&name.as_ref()))
         {
             return Err(denied(
                 "tree profile refuses other DFMCP and production launch state",
@@ -118,6 +122,7 @@ struct Input {
     root: [u32; 3],
     root_extent: Option<[u32; 3]>,
     selected_root: Option<[u32; 3]>,
+    staging: Option<staging::Input>,
     read_scope: [u32; 6],
     scope: [u32; 6],
     protected: Vec<[u32; 6]>,
@@ -139,6 +144,7 @@ pub(crate) struct Config {
     project_deadline: Option<u64>,
     policy: Value,
     root_search: Option<root_search::Domain>,
+    staging: Option<staging::Config>,
 }
 fn area(raw: [u32; 6], d: [u32; 3]) -> Result<MapCuboid> {
     if (0..3).any(|i| raw[i] > raw[i + 3] || raw[i + 3] >= d[i]) {
@@ -169,7 +175,7 @@ impl Config {
             .to_str()
             .ok_or_else(|| denied("tree custody path must be UTF-8"))?;
         let d = i.map_dimensions;
-        if !["dfmcp.tree-harvest-mcp-development/1", root_search::CONFIG_SCHEMA]
+        if !["dfmcp.tree-harvest-mcp-development/1", root_search::CONFIG_SCHEMA, staging::CONFIG_SCHEMA]
             .contains(&i.schema.as_str())
             || !i.directory.is_absolute()
             || path.len() < 2
@@ -202,7 +208,7 @@ impl Config {
             .iter()
             .map(|p| area(*p, d))
             .collect::<Result<Vec<_>>>()?;
-        let root_search = if i.schema == root_search::CONFIG_SCHEMA {
+        let root_search = if [root_search::CONFIG_SCHEMA, staging::CONFIG_SCHEMA].contains(&i.schema.as_str()) {
             let domain = root_search::Domain::new(
                 i.root,
                 i.root_extent.ok_or_else(|| denied("tree search requires root_extent"))?,
@@ -226,6 +232,18 @@ impl Config {
         } else {
             if policy.get("root_extent").is_some() || policy.get("selected_root").is_some() {
                 return Err(denied("fixed-root tree configuration rejects search selectors"));
+            }
+            None
+        };
+        let staging = if i.schema == staging::CONFIG_SCHEMA {
+            Some(staging::Config::parse(
+                i.staging.clone().ok_or_else(|| denied("staging search requires its closed Map policy"))?,
+                &i,
+                root_search.as_ref().ok_or_else(|| denied("staging search requires a root domain"))?,
+            )?)
+        } else {
+            if policy.get("staging").is_some() {
+                return Err(denied("ordinary tree configurations reject staging selectors"));
             }
             None
         };
@@ -267,6 +285,7 @@ impl Config {
             project_deadline: None,
             policy,
             root_search,
+            staging,
         })
     }
     pub(super) fn load() -> Result<Self> {
@@ -275,6 +294,7 @@ impl Config {
             &std::env::var(CONFIG).map_err(|_| denied("tree operator configuration missing"))?,
         )?;
         config.clock_environment()?;
+        config.staging_environment()?;
         Ok(config)
     }
     pub(super) fn has_clock(&self) -> bool {
@@ -307,6 +327,7 @@ impl Config {
             environment()?;
         }
         self.clock_environment()?;
+        self.staging_environment()?;
         let raw = std::env::var(CONFIG).map_err(|_| denied("tree configuration withdrawn"))?;
         if Digest32::of_bytes(raw.as_bytes()) != self.hash {
             return Err(denied(
@@ -1115,6 +1136,10 @@ impl Runtime {
                 "root_origin":origin, "root_extent":extent,
                 "selected_root":self.config.input.root, "replacement_search_allowed":false,
             });
+            if let Some(staging) = &self.config.staging {
+                view["root_search_policy"]["staging"] = staging.policy();
+                view["root_search_policy"]["route_currently_verified"] = json!(false);
+            }
             view["root_search"] = self.root_search.clone().unwrap_or(Value::Null);
         }
         view

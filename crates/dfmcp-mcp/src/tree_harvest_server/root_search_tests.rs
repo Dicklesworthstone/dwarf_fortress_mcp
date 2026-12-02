@@ -2,6 +2,8 @@
 //! replies. TCP/stdio cases separately exercise the actual owner and custody.
 use super::*;
 use super::super::{SessionId, WorkBudget, context};
+use dfmcp_adapter::live_map::{LiveMapObservation, map_error};
+use dfmcp_world::map_region::{Cell as MapCell, MapRegion, Region, Shape, Tile};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -399,5 +401,322 @@ fn tree_search_decision_witness_binds_even_unused_host_policy() -> Result<()> {
     }
     assert_ne!(digests[0].0,digests[1].0);
     assert_ne!(digests[0].1,digests[1].1);
+    Ok(())
+}
+
+const STAGING: [u32; 3] = [28, 15, 2];
+
+fn staged_value(root: [u32; 3], extent: [u32; 3]) -> Value {
+    let mut value = configured();
+    value["schema"] = json!(super::super::staging::CONFIG_SCHEMA);
+    value["root"] = json!(root);
+    value["root_extent"] = json!(extent);
+    value["staging"] = json!({
+        "map_generation":91, "region_origin":[10,12,2], "region_size":[20,7,1],
+        "from":STAGING,
+    });
+    value
+}
+
+fn route_tile(shape: Shape) -> Tile {
+    Tile {
+        native_tiletype: if shape == Shape::Wall { 2 } else { 1 }, shape,
+        liquid_depth:0, magma:false, traffic:0, dig_designation:0,
+        building_occupancy:0, unit_occupancy:0, walkable_region:1,
+        temperature_1:10015, temperature_2:10015,
+    }
+}
+
+fn map_cell(map: &mut LiveMapObservation, point: [u32; 3]) -> Result<&mut MapCell> {
+    let index = map.map.region.index(point).ok_or_else(|| denied("route fixture coordinate"))?;
+    map.map.cells.get_mut(index).ok_or_else(|| denied("route fixture cell"))
+}
+
+fn terrain(config: &Config, region: Region, roots: &[[u32; 3]], barrier: bool) -> Result<LiveMapObservation> {
+    let native = golden()?;
+    let mut map = LiveMapObservation {
+        bridge_generation:91, df_version:config.binding.df_version.clone(),
+        dfhack_version:config.binding.dfhack_version.clone(),
+        year:(native.tick / 403200) as u32, year_tick:(native.tick % 403200) as u32,
+        paused:true, site_id:config.binding.source.site(),
+        world_folder:config.binding.source.folder().to_owned(), map_dimensions:config.binding.dimensions,
+        map:MapRegion { region, cells:vec![MapCell::Visible(route_tile(Shape::Floor)); region.volume().map_err(map_error)?] },
+    };
+    for root in roots {
+        for point in [*root, [root[0] + 1, root[1], root[2]]] {
+            if region.index(point).is_some() {
+                *map_cell(&mut map, point)? = MapCell::Visible(route_tile(Shape::Wall));
+            }
+        }
+    }
+    if barrier {
+        for y in region.origin[1]..region.origin[1] + region.size[1] {
+            *map_cell(&mut map, [19, y, 2])? = MapCell::Visible(route_tile(Shape::Wall));
+        }
+    }
+    map.validate()?;
+    Ok(map)
+}
+
+fn route_region() -> Region {
+    Region { origin:[10,12,2], size:[20,7,1] }
+}
+
+fn write_coord(raw: &mut [u8], offset: usize, point: [u32; 3]) {
+    for (axis, value) in point.into_iter().enumerate() {
+        raw[offset + 4 * axis..offset + 4 * axis + 4].copy_from_slice(&value.to_be_bytes());
+    }
+}
+
+/// Relocate the real native capsule without exposing a production encoder.
+/// Keep native-only fields intact and join the fixture's overlapping Map facts.
+fn capture_at(root: [u32; 3], map: &LiveMapObservation) -> Result<Capture> {
+    let original = golden()?;
+    let mut raw = original.bytes().to_vec();
+    let shift = |point: [u32; 3]| -> [u32; 3] {
+        std::array::from_fn(|axis| {
+            (i64::from(point[axis]) + i64::from(root[axis]) - i64::from(original.root[axis])) as u32
+        })
+    };
+    let start = source_end(&raw);
+    write_coord(&mut raw, 36, map.map_dimensions);
+    write_coord(&mut raw, start, root);
+    write_coord(&mut raw, start + 29, shift(original.designation));
+    let mut offset = start + 50 + 2 * original.body.len();
+    for cell in &original.cells {
+        let position = shift(cell.position);
+        write_coord(&mut raw, offset, position);
+        if cell.presence == 2 {
+            if let Some(index) = map.map.region.index(position)
+                && let MapCell::Visible(tile) = map.map.cells[index]
+            {
+                raw[offset + 13..offset + 17].copy_from_slice(&tile.native_tiletype.to_be_bytes());
+                raw[offset + 29..offset + 31].copy_from_slice(&tile.temperature_1.to_be_bytes());
+                raw[offset + 31..offset + 33].copy_from_slice(&tile.temperature_2.to_be_bytes());
+                raw[offset + 33] = tile.dig_designation;
+                raw[offset + 34] = tile.liquid_depth;
+            }
+            offset += 36;
+        } else {
+            offset += 13;
+        }
+    }
+    offset += 1; // Worker count.
+    for worker in &original.workers {
+        write_coord(&mut raw, offset + 4, shift(worker.position));
+        offset += 23;
+    }
+    offset += 1; // Tool count.
+    for tool in &original.tools {
+        write_coord(&mut raw, offset + 20, shift(tool.position));
+        offset += 36;
+    }
+    assert_eq!(offset, raw.len(), "native fixture layout remains exact");
+    Capture::decode(&raw)
+}
+
+fn route_model(map: LiveMapObservation, from: [u32; 3]) -> Result<Model> {
+    Model::new(map, from, &[], 1_000_000, || Ok(()))
+}
+
+fn staged_search(
+    config: &Config, source: &mut Replies, model: Option<&mut Model>,
+    checkpoint: &dyn Fn() -> Result<()>,
+) -> Result<Outcome> {
+    let current = ctx(config);
+    let domain = config.root_search.as_ref().ok_or_else(|| denied("missing staged domain"))?;
+    let allowance = domain.native_allowance(&current)?;
+    let mut work = TurnWork::new(&current, Instant::now())?;
+    work.reserve(&current, allowance + super::super::staging::WORK_BYTES)?;
+    scan_with_approach(config, domain, source, &current, &mut work, allowance - CONNECT_BYTES, model, checkpoint)
+}
+
+#[test]
+fn staged_tree_search_skips_disconnected_ready_root_and_preserves_complete_winning_route() -> Result<()> {
+    let first = [13,15,2];
+    let second = [24,15,2];
+    let config = config(&staged_value(first, [12,1,1]))?;
+    let map = terrain(&config, route_region(), &[first, second], true)?;
+    let disconnected = capture_at(first, &map)?;
+    let winner = capture_at(second, &map)?;
+    assert!(disconnected.eligible() && winner.eligible());
+    assert_ne!(map.bridge_generation, winner.generation);
+    let mut captures = vec![disconnected];
+    for x in 14..24 {
+        captures.push(empty([x,15,2], 2)?);
+    }
+    captures.extend([winner.clone(), winner.clone()]);
+    let mut replies = Replies::new(&config, captures);
+    let mut model = route_model(map.clone(), STAGING)?;
+    let found = staged_search(&config, &mut replies, Some(&mut model), &|| Ok(()))?;
+    assert_eq!(found.selected, Some(winner.clone()));
+    assert_eq!(found.report["roots_examined"], 12);
+    assert_eq!(found.report["observation_reads"], 13);
+    assert_eq!(found.report["rejected_root_counts"]["no_observed_staging_approach"], 1);
+    assert_eq!(found.report["staging_approach"]["designation"], json!([25,15,2]));
+    assert_eq!(found.report["staging_approach"]["stance"], json!([26,15,2]));
+    assert_eq!(found.report["staging_approach"]["path"], json!([STAGING, [27,15,2], [26,15,2]]));
+    assert_eq!(found.report["staging_approach"]["steps"], 2);
+    assert_eq!(found.report["staging_approach"]["tree_witness"], winner.witness().to_hex());
+    assert_eq!(found.report["staging_approach"]["map_source_sha256"], map.source_digest()?.to_hex());
+    assert_eq!(found.report["staging_source"]["map_observation_reads"], 1);
+    assert_eq!(found.report["staging_source"]["equal_map_endpoints_verified"], false);
+    assert_eq!(found.report["staging_source"]["atomic_snapshot_proven"], false);
+    assert_eq!(found.report["staging_approach"]["route_currently_verified_after_opening"], false);
+    assert_eq!(replies.calls.last(), Some(&second));
+    assert!(replies.budgets.windows(2).all(|pair| pair[1].0 + CONNECT_BYTES == pair[0].0));
+    Ok(())
+}
+
+#[test]
+fn staged_tree_search_distinguishes_observed_model_negative_from_absence_and_unknown_native_evidence() -> Result<()> {
+    let root = [13,15,2];
+    let config = config(&staged_value(root, [1,1,1]))?;
+    let mut map = terrain(&config, route_region(), &[root], true)?;
+    *map_cell(&mut map, [19,12,2])? = MapCell::Hidden;
+    let capture = capture_at(root, &map)?;
+    let mut replies = Replies::new(&config, vec![capture]);
+    let mut model = route_model(map.clone(), STAGING)?;
+    let negative = staged_search(&config, &mut replies, Some(&mut model), &|| Ok(()))?;
+    assert!(negative.selected.is_none());
+    assert_eq!(negative.report["complete_observed_model_negative"], true);
+    assert_eq!(negative.report["complete_negative"], false);
+    assert_eq!(negative.report["native_tree_evidence_complete"], true);
+    assert_eq!(negative.report["staging_source"]["coverage"]["hidden"], 1);
+    assert_eq!(negative.report["staging_approach"], Value::Null);
+    *map_cell(&mut map, root)? = MapCell::Hidden;
+    let mut replies = Replies::new(&config, vec![empty(root, 1)?]);
+    let mut model = route_model(map, STAGING)?;
+    let unknown = staged_search(&config, &mut replies, Some(&mut model), &|| Ok(()))?;
+    assert_eq!(unknown.report["unknown_eligibility_roots"], 1);
+    assert_eq!(unknown.report["native_tree_evidence_complete"], false);
+    assert_eq!(unknown.report["complete_observed_model_negative"], false);
+    assert_eq!(unknown.report["complete_negative"], false);
+    Ok(())
+}
+
+#[test]
+fn staged_tree_search_refuses_map_tree_contradictions_instead_of_publishing_a_negative() -> Result<()> {
+    let root = [24,15,2];
+    let config = config(&staged_value(root, [1,1,1]))?;
+    let original = terrain(&config, route_region(), &[root], false)?;
+    let capture = capture_at(root, &original)?;
+    for variant in 0..5 {
+        let mut map = original.clone();
+        match variant {
+            0 => *map_cell(&mut map, root)? = MapCell::Hidden,
+            1 => *map_cell(&mut map, root)? = MapCell::Unallocated,
+            2 | 3 => {
+                let MapCell::Visible(tile) = map_cell(&mut map, capture.cells[0].position)? else {
+                    return Err(denied("visible overlap fixture"));
+                };
+                if variant == 2 { tile.native_tiletype += 1; } else { tile.temperature_1 += 1; }
+            }
+            _ => map.year_tick += 1,
+        }
+        let mut model = route_model(map, STAGING)?;
+        let mut replies = Replies::new(&config, vec![capture.clone()]);
+        let cause = failed(staged_search(&config, &mut replies, Some(&mut model), &|| Ok(())))?;
+        assert_eq!(replies.calls, vec![root], "variant {variant}");
+        assert!(consumed_tick(&cause) >= capture.tick);
+        assert!(failure_report(&cause).is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn staged_tree_search_requires_its_model_and_never_replaces_a_changed_confirmed_root() -> Result<()> {
+    let root = [24,15,2];
+    let config = config(&staged_value(root, [2,1,1]))?;
+    let mut untouched = Replies::new(&config, vec![]);
+    assert!(staged_search(&config, &mut untouched, None, &|| Ok(())).is_err());
+    assert!(untouched.calls.is_empty());
+    let map = terrain(&config, route_region(), &[root], false)?;
+    let capture = capture_at(root, &map)?;
+    let changed = changed(&capture, source_end(capture.bytes()) + 13, &(capture.species + 1).to_be_bytes())?;
+    let mut replies = Replies::new(&config, vec![capture.clone(), changed]);
+    let mut model = route_model(map, STAGING)?;
+    let cause = failed(staged_search(&config, &mut replies, Some(&mut model), &|| Ok(())))?;
+    assert_eq!(cause.code, ErrorCode::StaleAnchor);
+    assert_eq!(replies.calls, vec![root, root]);
+    assert_eq!(consumed_tick(&cause), capture.tick);
+    Ok(())
+}
+
+#[test]
+fn staged_tree_search_cancellation_stops_before_io_during_join_and_before_publication() -> Result<()> {
+    let root = [24,15,2];
+    let config = config(&staged_value(root, [1,1,1]))?;
+    let map = terrain(&config, route_region(), &[root], false)?;
+    let capture = capture_at(root, &map)?;
+    let checks = std::cell::Cell::new(0usize);
+    let mut replies = Replies::new(&config, vec![capture.clone(), capture.clone()]);
+    let mut model = route_model(map.clone(), STAGING)?;
+    staged_search(&config, &mut replies, Some(&mut model), &|| {
+        checks.set(checks.get() + 1);
+        Ok(())
+    })?;
+    let total = checks.get();
+    assert!(total > 4);
+    for (stop, expected_reads) in [(1, 0), (2, 1), (total, 2)] {
+        checks.set(0);
+        let mut replies = Replies::new(&config, vec![capture.clone(), capture.clone()]);
+        let mut model = route_model(map.clone(), STAGING)?;
+        let cause = failed(staged_search(&config, &mut replies, Some(&mut model), &|| {
+            checks.set(checks.get() + 1);
+            if checks.get() == stop {
+                Err(error(ErrorCode::CancellationRequested, "scripted staging cancellation"))
+            } else { Ok(()) }
+        }))?;
+        assert_eq!(cause.code, ErrorCode::CancellationRequested);
+        assert_eq!(replies.calls.len(), expected_reads);
+        assert!(failure_report(&cause).is_none());
+        if expected_reads != 0 { assert_eq!(consumed_tick(&cause), capture.tick); }
+    }
+    Ok(())
+}
+
+#[test]
+fn staged_tree_search_refuses_oversized_complete_path_without_truncating_its_report() -> Result<()> {
+    let root = [24,30,2];
+    let from = [1,0,2];
+    let mut value = staged_value(root, [1,1,1]);
+    value["map_dimensions"] = json!([128,64,8]);
+    value["read_scope"] = json!([0,0,0,127,63,7]);
+    value["scope"] = value["read_scope"].clone();
+    value["staging"]["region_origin"] = json!([0,0,2]);
+    value["staging"]["region_size"] = json!([128,32,1]);
+    value["staging"]["from"] = json!(from);
+    let config = config(&value)?;
+    let mut map = terrain(&config, Region { origin:[0,0,2], size:[128,32,1] }, &[], false)?;
+    map.map.cells.fill(MapCell::Visible(route_tile(Shape::Wall)));
+    for row in 0..16u32 {
+        for x in 1..=126 {
+            *map_cell(&mut map, [x,2 * row,2])? = MapCell::Visible(route_tile(Shape::Floor));
+        }
+        if row < 15 {
+            let x = if row.is_multiple_of(2) { 126 } else { 1 };
+            *map_cell(&mut map, [x,2 * row + 1,2])? = MapCell::Visible(route_tile(Shape::Floor));
+        }
+    }
+    for point in [root, [25,30,2]] {
+        *map_cell(&mut map, point)? = MapCell::Visible(route_tile(Shape::Wall));
+    }
+    let capture = capture_at(root, &map)?;
+    let mut proof = route_model(map.clone(), from)?;
+    proof.verify(&capture, &config.binding, || Ok(()))?;
+    let route = proof.selected(&capture)?;
+    assert_eq!(route.path.len(), 2006);
+    assert_eq!(route.steps, 2005);
+    assert_eq!(route.path.first(), Some(&from));
+    assert_eq!(route.path.last(), Some(&[26,30,2]));
+    assert!(serde_json::to_string(&route.path).map_err(|_| denied("path fixture JSON"))?.len() > MAX_REPORT_BYTES);
+    let mut replies = Replies::new(&config, vec![capture.clone(), capture.clone()]);
+    let mut model = route_model(map, from)?;
+    let cause = failed(staged_search(&config, &mut replies, Some(&mut model), &|| Ok(())))?;
+    assert_eq!(cause.code, ErrorCode::BudgetExceeded);
+    assert_eq!(replies.calls, vec![root, root]);
+    assert_eq!(consumed_tick(&cause), capture.tick);
+    assert!(failure_report(&cause).is_none());
     Ok(())
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Select reachable Tree supply in the native resource project
+
+An explicit Tree staging schema adds a bounded observed route requirement to
+original-root discovery and preserves the selected root through recovery and
+Workshop handoff. See [configuration and behavior](CHANGELOG.d/2026-12-01-mcp-tree-staging-selection.md).
+
 ## Unreleased — Add a bounded Map reader and Tree staging model
 
 New read-only Rust adapters provide independently pinned Map acquisition and

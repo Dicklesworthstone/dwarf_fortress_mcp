@@ -29,8 +29,9 @@ SOURCES = [
     *[A + "tree_harvest/" + n for n in ("clock.rs", "clock/tests.rs", "journal/clock_origin.rs", "journal/clock_origin_tests.rs")],
     *[A + "tree_harvest/" + n for n in ("approach.rs", "approach_tests.rs", "map_rpc.rs", "map_rpc_tests.rs")],
     A + "live_map.rs", "crates/dfmcp-world/src/map_region.rs", "crates/dfmcp-world/src/map_reachability.rs",
+    M + "src/native_resource_project/config.rs", "docs/NATIVE_RESOURCE_PROJECT_MCP.md",
     M + "src/lib.rs", M + "src/tree_harvest_server.rs", M + "src/tree_harvest_server/runtime.rs",
-    *[M + "src/tree_harvest_server/" + n for n in ("root_search.rs", "root_search_tests.rs")],
+    *[M + "src/tree_harvest_server/" + n for n in ("root_search.rs", "root_search_tests.rs", "staging.rs", "staging_tests.rs")],
     *[M + "src/tree_harvest_server/" + n for n in ("project.rs", "project_handoff.rs", "project_tests.rs")],
     M + "src/tree_harvest_server/presentation.rs",
     M + "src/tree_harvest_server/server_tests.rs",
@@ -75,6 +76,9 @@ def check(root: Path = ROOT) -> dict:
         M + "src/tree_harvest_server/presentation.rs": ["constCHUNK_BYTES:usize=24_000;", "ResultMeta::empty()", "CoreResult::Final(FinalCoreResult::ToolsCall{", ".encode()", "ENVELOPE_BYTES", ".len()+4096+", "\"dfmcp.tree-native-capture/1\"", "Digest32::of_bytes(chunk)", "overflow_packet(", "withdraw_unpublished_review("],
         M + "src/tree_harvest_server/runtime.rs": ["modclock;", "modclock_runtime_tests;", "self.withdraw();", "acks.latest()", "work.reserve(&current,32*1024*1024)", "journal::open_private(", "c.authorize(Capability::Query,RiskTier::ReadOnly,&[],Some(area))?;", "nonce(c,self.scope)?", "nonce(&work.reserve(&current,32)?,config.scope)?", "c.budget.max_bytes<32", "self.clock_allows_goal_sample(work,c)?;", "source.require_progress_at_or_after("],
         M + "src/tree_harvest_server/root_search.rs": ["constMAX_ROOTS:u32=32;", "work.left<allowance+after", "work.reserve(context,allowance)?", "source.fence();", "Capture::decode(capture.bytes())?!=capture", "self.source.registry()!=self.registry", "same_frontier(first,&capture)", "confirmed!=capture", "retain_tick(cause,scanner.high_tick)", "modtests;"],
+        A + "tree_harvest/map_rpc.rs": ["Link::connect_tree_map(", "link.fence();", "consumed_tree_tick", "LiveMapObservation::decode_payload(", "value.map.region==region", "value.paused", "value.tick().get()>=work.context.anchor.tick.get()", "current.authorize(Capability::Query", "current.authorize(Capability::Observe"],
+        A + "tree_harvest/approach.rs": ["pubconstMAX_TILES:usize=4096;", "pubconstMAX_WORK:u64=1_000_000;", "Capture::decode(capture.bytes())?!=*capture", "pubfnverify(", "pubfnselected(", "pubfnblocker("],
+        M + "src/tree_harvest_server/staging.rs": ["DFMCP_ALLOW_UNADMITTED_TREE_STAGING", "DFMCP_MAP_TOKEN", "serde(deny_unknown_fields)", "map_rpc::acquire(", "current.authorize(Capability::Plan", "self.project_effect_deadline(current.anchor.tick.get())?", "!before.paused||before!=after", "root_search::retain_tick(cause,current.anchor.tick.get())", "modtests;"],
         M + "src/tree_harvest_server/clock.rs": ["modclock_config_tests;", "DFMCP_ALLOW_UNADMITTED_TREE_CLOCK", "DFMCP_RUN_ALLOW_CLOCK", "DFMCP_RUN_TOKEN", "Target::new(origin)?", "origin.require_capacity(ifmatches!(action,Action::Plan(_)){3}else{2})?;", "CLOCK_ORIGIN_BYTES+6*VIEW_BYTES+GUARD_BYTES+OPERATION_BYTES+CONNECT_BYTES+TREE_LOCAL_BYTES", "clock.prepare_guarded(", "clock.commit_guarded(", "journal.begin_sample(", "journal.consume_uncredited(", "journal.sample(", "before.require_capacity(1)?;", "owner.fence_advancement();"],
         M + "src/tree_harvest_server/clock_presentation.rs": [
             "modtests;", "args[\"scope\"]=json!(\"clock\");", "turn[\"briefing\"][\"clock_advanced\"]=Value::Null;",
@@ -102,6 +106,14 @@ def check(root: Path = ROOT) -> dict:
         raise ValueError("Tree selection must precede immutable custody and retain opening failures")
     if "config.has_clock()||config.has_root_search()" not in compact[M + "src/tree_harvest_server.rs"]:
         raise ValueError("Tree search default must fit its prepaid opening inside the unchanged ceiling")
+    if any(token not in search for token in (
+            "scan_with_approach(", "self.staging_map(work,&current)?", "model.blocker(&capture)?",
+            "model.selected(capture)?", "super::staging::verify_bracket(model.observation(),&after)?",
+            "scanner.guard_work()?;", "check_report_size(&outcome.report)?;")):
+        raise ValueError("Tree staging selection must retain the route, complete Map bracket and current work guards")
+    if any(token in compact[A + "tree_harvest/map_rpc.rs"] for token in (
+            "PrepareTreeHarvest", "CommitTreeHarvest", "ControlClock", "WriteCommand")):
+        raise ValueError("Tree staging Map reader must remain read-only")
     server = texts[M + "src/tree_harvest_server.rs"]
     handlers = re.findall(r"pub fn (fortress_\w+)\(", server)
     if len(handlers) != 11 or set(handlers) != set(TOOLS):
@@ -145,7 +157,7 @@ def check(root: Path = ROOT) -> dict:
     if hashlib.sha256(texts["tests/native/tree_harvest/vectors.json"].encode()).hexdigest() != contract["native_vectors_sha256"]:
         raise ValueError("original tree vectors changed")
     rust = [A + "tree_harvest/" + n for n in ("tests.rs", "journal_tests.rs", "rpc_tests.rs", "clock/tests.rs", "journal/clock_origin_tests.rs", "approach_tests.rs", "map_rpc_tests.rs")]
-    unit = [M + "src/tree_harvest_server/" + n for n in ("server_tests.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "clock_runtime_tests.rs", "project_tests.rs", "root_search_tests.rs")]
+    unit = [M + "src/tree_harvest_server/" + n for n in ("server_tests.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "clock_runtime_tests.rs", "project_tests.rs", "root_search_tests.rs", "staging_tests.rs")] + [M + "src/native_resource_project/config.rs"]
     integration = [M + "tests/tree_harvest_stdio.rs"]
     actual = {
         "adapter_rust_cases": [name for p in rust for name in re.findall(r"#\[test\]\s*fn (\w+)", texts[p])],
@@ -191,6 +203,9 @@ def check(root: Path = ROOT) -> dict:
     }
     if contract["mcp_consumer"].get("root_selection") != expected_root_selection:
         raise ValueError("Tree bounded root-selection contract differs")
+    expected_staging = {'schema': 'dfmcp.tree-harvest-staging-mcp-development/1', 'enabled_by_default': False, 'opt_in': 'DFMCP_ALLOW_UNADMITTED_TREE_STAGING=1', 'credential': 'DFMCP_MAP_TOKEN', 'native_map_profile': 'map/1.5', 'independent_map_generation': True, 'same_pinned_endpoint': True, 'fields': ['map_generation', 'region_origin', 'region_size', 'from'], 'maximum_map_tiles': 4096, 'maximum_roots': 32, 'maximum_model_work': 1000000, 'maximum_complete_report_bytes': 16384, 'route_policy': 'observed-cardinal-floor-stairs-to-tree-chopping-side/1', 'path_policy': 'staging-rooted-bfs-stable-tile-index/1', 'path_witness_schema': 'dfmcp-tree-staging-approach-rust/1', 'map_tree_map_equal_paused_endpoint_bracket': True, 'bracket_required_for_negative_result': True, 'complete_path_required': True, 'silent_path_truncation': False, 'source_overlap_must_agree': True, 'native_game_pathfinding_proven': False, 'haul_route_proven': False, 'atomic_snapshot_proven': False, 'recovery_rescans_or_contacts_map': False, 'route_retained_as_current_precondition': False, 'original_tree_custody_and_native_effects_unchanged': True, 'production_admitted': False}
+    if contract["mcp_consumer"].get("staging_selection") != expected_staging:
+        raise ValueError("Tree bounded staging-selection contract differs")
     expected_clock = {
         "contract": "architecture/tree_clock_v1.json",
         "enabled_by_default": False,

@@ -441,7 +441,7 @@ fn map_reader_invalid_inputs_and_authority_fail_before_native_contact() -> Resul
             14 => cancellation.cancel(),
             15 => context.cancellation_requested = true,
             16 => binding.endpoint.set_port(0),
-            _ => unreachable!(),
+            _ => return Err(invalid("unexpected test mutation case")),
         }
         assert!(
             acquire(
@@ -481,7 +481,7 @@ fn map_reader_reserved_aliased_and_malformed_bindings_close_without_read() -> Re
                 responses[0].raw = vec![8, 0x82, 0];
                 responses.truncate(1);
             }
-            _ => unreachable!(),
+            _ => return Err(invalid("unexpected test mutation case")),
         }
         let count = responses.len();
         let peer = peer(region(), responses, None)?;
@@ -516,7 +516,7 @@ fn map_reader_rejects_handshake_and_read_identity_drift() -> Result<()> {
                 4 => envelope.nonce[0] ^= 1,
                 5 => envelope.minor = 21,
                 6 => {}
-                _ => unreachable!(),
+                _ => return Err(invalid("unexpected test mutation case")),
             }
             let mut reply = envelope.encode(at_read.then_some(raw.as_slice()));
             if case == 6 {
@@ -556,7 +556,7 @@ fn map_reader_preserves_decoded_floor_on_source_region_and_authority_refusal() -
             4 => value.map.region.origin[0] += 1,
             5 => value.year_tick = 10,
             6 => {}
-            _ => unreachable!(),
+            _ => return Err(invalid("unexpected test mutation case")),
         }
         let peer = peer(region(), replies(&value)?, None)?;
         let mut context = context(&binding(peer.endpoint)?, region())?;
@@ -604,7 +604,7 @@ fn map_reader_refuses_malformed_payload_and_oversized_frames() -> Result<()> {
                 declared: Some((MAX_PAYLOAD + 4097) as i32),
             },
             3 => Reply::raw(Envelope::default().encode(None)),
-            _ => unreachable!(),
+            _ => return Err(invalid("unexpected test mutation case")),
         };
         let peer = peer(region(), responses, None)?;
         let context = context(&binding(peer.endpoint)?, region())?;

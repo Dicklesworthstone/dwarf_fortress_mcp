@@ -90,6 +90,7 @@ struct Features {
     harvest_tree: bool,
     tree_material: bool,
     tree_clock: bool,
+    tree_staging: bool,
     workshop_clock: bool,
     production_clock: bool,
     inventory_clock: bool,
@@ -123,20 +124,21 @@ impl Features {
             Some(Value::Bool(value)) => *value,
             Some(_) => return Err(invalid("appoint_manager must be a boolean")),
         };
-        let tree_clock = if harvest_tree {
+        let (tree_clock, tree_staging) = if harvest_tree {
             let tree: Value = serde_json::from_str(tree.ok_or_else(|| {
                 denied("a harvesting project requires its exact Tree configuration")
             })?)
             .map_err(|_| invalid("invalid project Tree configuration"))?;
-            !tree["clock"].is_null()
+            (!tree["clock"].is_null(), !tree["staging"].is_null())
         } else {
-            false
+            (false, false)
         };
         Ok(Self {
             appoint_manager,
             harvest_tree,
             tree_material: harvest_tree || !w["tree_material_source"].is_null(),
             tree_clock,
+            tree_staging,
             workshop_clock: !w["clock"].is_null(),
             production_clock: !p["clock"].is_null(),
             inventory_clock: !p["inventory_clock"].is_null(),
@@ -153,6 +155,7 @@ impl Features {
             | "DFMCP_ALLOW_UNADMITTED_TREE_HARVEST_V1_21"
             | "DFMCP_TREE_HARVEST_ALLOW_DESIGNATE" => self.harvest_tree,
             "DFMCP_ALLOW_UNADMITTED_TREE_CLOCK" => self.tree_clock,
+            "DFMCP_ALLOW_UNADMITTED_TREE_STAGING" | "DFMCP_MAP_TOKEN" => self.tree_staging,
             "DFMCP_ALLOW_UNADMITTED_WORKSHOP_TREE_MATERIAL" | "DFMCP_TREE_HARVEST_TOKEN" => {
                 self.tree_material
             }
@@ -564,6 +567,7 @@ mod tests {
             harvest_tree: false,
             tree_material: false,
             tree_clock: false,
+            tree_staging: false,
             workshop_clock: false,
             production_clock: false,
             inventory_clock: false,
@@ -581,6 +585,26 @@ mod tests {
         ] {
             assert!(!features.allows(key));
         }
+    }
+
+    #[test]
+    fn tree_staging_credentials_require_the_original_configured_stage() -> Result<()> {
+        let enabled = Features::from_raw(
+            "{}", "{}", Some(r#"{"harvest_tree":true}"#),
+            Some(r#"{"staging":{"map_generation":9}}"#),
+        )?;
+        assert!(enabled.allows("DFMCP_ALLOW_UNADMITTED_TREE_STAGING"));
+        assert!(enabled.allows("DFMCP_MAP_TOKEN"));
+        assert!(!enabled.allows("DFMCP_MAP_ENDPOINT"));
+        assert!(!enabled.allows("DFMCP_RUN_ALLOW_CLOCK"));
+        for parent in [None, Some(r#"{"harvest_tree":false}"#)] {
+            let disabled = Features::from_raw("{}", "{}", parent, Some(r#"{"staging":{}}"#))?;
+            assert!(!disabled.allows("DFMCP_ALLOW_UNADMITTED_TREE_STAGING"));
+            assert!(!disabled.allows("DFMCP_MAP_TOKEN"));
+        }
+        let legacy = Features::from_raw("{}", "{}", Some(r#"{"harvest_tree":true}"#), Some("{}"))?;
+        assert!(!legacy.allows("DFMCP_MAP_TOKEN"));
+        Ok(())
     }
 
     #[test]

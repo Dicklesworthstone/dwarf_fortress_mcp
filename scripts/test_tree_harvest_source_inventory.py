@@ -61,6 +61,13 @@ class TreeSourceInventoryTests(unittest.TestCase):
             ("scripts/verify.sh", " tests/stdio/tree_clock_runtime_peer.py", ""),
         ]
         mutations.append(("crates/dfmcp-mcp/src/tree_harvest_server/presentation.rs", ".len() + 4096 +", ".len() + 256 +"))
+        mutations.extend([
+            ("crates/dfmcp-adapter/src/tree_harvest/map_rpc.rs", "link.fence();", "link.close_without_fence();"),
+            ("crates/dfmcp-adapter/src/tree_harvest/approach.rs", "Capture::decode(capture.bytes())? != *capture", "false"),
+            ("crates/dfmcp-mcp/src/tree_harvest_server/staging.rs", None, None),
+            ("crates/dfmcp-mcp/src/tree_harvest_server/staging.rs", "self.project_effect_deadline(current.anchor.tick.get())?", "self.skip_original_deadline()?"),
+            ("crates/dfmcp-mcp/src/tree_harvest_server/root_search.rs", "super::staging::verify_bracket(model.observation(), &after)?", "skip_final_map_bracket()?"),
+        ])
         for name, before, after in mutations:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)

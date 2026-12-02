@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Discover a Tree prerequisite connected to staging inside MCP
+
+The Tree owner and native resource project now support bounded Map/Tree/Map
+selection with a complete witnessed staging route and original-root recovery.
+Focused Rust suites pass 44 adapter/MCP and 7 parent-policy cases. See
+[implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-01-mcp-tree-staging-selection.md).
+
 ## Unreleased — Qualify Tree roots against a bounded staging route
 
 The Rust adapter now joins native Map and Tree evidence and returns a complete

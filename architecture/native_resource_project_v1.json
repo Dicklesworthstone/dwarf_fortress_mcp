@@ -458,7 +458,16 @@
     "crates/dfmcp-mcp/src/live_production_runtime/project_stock_clock_runtime_tests.rs",
     "crates/dfmcp-adapter/src/semantic_work_orders/stock_targets_watch.rs",
     "crates/dfmcp-adapter/src/semantic_work_orders/stock_targets_watch_tests.rs",
-    "crates/dfmcp-mcp/src/semantic_work_order_runtime/native_resource_stock_clock_tests.rs"
+    "crates/dfmcp-mcp/src/semantic_work_order_runtime/native_resource_stock_clock_tests.rs",
+    "crates/dfmcp-mcp/src/tree_harvest_server/staging.rs",
+    "crates/dfmcp-mcp/src/tree_harvest_server/staging_tests.rs",
+    "crates/dfmcp-adapter/src/tree_harvest/approach.rs",
+    "crates/dfmcp-adapter/src/tree_harvest/approach_tests.rs",
+    "crates/dfmcp-adapter/src/tree_harvest/map_rpc.rs",
+    "crates/dfmcp-adapter/src/tree_harvest/map_rpc_tests.rs",
+    "crates/dfmcp-adapter/src/live_map.rs",
+    "crates/dfmcp-world/src/map_region.rs",
+    "crates/dfmcp-world/src/map_reachability.rs"
   ],
   "qualification": {
     "pre_outage_ledger_component_cases_passed": 17,
@@ -508,7 +517,8 @@
     "unresolved_template_opens_runtime": false,
     "configuration_schemas": [
       "dfmcp.tree-harvest-mcp-development/1",
-      "dfmcp.tree-harvest-search-mcp-development/1"
+      "dfmcp.tree-harvest-search-mcp-development/1",
+      "dfmcp.tree-harvest-staging-mcp-development/1"
     ],
     "workshop_template_schemas": [
       "dfmcp.workshop-project-tree-material-mcp-development/1",
@@ -530,7 +540,41 @@
       "selection_immutable_in_live_checkpoints_and_replay": true,
       "recovery_reselects": false,
       "native_effect_during_selection": false,
-      "fixed_root_behavior_and_bytes_preserved": true
+      "fixed_root_behavior_and_bytes_preserved": true,
+      "staging_selection": {
+        "schema": "dfmcp.tree-harvest-staging-mcp-development/1",
+        "enabled_by_default": false,
+        "opt_in": "DFMCP_ALLOW_UNADMITTED_TREE_STAGING=1",
+        "credential": "DFMCP_MAP_TOKEN",
+        "native_map_profile": "map/1.5",
+        "independent_map_generation": true,
+        "same_pinned_endpoint": true,
+        "fields": [
+          "map_generation",
+          "region_origin",
+          "region_size",
+          "from"
+        ],
+        "maximum_map_tiles": 4096,
+        "maximum_roots": 32,
+        "maximum_model_work": 1000000,
+        "maximum_complete_report_bytes": 16384,
+        "route_policy": "observed-cardinal-floor-stairs-to-tree-chopping-side/1",
+        "path_policy": "staging-rooted-bfs-stable-tile-index/1",
+        "path_witness_schema": "dfmcp-tree-staging-approach-rust/1",
+        "map_tree_map_equal_paused_endpoint_bracket": true,
+        "bracket_required_for_negative_result": true,
+        "complete_path_required": true,
+        "silent_path_truncation": false,
+        "source_overlap_must_agree": true,
+        "native_game_pathfinding_proven": false,
+        "haul_route_proven": false,
+        "atomic_snapshot_proven": false,
+        "recovery_rescans_or_contacts_map": false,
+        "route_retained_as_current_precondition": false,
+        "original_tree_custody_and_native_effects_unchanged": true,
+        "production_admitted": false
+      }
     }
   },
   "tree_handoff": {

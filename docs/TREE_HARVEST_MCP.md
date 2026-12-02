@@ -185,6 +185,80 @@ external rejection evidence; it does not invent a durable observation or a
 different selected root. Recovery keeps the original domain and exact selector
 and never repeats the root search.
 
+### Discover a root connected to an observed staging tile
+
+The third explicit host schema,
+`dfmcp.tree-harvest-staging-mcp-development/1`, adds a bounded Map/1.5 route
+requirement to the same original-root search. It needs the independent
+`DFMCP_ALLOW_UNADMITTED_TREE_STAGING=1` opt-in and `DFMCP_MAP_TOKEN`, alongside
+the existing Tree configuration and permissions. Both profiles use the Tree
+configuration's numeric loopback endpoint; there is no separate Map endpoint
+or caller-selected MCP route. The fixed-root and ordinary search schemas
+reject `staging` fields.
+
+Keep the complete existing host configuration and replace its search fields
+with this illustrative fragment:
+
+```json
+{
+  "schema": "dfmcp.tree-harvest-staging-mcp-development/1",
+  "root": [13, 13, 2],
+  "root_extent": [8, 4, 1],
+  "staging": {
+    "map_generation": 91,
+    "region_origin": [10, 10, 2],
+    "region_size": [20, 12, 1],
+    "from": [28, 15, 2]
+  }
+}
+```
+
+The explicit region must fit the pinned loaded map, contain the staging tile
+and all roots, and have at most **4,096 tiles**. The existing root domain still
+contains at most **32 roots**. Map generation is independently pinned; it need
+not equal the Tree generation. The staging tile must be an observed empty,
+dry floor or supported stair. Protected cuboids exclude route tiles as well
+as retaining their existing effect restrictions. The Tree effect ceiling
+continues to constrain the complete body/halo and scheduling block; it does
+not restrict the separate read-only staging path.
+
+Opening acquires one complete paused Map capture, closes that connection,
+performs the bounded Tree scan and exact winning reread, closes Tree, and
+acquires a second Map capture. Both Map endpoints must agree completely,
+including their manifest. This bracket is required for both successful
+selection and a successful negative search. Every Tree capture must agree
+with the Map source's software, fortress, site, dimensions and tick, and with
+all overlapping shared cell fields and visibility. Source disagreement,
+changed authority or exhausted work refuses opening before Tree custody is
+created. All three acquisitions retain one shrinking foreground deadline;
+their complete allowance is reserved before the first connection.
+
+One shared cardinal floor/paired-stair flood skips native-ready trees without
+a modeled approach. Hidden, missing, occupied, wet, hot, designated, protected
+and unsupported route cells are excluded. The selected stance is a cardinal
+same-level neighbor of the **actual southeast chopping designation**, which
+can differ from the root. Distance and then flattened tile index break ties.
+The `root_search.staging_approach` report includes the complete path, step
+count and Map, Tree, policy and path commitments. The complete search report
+must fit **16 KiB**: a longer route or report refuses opening instead of being
+truncated. The route model has one cumulative one-million-unit work ceiling
+across the whole scan.
+
+`complete_observed_model_negative` describes only the fully examined native
+root domain under this bounded observed route model. Hidden or unsupported
+terrain cannot prove a game route absent; `complete_negative` remains false
+for staging searches. Equal endpoints do not prove an atomic combined
+snapshot, uninterrupted stability, unit-specific game pathfinding, hauling,
+future felling safety or completed harvest. The path is historical opening
+evidence, not a current route precondition on later Observe, Plan or Commit.
+
+On recovery, retain the original schema, complete `staging` policy, search
+domain and exact `selected_root` with the existing acknowledgement. Recovery
+does not contact Map, rebuild a route or select a replacement root. Offline
+recovery may omit the Map credential; the configured staging opt-in remains
+required. The same schema is supported by an original project-owned Tree
+stage without changing the later Workshop handoff or effect confirmations.
+
 ## One original attempt and foreground proof
 
 Open control (default wall budget 60000ms), observe the original selected offer, and call `fortress_plan` with a JSON
