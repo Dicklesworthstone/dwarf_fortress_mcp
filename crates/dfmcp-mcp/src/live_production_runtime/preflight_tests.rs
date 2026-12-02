@@ -160,7 +160,12 @@ fn native_preflight_inspection_is_read_only_and_growth_plan_acquires_its_own_bas
     assert!(source["order_step_id"].is_null());
     assert!(observed["original_plan"].is_null());
     assert_eq!(source["mutation_authority"], false);
-    for kind in ["production_chain", "production_chain_compare"] {
+    for kind in [
+        "production_chain",
+        "production_chain_compare",
+        "condition_evaluation",
+        "item_quantity",
+    ] {
         assert!(
             source["query_kinds"]
                 .as_array()
@@ -183,6 +188,44 @@ fn native_preflight_inspection_is_read_only_and_growth_plan_acquires_its_own_bas
     );
     assert_eq!(inspection["mutation_authority"], false);
     assert_eq!(inspection["commit_compatible"], false);
+    let predicate = json!({"op":"field","field":"type_key","comparison":"eq",
+        "value":{"type":"text","value":"BED"}});
+    for query in [
+        json!({"kind":"item_quantity","scope":"observed_projection",
+            "quantity_unit":"stack_units","predicate":predicate}),
+        json!({"kind":"condition_evaluation","condition":{
+            "op":"item_quantity","scope":"observed_projection",
+            "quantity_unit":"stack_units","predicate":predicate,
+            "comparison":"ge","value":7}}),
+    ] {
+        let inspected = inspect(&mut runtime, source, query)?;
+        let evidence = &inspected["production_inspection"];
+        assert_eq!(evidence["anchor"], source["anchor"]);
+        assert_eq!(
+            evidence["evidence_anchor"]["game_tick"],
+            source["anchor"]["tick"]
+        );
+        assert_eq!(
+            evidence["evidence_anchor"]["state_hash"],
+            source["anchor"]["state_hash"]
+        );
+        assert_eq!(evidence["source_digest"], source["source_digest"]);
+        assert_eq!(evidence["inspection_scope"], "preplan_captured_operations");
+        assert_eq!(evidence["native_captures"], 0);
+        assert_eq!(evidence["watch_registered"], false);
+        assert_eq!(evidence["watch_evaluated"], false);
+        assert_eq!(evidence["mutation_authority"], false);
+        assert_eq!(evidence["commit_compatible"], false);
+        assert_eq!(evidence["original_goal_evidence"], false);
+        assert!(inspected["original_plan"].is_null());
+        if evidence["kind"] == "item_quantity" {
+            assert_eq!(evidence["quantity"]["quantity_min"], 7);
+            assert_eq!(evidence["quantity"]["quantity_max"], 7);
+        } else {
+            assert_eq!(evidence["evaluation"]["status"], "condition_met");
+            assert_eq!(evidence["evaluation"]["watch_completion_proven"], false);
+        }
+    }
     let diagnosis = inspect(
         &mut runtime,
         source,
@@ -194,8 +237,12 @@ fn native_preflight_inspection_is_read_only_and_growth_plan_acquires_its_own_bas
     );
     // The fixture has observed BED stock, but its stack of seven is not a
     // placeable singleton. Keep that distinction through the public Query.
-    let furniture = inspect(&mut runtime, source, json!({"kind":"furniture_allocation",
-        "slots":[{"name":"bed","kind":"bed","target":[2,2,3]}]}))?;
+    let furniture = inspect(
+        &mut runtime,
+        source,
+        json!({"kind":"furniture_allocation",
+        "slots":[{"name":"bed","kind":"bed","target":[2,2,3]}]}),
+    )?;
     let allocation = &furniture["production_inspection"];
     assert_eq!(allocation["status"], "shortage");
     assert_eq!(allocation["source_digest"], source["source_digest"]);

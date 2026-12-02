@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Query production quantities and conditions
+
+The existing production and native resource project inspectors expose exact
+retained-source quantity and predicate results with verifiable evidence. See
+[the new query workflow](CHANGELOG.d/2026-12-01-production-predicate-inspection.md).
+
 ## Unreleased — Select reachable Tree supply in the native resource project
 
 An explicit Tree staging schema adds a bounded observed route requirement to

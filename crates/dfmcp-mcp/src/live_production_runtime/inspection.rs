@@ -54,6 +54,8 @@ pub(super) const QUERY_KINDS: &[&str] = &[
     "spatial_entities",
     "related_entities",
     "ranked_entities",
+    "condition_evaluation",
+    "item_quantity",
 ];
 pub(super) const INVENTORY_TOTALS_SEMANTICS: &str = "observed_stock_not_usable_supply";
 
@@ -96,7 +98,9 @@ impl InspectionRequest {
             ));
         }
         if envelope.query["kind"] == "furniture_allocation" && envelope.expected_anchor.is_none() {
-            return Err(invalid("furniture allocation requires the captured operations anchor"));
+            return Err(invalid(
+                "furniture allocation requires the captured operations anchor",
+            ));
         }
         let mut value = json!({"schema":envelope.schema,"query":envelope.query});
         if let Some(anchor) = envelope.expected_anchor {
@@ -114,19 +118,26 @@ impl InspectionRequest {
             // Bind room coordinates and item choices to the captured fortress.
             // Explicit identities from a portable request remain preconditions
             // and are independently checked by the shared allocator.
-            let observation = source.operations_observation()
-                .ok_or_else(|| denied("furniture allocation requires a complete operations capture"))?;
-            let query = self.0["query"].as_object_mut()
+            let observation = source.operations_observation().ok_or_else(|| {
+                denied("furniture allocation requires a complete operations capture")
+            })?;
+            let query = self.0["query"]
+                .as_object_mut()
                 .ok_or_else(|| invalid("invalid furniture allocation query"))?;
-            query.entry("world_folder").or_insert_with(|| json!(observation.jobs.world_folder));
-            query.entry("site").or_insert_with(|| json!(observation.jobs.site_id));
+            query
+                .entry("world_folder")
+                .or_insert_with(|| json!(observation.jobs.world_folder));
+            query
+                .entry("site")
+                .or_insert_with(|| json!(observation.jobs.site_id));
         }
         if production_chain::handles(&self.0) {
             production_chain::execute(source, context, &self.0)
         } else if production::handles(&self.0) {
             production::execute(source, context, &self.0)
         } else {
-            let snapshot = source.operations_snapshot()
+            let snapshot = source
+                .operations_snapshot()
                 .ok_or_else(|| denied("production inspection projection absent"))?;
             execute_structured(snapshot, context, &self.0)
         }
@@ -161,6 +172,24 @@ fn execute_structured(
         Some("spatial_entities") => spatial_entity_query::execute(snapshot, context, &translated)?,
         Some("related_entities") => related_entity_query::execute(snapshot, context, &translated)?,
         Some("ranked_entities") => ranked_entity_query::execute(snapshot, context, &translated)?,
+        Some("condition_evaluation" | "item_quantity") => {
+            let mut result = crate::server::semantic_query::evaluate_native_inspection(
+                snapshot,
+                context,
+                &translated,
+            )?;
+            if result["anchor"] != engine_anchor {
+                return Err(DfmcpError::new(
+                    ErrorCode::InternalInvariantViolation,
+                    "native predicate inspection changed its evidence anchor",
+                ));
+            }
+            // These pure engines hash the canonical game_tick anchor together
+            // with their evidence. Retain that exact preimage separately while
+            // the host's public anchor keeps its established tick wire shape.
+            result["evidence_anchor"] = engine_anchor.clone();
+            result
+        }
         _ => structured::execute(snapshot, context, &translated)?,
     };
     payload["anchor"] = public_anchor.clone();
@@ -189,17 +218,22 @@ fn execute_structured(
         payload["eligibility"] = json!("not_assessed");
         payload["reservation_created"] = json!(false);
         payload["original_goal_evidence"] = json!(false);
-        // Account for the additional stock-interpretation fields as part of
-        // the result. A complete summary cannot be clipped to fit a budget.
+    }
+    if matches!(
+        payload["kind"].as_str(),
+        Some("aggregate" | "condition_evaluation" | "item_quantity")
+    ) {
+        // Include host interpretation and the canonical evidence anchor in the
+        // complete output allowance. No predicate facts or bounds can be cut.
         let maximum = context
             .budget
             .max_bytes
             .min(u64::from(context.budget.max_output_tokens).saturating_mul(4));
         let bytes = serde_json::to_vec(&payload)
-            .map_err(|_| invalid("cannot encode production aggregate result"))?;
+            .map_err(|_| invalid("cannot encode production inspection result"))?;
         if bytes.len() as u64 > maximum {
             return Err(exhausted(
-                "complete production aggregate exceeds the response budget; narrow kinds, metrics, or groups",
+                "complete production inspection exceeds the response budget; narrow the query",
             ));
         }
     }
@@ -499,3 +533,7 @@ mod anchor_tests;
 #[cfg(test)]
 #[path = "inspection_aggregate_tests.rs"]
 mod aggregate_tests;
+
+#[cfg(test)]
+#[path = "inspection_condition_tests.rs"]
+mod condition_tests;

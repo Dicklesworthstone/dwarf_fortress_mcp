@@ -42,6 +42,24 @@ pub(crate) fn anchor_json(anchor: StateAnchor) -> Value {
     core_query::anchor_json(anchor)
 }
 
+/// Pure native predicate inspection for hosts that own their source and work
+/// publication. This narrow entry point cannot register or sample a watch,
+/// acquire a baseline, publish custody, or select laboratory evidence policy.
+pub(crate) fn evaluate_native_inspection(
+    snapshot: &WorldSnapshot,
+    context: &OperationContext,
+    input: &Value,
+) -> Result<Value> {
+    match input["query"]["kind"].as_str() {
+        Some("item_quantity") => query_watch::quantity_query(snapshot, context, input),
+        Some("condition_evaluation") => query_watch::condition_query(snapshot, context, input),
+        _ => Err(DfmcpError::new(
+            ErrorCode::InvalidRequest,
+            "native predicate inspection requires item_quantity or condition_evaluation",
+        )),
+    }
+}
+
 /// Bound untrusted retained-read input before cloning or deserializing it.
 pub(super) fn validate_retained_input(input: &Value) -> Result<()> {
     core_query::validate_input(input)
@@ -285,8 +303,9 @@ pub fn execute(
         Some("spatial_entities") => spatial_entity_query::execute(snapshot, context, input),
         Some("related_entities") => related_entity_query::execute(snapshot, context, input),
         Some("ranked_entities") => ranked_entity_query::execute(snapshot, context, input),
-        Some("item_quantity") => query_watch::quantity_query(snapshot, context, input),
-        Some("condition_evaluation") => query_watch::condition_query(snapshot, context, input),
+        Some("item_quantity" | "condition_evaluation") => {
+            evaluate_native_inspection(snapshot, context, input)
+        }
         Some("dominators") => dominance_query::execute(snapshot, context, input),
         Some("schedule") => dependency_schedule_query::execute(snapshot, context, input),
         Some("weighted_routes") => weighted_route_query::execute(snapshot, context, input),

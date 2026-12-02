@@ -736,7 +736,9 @@
         "events",
         "spatial_entities",
         "related_entities",
-        "ranked_entities"
+        "ranked_entities",
+        "condition_evaluation",
+        "item_quantity"
       ],
       "source": "exact selected WorkOrderGoalProjection from successful joined original-goal sample",
       "selected_anchor_and_parent_anchor_distinct": true,
@@ -773,7 +775,18 @@
       "production_chain_semantics": "caller_declared_model_over_captured_conservative_supply",
       "production_chain_native_recipe_verified": false,
       "production_chain_model_comparison": "all bounded declared alternatives share one exact captured source and final-stock quotas",
-      "production_chain_continuation_binds": "session, complete source anchor, full declared model, section and work budget"
+      "production_chain_continuation_binds": "session, complete source anchor, full declared model, section and work budget",
+      "stateless_predicate_and_quantity_inspection": {
+        "query_kinds": [
+          "condition_evaluation",
+          "item_quantity"
+        ],
+        "evidence_anchor": "canonical exact retained source including game_tick; unchanged for digest verification",
+        "public_anchor": "existing production tick projection retained",
+        "watch_registration": false,
+        "quantity_membership": "conservative lower and upper bounds; unknown is not zero",
+        "complete_output_budgeted": true
+      }
     },
     "existing_labor": {
       "request_kind": "existing_labor",
@@ -921,7 +934,9 @@
         "events",
         "spatial_entities",
         "related_entities",
-        "ranked_entities"
+        "ranked_entities",
+        "condition_evaluation",
+        "item_quantity"
       ],
       "source": "retained LiveOperationsState from one complete independently pinned paused capture",
       "scope": "preplan_captured_operations",
@@ -978,7 +993,18 @@
       "production_chain_semantics": "caller_declared_model_over_captured_conservative_supply",
       "production_chain_native_recipe_verified": false,
       "production_chain_model_comparison": "all bounded declared alternatives share one exact captured source and final-stock quotas",
-      "production_chain_continuation_binds": "session, complete source anchor, full declared model, section and work budget"
+      "production_chain_continuation_binds": "session, complete source anchor, full declared model, section and work budget",
+      "stateless_predicate_and_quantity_inspection": {
+        "query_kinds": [
+          "condition_evaluation",
+          "item_quantity"
+        ],
+        "evidence_anchor": "canonical exact retained source including game_tick; unchanged for digest verification",
+        "public_anchor": "existing production tick projection retained",
+        "watch_registration": false,
+        "quantity_membership": "conservative lower and upper bounds; unknown is not zero",
+        "complete_output_budgeted": true
+      }
     },
     "workshop_prerequisite": {
       "configuration_field": "workshop_prerequisite",

@@ -1,5 +1,11 @@
 # Implementation Status
 
+## Unreleased — Inspect production stock quantities and predicates
+
+The production inspector now evaluates source-bound predicates and conservative
+stock quantities before planning and after original-goal observations. See
+[behavior and validation scope](IMPLEMENTATION_STATUS.d/2026-12-01-production-predicate-inspection.md).
+
 ## Unreleased — Discover a Tree prerequisite connected to staging inside MCP
 
 The Tree owner and native resource project now support bounded Map/Tree/Map

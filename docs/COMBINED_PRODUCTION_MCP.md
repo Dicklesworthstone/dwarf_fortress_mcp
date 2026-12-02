@@ -616,7 +616,8 @@ Call `fortress_query` with the same session ID and the JSON encoding of
 retained capture, rechecking current read authority and source pins without
 native contact. It supports the same `production_diagnosis`, `inventory_plan`, `furniture_allocation`,
 `production_chain`, `production_chain_compare`,
-`entities`, `inspect`, `traverse`, `dependencies` and `aggregate` operations described below.
+`entities`, `inspect`, `traverse`, `dependencies`, `aggregate`,
+`condition_evaluation` and `item_quantity` operations described below.
 `search` finds captured text; `spatial_entities`, `related_entities` and
 `ranked_entities` select bounded pages using observed positions, witnessed
 relationships or exact numeric fields. `events` reports the projection's
@@ -1121,6 +1122,117 @@ full native recipe requirements, path access or labor-eligibility proof.
 The result explicitly carries `attribution="not_order_attributed"`. It neither
 identifies a proven causal blocker for the selected order nor changes the
 original goal's proof, deadline, plan or clock authority.
+
+### Evaluate stock and production predicates before acting
+
+Both pre-plan and selected-goal inspection accept `condition_evaluation` and
+`item_quantity`. They use the exact retained operations capture named by
+`production_inspection_source.anchor`, including through the staged Workshop
+and native resource-project parents. Copy that complete public anchor into
+`expected_anchor` and send the envelope as the existing Query `request` string.
+The same current source ownership, read authority and complete-output limits
+apply. Query acquires no new native observation and creates no monitor or effect.
+
+For example, inspect whether the selected capture has at least seven BED stack
+units, with an observed suspended job as a separate failure condition:
+
+```json
+{
+  "schema": "dfmcp.query/1",
+  "query": {
+    "kind": "condition_evaluation",
+    "condition": {
+      "op": "item_quantity",
+      "scope": "observed_projection",
+      "quantity_unit": "stack_units",
+      "predicate": {
+        "op": "field", "field": "type_key", "comparison": "eq",
+        "value": {"type": "text", "value": "BED"}
+      },
+      "comparison": "ge",
+      "value": 7
+    },
+    "failure_condition": {
+      "op": "entity_count", "scope": "observed_projection", "kind": "job",
+      "predicate": {
+        "op": "field", "field": "suspended", "comparison": "eq",
+        "value": {"type": "bool", "value": true}
+      },
+      "comparison": "ge",
+      "value": 1
+    }
+  }
+}
+```
+
+The failure predicate is optional and caller-defined. The example does not
+establish that any suspended job belongs to the original production order.
+Conditions share the existing native watch predicate grammar, including exact
+generation-bound fields, projected entity counts, item quantities, pause/tick
+tests and Boolean composition. This is stateless preflight: `key`, watch IDs,
+deadlines, stability requirements and continuation fields are refused.
+
+`evaluation` reports separate success and failure truth values, deciding facts
+and one of `condition_met`, `condition_not_met`, `blocked_unknown`,
+`failure_condition_met` or `invalidated_reference`. A stale named generation
+invalidates the reference even inside a decisive Boolean alternative. A True
+failure predicate takes precedence over success; an Unknown success or failure
+predicate cannot become an eligible success sample. Missing or unavailable
+evidence remains Unknown under negation.
+
+To inspect the quantities behind a predicate, use the same selection separately:
+
+```json
+{
+  "schema": "dfmcp.query/1",
+  "query": {
+    "kind": "item_quantity",
+    "scope": "observed_projection",
+    "quantity_unit": "stack_units",
+    "predicate": {
+      "op": "field", "field": "type_key", "comparison": "eq",
+      "value": {"type": "text", "value": "BED"}
+    }
+  }
+}
+```
+
+`quantity.quantity_min` is the established lower bound. `quantity_max` is the
+upper bound, or null when a relevant quantity is unavailable. For example, five
+known matching units plus nine units with uncertain membership gives bounds
+five through fourteen; an additional matching stack of unknown size removes
+the established upper bound. `quantity_exact`, unknown membership/quantity
+counts and bounded examples explain that distinction. Two item records can
+contain fourteen stack units. An unavailable size never becomes zero. A
+quantity predicate can establish a threshold already entailed by its lower
+bound, while preserving the uncertain quantities in its evidence.
+
+The native evaluator accepts consistently Known DFHack facts with a nonzero
+source digest at the selected capture's exact game tick. It does not promote
+stale, inferred, replayed or contradictory facts. Counts describe the selected
+observed projection; even an exact zero establishes no complete-world absence.
+Raw stack quantities prove neither usable supply nor material eligibility,
+reservations, production attribution or native recipe feasibility.
+
+Each result retains the host's public `anchor` with `tick` and adds
+`evidence_anchor` with the shared evaluator's canonical `game_tick` field.
+Both name the same fortress, cursor, tick and state hash. `evidence_digest`
+continues to hash the canonical `evidence_anchor` together with the unchanged
+predicate/quantity evidence; it is never recomputed against a renamed public
+anchor. Native shared-query consumers keep their existing digest contract.
+The complete evidence and additional anchor must fit the existing 4096-token
+inner allowance and final Agent Turn bounds; no partial predicate or quantity
+result is published.
+
+The results explicitly retain `native_captures=0`, `watch_registered=false`
+and `watch_evaluated=false`. Condition preflight evaluates no deadline or
+stability interval and establishes no watch completion. Even
+`eligible_success_sample=true` does not add a sample to a retained goal.
+`original_goal_evidence`, `mutation_authority` and `commit_compatible` remain
+false. Original Plan, Prepare, Commit and goal Wait independently acquire and
+qualify their required evidence. Source withdrawal or restart still requires a
+new explicit production Observe before planning, or a successful goal Wait
+afterward.
 
 ### Assign captured furniture to room slots
 

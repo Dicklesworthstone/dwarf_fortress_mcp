@@ -137,6 +137,8 @@ fn production_queries_use_the_existing_closed_source_bound_inspector() -> Result
         "spatial_entities",
         "related_entities",
         "ranked_entities",
+        "condition_evaluation",
+        "item_quantity",
     ] {
         let raw = json!({"schema":"dfmcp.query/1","query":{"kind":kind}}).to_string();
         for step in [None, Some(0), Some(4)] {
