@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Add a bounded Map reader and Tree staging model
+
+New read-only Rust adapters provide independently pinned Map acquisition and
+canonical complete staging routes for Tree selection. See
+[behavior and verification scope](CHANGELOG.d/2026-12-01-tree-staging-adapter.md).
+
 ## Unreleased — Resume Workshop site discovery with exact source continuity
 
 Continued searches require their previous anchor and report page coverage,

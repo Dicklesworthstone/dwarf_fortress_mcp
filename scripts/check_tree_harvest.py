@@ -27,6 +27,8 @@ SOURCES = [
     A + "build_placement/journal/private_file.rs", A + "workshop_construction/acknowledgement.rs",
     *[A + "tree_harvest/" + n for n in ("mod.rs", "rpc.rs", "journal.rs", "material_origin.rs", "tests.rs", "rpc_tests.rs", "journal_tests.rs")],
     *[A + "tree_harvest/" + n for n in ("clock.rs", "clock/tests.rs", "journal/clock_origin.rs", "journal/clock_origin_tests.rs")],
+    *[A + "tree_harvest/" + n for n in ("approach.rs", "approach_tests.rs", "map_rpc.rs", "map_rpc_tests.rs")],
+    A + "live_map.rs", "crates/dfmcp-world/src/map_region.rs", "crates/dfmcp-world/src/map_reachability.rs",
     M + "src/lib.rs", M + "src/tree_harvest_server.rs", M + "src/tree_harvest_server/runtime.rs",
     *[M + "src/tree_harvest_server/" + n for n in ("root_search.rs", "root_search_tests.rs")],
     *[M + "src/tree_harvest_server/" + n for n in ("project.rs", "project_handoff.rs", "project_tests.rs")],
@@ -63,7 +65,7 @@ def check(root: Path = ROOT) -> dict:
     required = {
         A + "lib.rs": ["pubmodtree_harvest;"],
         M + "src/lib.rs": ["pubmodtree_harvest_server;"],
-        A + "tree_harvest/mod.rs": ["pubmodclock;", "pubmodjournal;", "pubmodrpc;", "pub(crate)modtests;"],
+        A + "tree_harvest/mod.rs": ["pubmodapproach;", "pubmodmap_rpc;", "pubmodclock;", "pubmodjournal;", "pubmodrpc;", "pub(crate)modtests;"],
         A + "tree_harvest/journal.rs": ["pub(crate)modjournal_tests;", "modclock_origin;", "pubuseclock_origin::{CLOCK_ORIGIN_BYTES,TreeClockOrigin};", "ack.acknowledge(self.pin(),&w.reserve(crate::workshop_construction::acknowledgement::WORK_BYTESasusize)?,)?;", "letpermitted=self.dispatchable();self.permit=false;"],
         A + "tree_harvest/material_origin.rs": ["check(self.mode==Mode::Offline)?;self.material_checkpoint(acknowledgement,context)", "pubfnmaterial_checkpoint<", "work.charge(raw.len())?;", "acknowledgement.verify_tree(", "check(raw==self.raw)?;", "sample.generation==self.binding.generation", "last_state==State::Terminalasu8&&!pending_sample", "require(record.phase==2,", "pubconstfnachieved_tick(&self)->Option<u64>", "&&credit&&sample.tick<=original.deadline_tick&&sample.supply_observed()"],
         A + "tree_harvest/rpc.rs": ["modrpc_tests;", "self.prepared.take().as_ref()==Some(p)", "progress.generation==self.binding.generation", "consumed_tree_tick", "pubfnrequire_progress_at_or_after(", "self.progress_tick_floor=self.progress_tick_floor.max(tick);", "self.consumed_progress=Some(progress.clone());ifprogress.tick<self.progress_tick_floor"],
@@ -142,7 +144,7 @@ def check(root: Path = ROOT) -> dict:
         raise ValueError("tree native scenarios differ")
     if hashlib.sha256(texts["tests/native/tree_harvest/vectors.json"].encode()).hexdigest() != contract["native_vectors_sha256"]:
         raise ValueError("original tree vectors changed")
-    rust = [A + "tree_harvest/" + n for n in ("tests.rs", "journal_tests.rs", "rpc_tests.rs", "clock/tests.rs", "journal/clock_origin_tests.rs")]
+    rust = [A + "tree_harvest/" + n for n in ("tests.rs", "journal_tests.rs", "rpc_tests.rs", "clock/tests.rs", "journal/clock_origin_tests.rs", "approach_tests.rs", "map_rpc_tests.rs")]
     unit = [M + "src/tree_harvest_server/" + n for n in ("server_tests.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "clock_runtime_tests.rs", "project_tests.rs", "root_search_tests.rs")]
     integration = [M + "tests/tree_harvest_stdio.rs"]
     actual = {

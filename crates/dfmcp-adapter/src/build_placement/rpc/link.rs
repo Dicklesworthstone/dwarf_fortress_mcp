@@ -61,6 +61,15 @@ const TREE_HARVEST: Limits = Limits {
     notification_bytes: MAX_BYTES,
 };
 
+// One closed Map/1.5 acquisition for Tree discovery: two bindings, one
+// handshake and one read. It cannot inherit the wider Tree effect profile.
+const TREE_MAP: Limits = Limits {
+    bytes: 2 * 1024 * 1024,
+    calls: 4,
+    reply_bytes: 128 * 1024 + 4096,
+    notification_bytes: MAX_BYTES,
+};
+
 const MANAGER: Limits = Limits {
     bytes: 8 * 1024 * 1024,
     calls: 32,
@@ -146,6 +155,16 @@ impl Link {
         check: &dyn Fn() -> Result<()>,
     ) -> Result<Self> {
         Self::connect_profile(address, timeout, bytes, cancellation, check, TREE_HARVEST)
+    }
+    /// One bounded read-only Map/1.5 connection for the Tree search bracket.
+    pub(crate) fn connect_tree_map(
+        address: SocketAddr,
+        timeout: Duration,
+        bytes: u64,
+        cancellation: BuildCancellation,
+        check: &dyn Fn() -> Result<()>,
+    ) -> Result<Self> {
+        Self::connect_profile(address, timeout, bytes, cancellation, check, TREE_MAP)
     }
     pub(crate) fn connect_manager(
         address: SocketAddr,

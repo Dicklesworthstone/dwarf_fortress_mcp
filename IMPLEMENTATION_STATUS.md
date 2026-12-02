@@ -1,5 +1,11 @@
 # Implementation Status
 
+## Unreleased — Qualify Tree roots against a bounded staging route
+
+The Rust adapter now joins native Map and Tree evidence and returns a complete
+modeled approach to the actual chopping designation. All 22 focused adapter
+tests pass. See [implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-01-tree-staging-adapter.md).
+
 ## Unreleased — Continue Workshop discovery without changing its source
 
 Paged site/material discovery now requires the original search anchor, exposes

@@ -27,6 +27,8 @@ SOURCES = [
     ADAPTER + "clock.rs", ADAPTER + "clock/tests.rs",
     ADAPTER + "tree_material.rs", ADAPTER + "tree_material_tests.rs",
     *[TREE + name for name in ("mod.rs", "journal.rs", "material_origin.rs", "rpc.rs", "tests.rs", "journal_tests.rs")],
+    *[TREE + name for name in ("approach.rs", "approach_tests.rs", "map_rpc.rs", "map_rpc_tests.rs")],
+    "crates/dfmcp-adapter/src/live_map.rs", "crates/dfmcp-world/src/map_region.rs", "crates/dfmcp-world/src/map_reachability.rs",
     "tests/native/tree_harvest/vectors.json",
     MCP + "lib.rs", MCP + "workshop_construction_server.rs",
     *[MCP + "workshop_construction_server/" + name for name in ("runtime.rs", "project.rs", "project_tests.rs", "project_template.rs", "project_template_tests.rs", "production_handoff.rs", "production_handoff_tests.rs", "presentation.rs", "tests.rs", "clock.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "material_selection.rs", "site_search.rs", "site_search_tests.rs", "tree_material.rs", "tree_material_tests.rs")],
