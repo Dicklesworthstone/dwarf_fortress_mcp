@@ -522,7 +522,8 @@
     ],
     "workshop_template_schemas": [
       "dfmcp.workshop-project-tree-material-mcp-development/1",
-      "dfmcp.workshop-project-tree-material-site-search-mcp-development/1"
+      "dfmcp.workshop-project-tree-material-site-search-mcp-development/1",
+      "dfmcp.workshop-project-tree-material-pair-search-mcp-development/1"
     ],
     "bounded_root_selection": {
       "maximum_roots": 32,
@@ -575,6 +576,13 @@
         "original_tree_custody_and_native_effects_unchanged": true,
         "production_admitted": false
       }
+    },
+    "bounded_workshop_material_site_selection": {
+      "schema": "dfmcp.workshop-project-tree-material-pair-search-mcp-development/1",
+      "maximum_pairs": 128,
+      "complete_fresh_tree_offer_inventory": true,
+      "explicit_plan_material_immutable": true,
+      "recovery_rediscovery": false
     }
   },
   "tree_handoff": {

@@ -191,10 +191,12 @@ fn host_material_candidate(
 ) -> bool {
     workshop.site_search.as_ref().map_or_else(
         || host_candidate(workshop, selection, position),
-        |domain| domain.centers().any(|center| {
-            WorkshopSelection::new(selection.item_id(), center)
-                .is_ok_and(|candidate| host_candidate(workshop, candidate, position))
-        }),
+        |domain| {
+            domain.centers().any(|center| {
+                WorkshopSelection::new(selection.item_id(), center)
+                    .is_ok_and(|candidate| host_candidate(workshop, candidate, position))
+            })
+        },
     )
 }
 
@@ -347,10 +349,17 @@ impl Owner {
         let current = work.reserve(PROJECTION_BYTES)?;
         let discovery = match &workshop.site_search {
             Some(domain) => WorkshopMaterialDiscovery::for_site_search(
-                &self.origin, progress, workshop.input.center, domain.extent(), &current,
+                &self.origin,
+                progress,
+                workshop.input.center,
+                domain.extent(),
+                &current,
             )?,
             None => WorkshopMaterialDiscovery::new(
-                &self.origin, progress, workshop.input.center, &current,
+                &self.origin,
+                progress,
+                workshop.input.center,
+                &current,
             )?,
         };
         let first = discovery
@@ -362,6 +371,24 @@ impl Owner {
             .selection();
         self.discovery = Some(discovery);
         Ok(first)
+    }
+
+    pub(super) fn site_material_ids(&self) -> Result<Vec<u32>> {
+        let discovery = self
+            .discovery
+            .as_ref()
+            .ok_or_else(|| denied("Tree material observation was withdrawn"))?;
+        let items: Vec<_> = discovery
+            .offers()
+            .iter()
+            .map(|offer| offer.selection().item_id())
+            .collect();
+        if items.is_empty() || items.len() > 64 || items.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(denied(
+                "Tree material discovery requires a complete ordered offer inventory",
+            ));
+        }
+        Ok(items)
     }
 
     pub(super) fn select(
@@ -437,13 +464,25 @@ impl Owner {
         outcome: &mut super::site_search::Outcome,
         work: &mut Work,
     ) -> Result<()> {
-        let discovery = self.discovery.as_ref()
+        let discovery = self
+            .discovery
+            .as_ref()
             .ok_or_else(|| denied("Tree material observation was withdrawn"))?;
         if outcome.anchor.tick() != discovery.progress().tick {
-            return Err(denied("Tree supply and site search require the same paused tick"));
+            return Err(denied(
+                "Tree supply and site search require the same paused tick",
+            ));
         }
-        let item = outcome.anchor.selection().item_id();
-        let offer = discovery.offers().iter()
+        // The first rejected pair anchors the scan; a later material may win.
+        let item = outcome
+            .selected
+            .as_ref()
+            .unwrap_or(&outcome.anchor)
+            .selection()
+            .item_id();
+        let offer = discovery
+            .offers()
+            .iter()
             .find(|offer| offer.selection().item_id() == item)
             .ok_or_else(|| denied("site search selected a log outside the exact Tree supply"))?;
         if let Some(capture) = &outcome.selected {
@@ -451,11 +490,16 @@ impl Owner {
         }
         outcome.report["material_policy"] = json!("tree_supply");
         outcome.report["tree_material_witness"] = json!(discovery.witness().to_hex());
-        outcome.report["material_handle"] = json!(format!("{HANDLE_PREFIX}{}", offer.handle().to_hex()));
-        outcome.report["all_tree_materials_examined"] = json!(false);
-        outcome.report["negative_scope"] = json!(
-            "only the configured center domain and this selected Tree-supply log at the joined paused frontier"
-        );
+        outcome.report["material_handle"] =
+            json!(format!("{HANDLE_PREFIX}{}", offer.handle().to_hex()));
+        let all_items = self.site_material_ids()?;
+        let all_examined = all_materials_examined(&outcome.report, &all_items)?;
+        outcome.report["all_tree_materials_examined"] = json!(all_examined);
+        outcome.report["negative_scope"] = json!(if all_examined {
+            "only the configured center domain and every offered log from this exact Tree supply at the joined paused frontier and host policy; unknown readiness is not a negative"
+        } else {
+            "only the inspected center/material pairs from this exact Tree supply at the joined paused frontier and host policy; unexamined materials and unknown readiness remain unestablished"
+        });
         self.verify(work)
     }
 
@@ -464,9 +508,13 @@ impl Owner {
         capture: &WorkshopCapture,
         current: &OperationContext,
     ) -> Result<()> {
-        let discovery = self.discovery.as_ref()
+        let discovery = self
+            .discovery
+            .as_ref()
             .ok_or_else(|| denied("Tree material observation was withdrawn"))?;
-        let offer = discovery.offers().iter()
+        let offer = discovery
+            .offers()
+            .iter()
             .find(|offer| offer.selection().item_id() == capture.selection().item_id())
             .ok_or_else(|| denied("site search selected a log outside the exact Tree supply"))?;
         discovery.qualify_material(offer.handle(), capture, current)?;
@@ -516,6 +564,25 @@ impl Owner {
             })).collect::<Vec<_>>()
         })
     }
+}
+
+fn all_materials_examined(report: &Value, all_items: &[u32]) -> Result<bool> {
+    if report["schema"] != "dfmcp.workshop-material-site-search/1" {
+        return Ok(false);
+    }
+    let searched: Vec<u32> = serde_json::from_value(report["ordered_item_ids"].clone())
+        .map_err(|_| denied("site search has no exact ordered material inventory"))?;
+    if searched.is_empty()
+        || searched.windows(2).any(|pair| pair[0] >= pair[1])
+        || searched
+            .iter()
+            .any(|item| all_items.binary_search(item).is_err())
+    {
+        return Err(denied(
+            "site search inventory differs from the exact Tree offers",
+        ));
+    }
+    Ok(report["complete_pair_coverage"] == true && searched == all_items)
 }
 
 #[cfg(test)]

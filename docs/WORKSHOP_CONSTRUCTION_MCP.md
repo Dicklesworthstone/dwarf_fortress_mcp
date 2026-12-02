@@ -149,9 +149,11 @@ revalidates that exact capture, and construction still requires the independent
 review and Commit. Search itself prepares no native operation, writes no game
 state, reserves no log and assigns no worker.
 
-If every configured center is rejected, `observation` remains null and
-`complete_negative` is true. This result describes only the bounded domain and
-pinned log at the observed frontier. The Agent Turn recommends inspecting the
+If every configured center is rejected, `observation` remains null. A
+`complete_negative` additionally requires fully observed footprints and material
+and a complete worker census for every examined pair. Unknown readiness remains
+explicit even when every center was visited. This result describes only the
+bounded domain and pinned log at the observed frontier. The Agent Turn recommends inspecting the
 recorded blockers. A new observation is useful after relevant game state has
 changed; repeated calls do not enlarge the domain or discover another material.
 
@@ -417,20 +419,79 @@ domain; they do not reopen the Tree donor or rediscover a material or site.
 The native key, capture, plan digest and reviewed construction identity remain
 the same after restart.
 
+### Search the complete bounded log and site domain
+
+Automatic discovery can try every fresh Tree material offer across the configured
+centers. Use `schema="dfmcp.workshop-tree-material-pair-search-mcp-development/1"`
+with the same exact donor, source, scope and authority configuration above. Keep
+`item_id` omitted. For example:
+
+```json
+{
+  "schema": "dfmcp.workshop-tree-material-pair-search-mcp-development/1",
+  "center": [8, 8, 2],
+  "center_extent": [2, 1, 1]
+}
+```
+
+This fragment selects two centers. With three observed logs it defines six
+pairs. The complete domain may contain at most **64 centers, 64 materials and
+128 pairs**. Opening and Observe refresh the entire acknowledged Tree supply,
+then examine pairs in z/y/x order with ascending material IDs at each center.
+A log rejected at the first center does not prevent a later log from qualifying
+there. The first eligible pair is independently read again and must reproduce
+its complete Workshop capture before it becomes the ordinary observation.
+
+The complete product is checked and prepaid before Workshop contact; an oversized
+product or insufficient budget refuses instead of silently examining a prefix.
+Narrow `center_extent` if the offer inventory makes the product too large. This
+profile has a 512 MiB default logical work allowance, including donor and optional
+clock custody; the scan itself reserves `(pair_count + 2) MiB`. The existing
+wall deadline, entity limit, native payload bounds and complete-output bound
+still apply. Each decoded tick refreshes the remaining wall budget and Observe
+authority before material qualification or publication.
+
+Every pair joins its exact material to the same fresh Tree observation. All
+Workshop captures share one paused source frontier, and any source, item or
+confirmation drift aborts without selecting a replacement. Search produces no
+original, native preparation or game mutation by itself.
+
+The `site_search` report uses `dfmcp.workshop-material-site-search/1` and includes
+`ordered_item_ids`, `total_materials`, `total_pairs`, `pairs_checked`,
+`complete_pair_coverage`, `selected_item_id`, the selected center and witness,
+and separate footprint, material and worker-census uncertainty counts.
+`complete_negative` requires full pair coverage, no winner and zero unknown
+readiness. `all_tree_materials_examined` requires both full pair coverage and
+exact equality with the entire fresh Tree offer inventory. An early winner
+therefore does not imply all remaining logs were examined. These claims cover
+only the configured centers, captured offers and host policy; they do not prove
+fortress-wide absence or future usability.
+
+Follow the returned `carpenters_from_tree_supply` recommendation to plan the
+confirmed material. An explicit material handle always searches only that chosen
+log, even with the joint-search schema. Plan refreshes and qualifies its identity
+before the usual preparation, review and Commit. It does not replace a selected
+log if another candidate becomes more convenient. Recovery still obtains the
+exact log and center from the immutable Workshop original and performs no
+material or site discovery.
+
 ### Receive a parent-selected Tree original
 
 The [native resource project](NATIVE_RESOURCE_PROJECT_MCP.md#optional-tree-stage)
 can supply the original Tree donor in the same session. Its deferred Workshop
 schemas are `dfmcp.workshop-project-tree-material-mcp-development/1` for a fixed
 center and `dfmcp.workshop-project-tree-material-site-search-mcp-development/1`
-for a bounded center domain. Both omit `item_id` and `tree_material_source`
+for a bounded center domain with one selected log. The joint template
+`dfmcp.workshop-project-tree-material-pair-search-mcp-development/1` searches
+the complete bounded center/material product described above. All three omit
+`item_id` and `tree_material_source`
 until the parent transfers its actual original. Standalone Workshop launch
 cannot activate an unresolved template.
 
 The parent Tree policy may pin one root or search a closed domain of at most
 32 roots. A search retains its original origin and extent as host policy and
 the actual `selected_root` in the parent's acknowledged Tree checkpoint. Before
-activating either Workshop template, the donor must match that selected root,
+activating any Workshop template, the donor must match that selected root,
 the complete Tree journal/head/frame ACK, original key, plan digest, absolute
 deadline and resolved dispatch history. Another root inside the same domain
 cannot replace the acknowledged selection. The parent acknowledges the fresh
@@ -438,7 +499,8 @@ Tree export checkpoint before handing it off and releasing the writer.
 
 The ordinary importer still opens the exact Tree files Offline and independently
 qualifies fresh wood. A bounded Workshop template then searches its own fixed
-center domain for one selected log using the existing material/source joins.
+center domain using the existing material/source joins. Its explicit schema
+selects either one offered log or the full bounded center/material product.
 Tree selection does not enlarge either child's scopes, protected regions or
 authority and does not select a Workshop center. Recovery preserves the exact
 Tree selection; after Workshop preparation, its immutable Intent owns the

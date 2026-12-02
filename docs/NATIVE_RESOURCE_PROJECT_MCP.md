@@ -370,7 +370,9 @@ for the full source, coverage and recovery contract.
 For this mode, Workshop uses the closed fixed-center schema
 `dfmcp.workshop-project-tree-material-mcp-development/1`, or the bounded-search
 schema `dfmcp.workshop-project-tree-material-site-search-mcp-development/1`.
-For bounded search, `center` is the inclusive center origin and
+For automatic selection across all fresh donor logs, use
+`dfmcp.workshop-project-tree-material-pair-search-mcp-development/1`.
+For either bounded search, `center` is the inclusive center origin and
 `center_extent` supplies positive x/y/z counts with a product of at most 64.
 All complete 3x3 footprints must fit the host scope and pinned map. Keep the
 existing Workshop source, safety, authority, clock and custody fields, and
@@ -381,7 +383,7 @@ Workshop owner cannot activate this unresolved template. The completed typed
 handoff supplies the original donor; the importer independently reopens its
 exact files and freshly qualifies available wood before construction planning.
 
-Both Workshop templates accept a fixed-root or discovered Tree original. For a
+All three Workshop templates accept a fixed-root or discovered Tree original. For a
 discovered root, activation additionally joins the handoff to the acknowledged
 parent Tree checkpoint: `selected_root`, the complete journal/head/frame ACK,
 original key, plan digest and fixed deadline must agree, dispatch must have
@@ -400,6 +402,19 @@ available for explicit selection. The confirmed center and material become
 the ordinary reviewed Workshop original. The parent retains its existing
 separate Plan/Commit transitions, deadline and recovery ownership; recovery
 does not discover a replacement site or donor.
+
+The joint material/site template retains the same original Tree handoff and
+configured center domain. Opening and Observe scan centers in z/y/x order and
+all fresh offered logs in ascending ID order, up to 128 complete pairs. A later
+log can qualify at a center where the first log fails. The product and its work
+allowance must fit before Workshop contact; no inventory prefix is silently
+chosen. The first eligible pair must pass an independent complete-capture reread.
+Its report distinguishes complete coverage from unknown readiness, and a full
+negative requires both. An explicit Plan remains bound to its chosen material
+handle and searches only that log. The normal immutable Workshop original,
+separate review/Commit and recovery rules then apply. See
+[joint material/site discovery](WORKSHOP_CONSTRUCTION_MCP.md#search-the-complete-bounded-log-and-site-domain)
+for bounds, configuration and report fields.
 
 All selected child configurations are validated before initializing Tree.
 Recovery retains the same root, source policy and deadline. This mode harvests

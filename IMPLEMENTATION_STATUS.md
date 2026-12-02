@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Search Workshop logs and sites together
+
+Automatic Workshop discovery can select a later fresh Tree log across a bounded
+128-pair site/material domain while retaining exact confirmation and recovery.
+All 34 focused Rust component tests pass. See
+[implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-01-workshop-joint-material-site-search.md).
+
 ## Unreleased — Inspect production stock quantities and predicates
 
 The production inspector now evaluates source-bound predicates and conservative

@@ -284,9 +284,36 @@ def check(root: Path = ROOT) -> dict:
     }
     if contract.get("tree_material_site_search_consumer") != expected_tree_site_search:
         raise ValueError("Workshop Tree-material site-search composition contract differs")
+    expected_tree_pair_search = {'configuration_schema': 'dfmcp.workshop-tree-material-pair-search-mcp-development/1',
+     'project_configuration_schema': 'dfmcp.workshop-project-tree-material-pair-search-mcp-development/1',
+     'report_schema': 'dfmcp.workshop-material-site-search/1',
+     'maximum_centers': 64,
+     'maximum_materials': 64,
+     'maximum_pairs': 128,
+     'candidate_order': 'z_then_y_then_x_then_item_id',
+     'material_inventory': 'all exact fresh Tree offers, strictly increasing IDs; no truncated prefix',
+     'complete_allowance': '(pair_count + 2) MiB prepaid before Workshop contact',
+     'default_request_bytes': 536870912,
+     'automatic_discovery': ['Control opening', 'Observe'],
+     'explicit_plan_material': 'only the selected opaque Tree material handle; no replacement log',
+     'candidate_join': 'every candidate and repeated winner joins the exact Tree item at the same paused source '
+                       'frontier',
+     'winner_confirmation': 'independent exact complete capture; drift aborts without replacement',
+     'all_tree_materials_examined': 'complete pair coverage and exact full fresh offer inventory equality',
+     'complete_negative': 'complete pair coverage, no winner and no unknown footprint, material or worker-census '
+                          'evidence',
+     'unknown_readiness_is_negative': False,
+     'post_capture_authority': 'remaining wall budget and Observe grant rechecked at every decoded tick',
+     'plan_kind': 'carpenters_from_tree_supply',
+     'recovery_rediscovery': False,
+     'native_protocols_unchanged': True,
+     'public_tools_added': False,
+     'production_admitted': False}
+    if contract.get("tree_material_pair_search_consumer") != expected_tree_pair_search:
+        raise ValueError("Workshop joint material/site search contract differs")
     for path, tokens in {
         MCP + "workshop_construction_server/site_search.rs": [
-            "join.budget.max_bytes=16*1024;", "qualify(&capture,&join)?;"
+            "letjoin=work.current(16*1024)?;", "join.authorize(Capability::Observe,RiskTier::ReadOnly,&[],None)?;", "qualify(&capture,&join)?;"
         ],
         MCP + "workshop_construction_server/material_selection.rs": [
             "donor.qualify_site_capture(capture,current)", "returnOk(false);"
@@ -297,7 +324,8 @@ def check(root: Path = ROOT) -> dict:
             "host_material_candidate(", "\"all_tree_materials_examined\""
         ],
         MCP + "workshop_construction_server/runtime.rs": [
-            "site_search::TREE_SCHEMA", "site_search::PROJECT_TREE_SCHEMA", "384*1024*1024"
+            "site_search::TREE_SCHEMA", "site_search::PROJECT_TREE_SCHEMA", "384*1024*1024",
+            "site_search::TREE_PAIR_SCHEMA", "site_search::PROJECT_TREE_PAIR_SCHEMA", "512*1024*1024"
         ]
     }.items():
         if any(token not in compact[path] for token in tokens):
@@ -305,7 +333,8 @@ def check(root: Path = ROOT) -> dict:
     search = compact[MCP + "workshop_construction_server/site_search.rs"]
     if any(token in search for token in ("source.prepare(", "source.commit(", "source.cancel(", "source.progress(")):
         raise ValueError("Workshop site search may only read native candidate captures")
-    for token in ("constMAX_CENTERS:u32=64;", "work.reserve(allowance)?", "source.fence();",
+    for token in ("constMAX_CENTERS:u32=64;", "constMAX_MATERIALS:usize=64;", "constMAX_PAIRS:u32=128;",
+                  "domain.pair_allowance(items,work)?", "work.reserve(allowance)?", "source.fence();",
                   "confirmed!=capture", "source.native_summary()!=summary", "same_frontier(anchor,&capture)",
                   "work.advance_authorization_tick(capture.tick());"):
         if token not in search:

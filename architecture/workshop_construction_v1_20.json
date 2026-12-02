@@ -440,7 +440,7 @@
     ],
     "full_qualification_requires_reviewed_frozen_clean_source": true,
     "tree_material_adapter_rust_cases": 16,
-    "tree_material_mcp_unit_cases": 4,
+    "tree_material_mcp_unit_cases": 6,
     "tree_material_python_stdio_cases": 10,
     "production_origin_adapter_rust_cases": 21,
     "clock_adapter_rust_cases": 20,
@@ -455,7 +455,7 @@
     "gameplay_cli_python_cases": 3,
     "project_mcp_cases": 9,
     "project_template_mcp_cases": 11,
-    "site_search_mcp_cases": 9
+    "site_search_mcp_cases": 17
   },
   "shared_native_engine": {
     "source": "bridge/common/one_attempt_native.h",
@@ -887,6 +887,34 @@
     "parent_activation_requires_exact_typed_tree_handoff": true,
     "parent_domain_policy_identity_preserved": true,
     "separate_review_and_commit_required": true,
+    "native_protocols_unchanged": true,
+    "public_tools_added": false,
+    "production_admitted": false
+  },
+  "tree_material_pair_search_consumer": {
+    "configuration_schema": "dfmcp.workshop-tree-material-pair-search-mcp-development/1",
+    "project_configuration_schema": "dfmcp.workshop-project-tree-material-pair-search-mcp-development/1",
+    "report_schema": "dfmcp.workshop-material-site-search/1",
+    "maximum_centers": 64,
+    "maximum_materials": 64,
+    "maximum_pairs": 128,
+    "candidate_order": "z_then_y_then_x_then_item_id",
+    "material_inventory": "all exact fresh Tree offers, strictly increasing IDs; no truncated prefix",
+    "complete_allowance": "(pair_count + 2) MiB prepaid before Workshop contact",
+    "default_request_bytes": 536870912,
+    "automatic_discovery": [
+      "Control opening",
+      "Observe"
+    ],
+    "explicit_plan_material": "only the selected opaque Tree material handle; no replacement log",
+    "candidate_join": "every candidate and repeated winner joins the exact Tree item at the same paused source frontier",
+    "winner_confirmation": "independent exact complete capture; drift aborts without replacement",
+    "all_tree_materials_examined": "complete pair coverage and exact full fresh offer inventory equality",
+    "complete_negative": "complete pair coverage, no winner and no unknown footprint, material or worker-census evidence",
+    "unknown_readiness_is_negative": false,
+    "post_capture_authority": "remaining wall budget and Observe grant rechecked at every decoded tick",
+    "plan_kind": "carpenters_from_tree_supply",
+    "recovery_rediscovery": false,
     "native_protocols_unchanged": true,
     "public_tools_added": false,
     "production_admitted": false

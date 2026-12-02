@@ -263,7 +263,9 @@ fn next_step(
             return (
                 "fortress_explain",
                 args,
-                if result["material_policy"] == "tree_supply" {
+                if result["site_search"]["all_tree_materials_examined"] == true {
+                    "Every configured center and offered Tree material pair was checked at one paused source frontier without an eligible offer. Inspect the recorded blockers or change the operator domain after fresh game evidence; this does not establish fortress-wide absence."
+                } else if result["material_policy"] == "tree_supply" {
                     "Every center in the configured domain was checked for the selected Tree material without an eligible offer. Inspect the blockers or select another observed material handle; other materials and sites remain unexamined."
                 } else {
                     "Every center in the configured search domain was checked at one paused source frontier without an eligible offer. Inspect the recorded blockers before changing game state or operator site/material policy."

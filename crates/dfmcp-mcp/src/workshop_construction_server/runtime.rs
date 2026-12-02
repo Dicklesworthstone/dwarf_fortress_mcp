@@ -214,11 +214,20 @@ fn area(raw: [u32; 6], dimensions: [u32; 3]) -> Result<MapCuboid> {
     )
 }
 impl Config {
+    pub(super) fn has_joint_material_search(&self) -> bool {
+        [
+            site_search::TREE_PAIR_SCHEMA,
+            site_search::PROJECT_TREE_PAIR_SCHEMA,
+        ]
+        .contains(&self.input.schema.as_str())
+    }
+
     pub(super) fn default_bytes(&self) -> u64 {
         let tree = self.tree_material.is_some() || self.project_tree_pending;
-        // A complete 64-center scan plus both independently retained donors
-        // and clock custody must fit before the first source contact.
-        if tree && self.site_search.is_some() && self.clock.is_some() {
+        // Prepay the full bounded product and independent donor/clock custody.
+        if self.has_joint_material_search() {
+            512 * 1024 * 1024
+        } else if tree && self.site_search.is_some() && self.clock.is_some() {
             384 * 1024 * 1024
         } else if tree || self.clock.is_some() {
             256 * 1024 * 1024
@@ -258,8 +267,12 @@ impl Config {
             .to_str()
             .ok_or_else(|| invalid("custody path must be UTF-8"))?;
         let project_tree_pending = allow_project_tree
-            && [project_template::SCHEMA, site_search::PROJECT_TREE_SCHEMA]
-                .contains(&i.schema.as_str());
+            && [
+                project_template::SCHEMA,
+                site_search::PROJECT_TREE_SCHEMA,
+                site_search::PROJECT_TREE_PAIR_SCHEMA,
+            ]
+            .contains(&i.schema.as_str());
         if project_tree_pending
             && (policy.get("item_id").is_some() || policy.get("tree_material_source").is_some())
         {
@@ -273,6 +286,7 @@ impl Config {
                 tree_material::SCHEMA,
                 site_search::SCHEMA,
                 site_search::TREE_SCHEMA,
+                site_search::TREE_PAIR_SCHEMA,
             ]
             .contains(&i.schema.as_str()))
             || !i.directory.is_absolute()
@@ -312,11 +326,18 @@ impl Config {
         let tree_material = match (&i.schema[..], &i.tree_material_source, selection) {
             ("dfmcp.workshop-mcp-development/1", None, Some(_)) => None,
             (site_search::SCHEMA, None, Some(_)) => None,
-            (tree_material::SCHEMA | site_search::TREE_SCHEMA, Some(source), None) => {
-                Some(tree_material::Config::parse(source.clone(), &i)?)
-            }
-            (project_template::SCHEMA | site_search::PROJECT_TREE_SCHEMA, None, None)
-                if project_tree_pending => None,
+            (
+                tree_material::SCHEMA | site_search::TREE_SCHEMA | site_search::TREE_PAIR_SCHEMA,
+                Some(source),
+                None,
+            ) => Some(tree_material::Config::parse(source.clone(), &i)?),
+            (
+                project_template::SCHEMA
+                | site_search::PROJECT_TREE_SCHEMA
+                | site_search::PROJECT_TREE_PAIR_SCHEMA,
+                None,
+                None,
+            ) if project_tree_pending => None,
             _ => {
                 return Err(invalid(
                     "workshop schema must select exactly one material policy",
@@ -335,8 +356,15 @@ impl Config {
             .iter()
             .map(|p| area(*p, i.map_dimensions))
             .collect::<Result<Vec<_>>>()?;
-        let site_search = if [site_search::SCHEMA, site_search::TREE_SCHEMA,
-            site_search::PROJECT_TREE_SCHEMA].contains(&i.schema.as_str()) {
+        let site_search = if [
+            site_search::SCHEMA,
+            site_search::TREE_SCHEMA,
+            site_search::PROJECT_TREE_SCHEMA,
+            site_search::TREE_PAIR_SCHEMA,
+            site_search::PROJECT_TREE_PAIR_SCHEMA,
+        ]
+        .contains(&i.schema.as_str())
+        {
             Some(site_search::Domain::new(
                 i.center,
                 i.center_extent.ok_or_else(|| {
@@ -853,7 +881,8 @@ impl Runtime {
         let mut search_anchor = None;
         let expected = if config.input.initialize {
             let observed = if config.site_search.is_some() {
-                let outcome = config.discover_material_site(tree_material.as_mut(), &mut work, mode)?;
+                let outcome =
+                    config.discover_material_site(tree_material.as_mut(), &mut work, mode)?;
                 search_anchor = Some(anchor(&outcome.anchor));
                 observation = outcome.selected;
                 site_search = Some(outcome.report);
@@ -1075,6 +1104,7 @@ impl Runtime {
             "observation":self.observation.as_ref().map(source_json),"current_goal_available":fresh,
             "material_policy":if self.config.tree_material.is_some() {"tree_supply"} else {"operator_pinned"},
             "site_policy":if self.config.site_search.is_some() {"bounded_search"} else {"fixed"},
+            "material_search_policy":if self.config.has_joint_material_search() {"joint_pairs"} else {"one_selected_log"},
             "site_search":self.site_search,
             "tree_material":self.tree_material.as_ref().map(|owner|owner.view(&self.config)),
             "clock":clock,

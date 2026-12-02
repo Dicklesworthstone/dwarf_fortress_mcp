@@ -197,7 +197,15 @@ fn search(config: &Config, source: &mut Source, work: &mut Work) -> Result<Outco
     let domain = config.site_search.as_ref().ok_or_else(exhausted)?;
     let allowance = domain.allowance(work)?;
     work.reserve(allowance)?;
-    scan(config, domain, config.input.item_id.ok_or_else(exhausted)?, source, work, allowance - CONNECT_BYTES, &mut |_, _| Ok(()))
+    scan(
+        config,
+        domain,
+        config.input.item_id.ok_or_else(exhausted)?,
+        source,
+        work,
+        allowance - CONNECT_BYTES,
+        &mut |_, _| Ok(()),
+    )
 }
 
 #[test]
@@ -439,7 +447,8 @@ fn site_search_native_pending_or_full_retention_is_not_a_build_offer() -> Result
 }
 
 #[test]
-fn site_search_joins_each_negative_candidate_and_confirmation_within_prepaid_read_budget() -> Result<()> {
+fn site_search_joins_each_negative_candidate_and_confirmation_within_prepaid_read_budget()
+-> Result<()> {
     let config = Config::parse(&configured().to_string())?;
     let domain = config.site_search.as_ref().ok_or_else(exhausted)?;
     // Any material/source refusal, including one on the second blocked site,
@@ -447,21 +456,27 @@ fn site_search_joins_each_negative_candidate_and_confirmation_within_prepaid_rea
     for fail_at in [Some(1), Some(2), Some(3), None] {
         let positive = fail_at != Some(2);
         let winner = capture([16, 15, 2], positive)?;
-        let mut source = Source::new(vec![
-            capture([15, 15, 2], false)?, winner.clone(), winner,
-        ])?;
+        let mut source = Source::new(vec![capture([15, 15, 2], false)?, winner.clone(), winner])?;
         let mut work = work()?;
         let before = work.bytes;
         let allowance = domain.allowance(&work)?;
         work.reserve(allowance)?;
         let mut joined = Vec::new();
         let result = scan(
-            &config, domain, 42, &mut source, &mut work, allowance - CONNECT_BYTES,
+            &config,
+            domain,
+            42,
+            &mut source,
+            &mut work,
+            allowance - CONNECT_BYTES,
             &mut |capture, current| {
                 assert_eq!(current.budget.max_bytes, 16 * 1024);
                 joined.push(capture.selection().center());
                 if fail_at == Some(joined.len()) {
-                    return Err(error(ErrorCode::StaleAnchor, "joined donor material changed"));
+                    return Err(error(
+                        ErrorCode::StaleAnchor,
+                        "joined donor material changed",
+                    ));
                 }
                 Ok(())
             },
@@ -477,6 +492,450 @@ fn site_search_joins_each_negative_candidate_and_confirmation_within_prepaid_rea
             assert_eq!(result?.report["native_capture_reads"], 3);
             assert_eq!(joined, vec![[15, 15, 2], [16, 15, 2], [16, 15, 2]]);
         }
+    }
+    Ok(())
+}
+
+fn pair_configured() -> Result<Value> {
+    let mut value = configured();
+    value["schema"] = json!(TREE_PAIR_SCHEMA);
+    value
+        .as_object_mut()
+        .ok_or_else(exhausted)?
+        .remove("item_id");
+    value["tree_material_source"] = json!({
+        "directory":"/tmp/dfmcp-workshop-pair-tree-donor",
+        "endpoint":"127.0.0.1:5001","generation":7,
+        "root":[10,10,2],"scope":[0,0,0,63,63,7],"read_scope":[0,0,0,63,63,7],
+        "acknowledged":{"journal_id":"a".repeat(64),"head":"b".repeat(64),"frames":4}
+    });
+    Ok(value)
+}
+
+fn pair_work() -> Result<Work> {
+    let mut context = work()?.context;
+    context.budget.max_bytes = 256 * 1024 * 1024;
+    Work::new(&context, 4 * 1024 * 1024)
+}
+
+fn material_capture(item: u32, center: [u32; 3], eligible: bool) -> Result<WorkshopCapture> {
+    changed(&capture(center, eligible)?, 78, &item.to_be_bytes())
+}
+
+fn unreachable_material(item: u32, center: [u32; 3]) -> Result<WorkshopCapture> {
+    let mut raw = material_capture(item, center, true)?
+        .canonical_bytes()
+        .to_vec();
+    // The visible item's reachable predicate precedes the fixture's one-byte
+    // worker count and complete 23-byte worker record.
+    let reachable = raw.len() - 25;
+    raw[reachable] = 0;
+    WorkshopCapture::decode(&raw)
+}
+
+fn unknown_capture(center: [u32; 3], case: usize) -> Result<WorkshopCapture> {
+    let mut raw = capture(center, true)?.canonical_bytes().to_vec();
+    match case {
+        0 | 1 => {
+            // Replace one visible footprint tile with missing/hidden evidence.
+            raw.splice(94..111, [case as u8]);
+        }
+        2 | 3 => {
+            let end = raw.len() - 24;
+            raw.splice(247..end, [(case - 2) as u8]);
+        }
+        _ => {
+            // A clipped census is canonical only with zero exported workers.
+            raw[76] = 0;
+            raw.truncate(raw.len() - 24);
+            raw.push(0);
+        }
+    }
+    WorkshopCapture::decode(&raw)
+}
+
+fn search_many(
+    config: &Config,
+    items: &[u32],
+    source: &mut Source,
+    work: &mut Work,
+) -> Result<Outcome> {
+    let domain = config.site_search.as_ref().ok_or_else(exhausted)?;
+    let allowance = domain.pair_allowance(items, work)?;
+    let connect = work.reserve(allowance)?;
+    connect.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
+    scan_many(
+        config,
+        domain,
+        items,
+        source,
+        work,
+        allowance - CONNECT_BYTES,
+        &mut |_, _| Ok(()),
+    )
+}
+
+#[test]
+fn joint_site_search_uses_later_log_at_first_center_and_confirms_exact_pair() -> Result<()> {
+    let config = Config::parse(&pair_configured()?.to_string())?;
+    assert!(config.has_joint_material_search());
+    let winner = material_capture(43, [15, 15, 2], true)?;
+    let mut source = Source::new(vec![
+        unreachable_material(42, [15, 15, 2])?,
+        winner.clone(),
+        winner.clone(),
+        material_capture(42, [16, 15, 2], true)?,
+    ])?;
+    let mut work = pair_work()?;
+    let before = work.bytes;
+    let domain = config.site_search.as_ref().ok_or_else(exhausted)?;
+    let allowance = domain.pair_allowance(&[42, 43], &work)?;
+    work.reserve(allowance)?;
+    let mut joined = Vec::new();
+    let found = scan_many(
+        &config,
+        domain,
+        &[42, 43],
+        &mut source,
+        &mut work,
+        allowance - CONNECT_BYTES,
+        &mut |capture, current| {
+            assert_eq!(current.budget.max_bytes, 16 * 1024);
+            joined.push(capture.selection());
+            Ok(())
+        },
+    )?;
+    assert_eq!(found.anchor.selection().item_id(), 42);
+    assert_eq!(found.selected, Some(winner.clone()));
+    assert_eq!(
+        source.reads,
+        vec![
+            WorkshopSelection::new(42, [15, 15, 2])?,
+            WorkshopSelection::new(43, [15, 15, 2])?,
+            WorkshopSelection::new(43, [15, 15, 2])?,
+        ]
+    );
+    assert_eq!(joined, source.reads);
+    assert_eq!(source.captures.len(), 1);
+    assert_eq!(source.other_calls, 0);
+    assert_eq!(before - work.bytes, 6 * CONNECT_BYTES);
+    assert_eq!(
+        found.report["schema"],
+        "dfmcp.workshop-material-site-search/1"
+    );
+    assert_eq!(found.report["order"], "z_then_y_then_x_then_item_id");
+    assert_eq!(found.report["ordered_item_ids"], json!([42, 43]));
+    assert_eq!(found.report["total_materials"], 2);
+    assert_eq!(found.report["total_pairs"], 4);
+    assert_eq!(found.report["pairs_checked"], 2);
+    assert_eq!(found.report["centers_checked"], 1);
+    assert_eq!(found.report["native_capture_reads"], 3);
+    assert_eq!(found.report["selected_item_id"], 43);
+    assert_eq!(found.report["complete_pair_coverage"], false);
+    assert_eq!(found.report["complete_negative"], false);
+    assert_eq!(
+        found.report["rejected_pair_counts"]["material_unavailable"],
+        1
+    );
+    assert_eq!(found.report["game_mutation_dispatched"], false);
+    for pair in source.allowances.windows(2) {
+        assert_eq!(pair[0].0 - pair[1].0, CONNECT_BYTES);
+        assert!(pair[1].1 <= pair[0].1);
+    }
+    let original = WorkshopPlan::new("joint-selected-log-43", winner.clone())?;
+    config.capture(original.before())?;
+    assert_eq!(original.before().selection(), winner.selection());
+    Ok(())
+}
+
+#[test]
+fn joint_site_search_covers_complete_128_pair_domain_without_truncation() -> Result<()> {
+    let mut value = pair_configured()?;
+    value["center_extent"] = json!([8, 8, 1]);
+    let config = Config::parse(&value.to_string())?;
+    let domain = config.site_search.as_ref().ok_or_else(exhausted)?;
+    let expected = domain
+        .centers()
+        .flat_map(|center| [42, 43].map(|item| WorkshopSelection::new(item, center)))
+        .collect::<Result<Vec<_>>>()?;
+    let captures = expected
+        .iter()
+        .map(|selection| material_capture(selection.item_id(), selection.center(), false))
+        .collect::<Result<Vec<_>>>()?;
+    let mut source = Source::new(captures)?;
+    let mut work = pair_work()?;
+    let before = work.bytes;
+    let found = search_many(&config, &[42, 43], &mut source, &mut work)?;
+    assert!(found.selected.is_none());
+    assert_eq!(source.reads, expected);
+    assert_eq!(source.other_calls, 0);
+    assert!(source.captures.is_empty());
+    assert_eq!(before - work.bytes, 130 * CONNECT_BYTES);
+    assert_eq!(found.report["total_centers"], 64);
+    assert_eq!(found.report["centers_checked"], 64);
+    assert_eq!(found.report["total_pairs"], 128);
+    assert_eq!(found.report["pairs_checked"], 128);
+    assert_eq!(found.report["native_capture_reads"], 128);
+    assert_eq!(found.report["complete_pair_coverage"], true);
+    assert_eq!(found.report["complete_negative"], true);
+    assert_eq!(found.report["unknown_eligibility_pairs"], 0);
+    assert_eq!(found.report["selected_item_id"], Value::Null);
+    Ok(())
+}
+
+#[test]
+fn site_search_unknown_readiness_never_becomes_complete_negative() -> Result<()> {
+    for joint in [false, true] {
+        let value = if joint {
+            pair_configured()?
+        } else {
+            configured()
+        };
+        let config = Config::parse(&value.to_string())?;
+        for case in 0..5 {
+            let mut captures = vec![unknown_capture([15, 15, 2], case)?];
+            if joint {
+                captures.push(material_capture(43, [15, 15, 2], false)?);
+            }
+            captures.push(capture([16, 15, 2], false)?);
+            if joint {
+                captures.push(material_capture(43, [16, 15, 2], false)?);
+            }
+            let mut source = Source::new(captures)?;
+            let found = if joint {
+                search_many(&config, &[42, 43], &mut source, &mut pair_work()?)?
+            } else {
+                search(&config, &mut source, &mut work()?)?
+            };
+            assert!(found.selected.is_none(), "joint={joint} case={case}");
+            assert_eq!(found.report["complete_pair_coverage"], true);
+            assert_eq!(found.report["complete_negative"], false);
+            assert_eq!(found.report["examined_eligibility_complete"], false);
+            assert_eq!(found.report["unknown_eligibility_pairs"], 1);
+            assert_eq!(
+                found.report["incomplete_footprint_pairs"],
+                u32::from(case < 2)
+            );
+            assert_eq!(
+                found.report["unobserved_material_pairs"],
+                u32::from((2..4).contains(&case))
+            );
+            assert_eq!(
+                found.report["incomplete_worker_census_pairs"],
+                u32::from(case == 4)
+            );
+            assert_eq!(source.reads.len(), if joint { 4 } else { 2 });
+            assert_eq!(source.other_calls, 0);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn joint_site_search_rejects_invalid_inventory_and_oversized_domain_before_contact() -> Result<()> {
+    let config = Config::parse(&pair_configured()?.to_string())?;
+    for items in [
+        vec![],
+        vec![43, 42],
+        vec![42, 42],
+        vec![u32::MAX],
+        (0..65).collect::<Vec<_>>(),
+    ] {
+        let mut source = Source::new(vec![])?;
+        let mut work = pair_work()?;
+        let before = work.bytes;
+        assert!(search_many(&config, &items, &mut source, &mut work).is_err());
+        assert_eq!(work.bytes, before);
+        assert!(source.reads.is_empty());
+        assert_eq!(source.other_calls, 0);
+        // The production entry point must also fail before reserving or opening
+        // any Workshop connection, even outside an owned network runtime.
+        assert!(
+            config
+                .discover_site_for_materials(
+                    &items,
+                    &mut work,
+                    WorkshopMode::Control,
+                    &mut |_, _| Ok(()),
+                )
+                .is_err()
+        );
+        assert_eq!(work.bytes, before);
+    }
+    let mut value = pair_configured()?;
+    value["center_extent"] = json!([8, 8, 1]);
+    let config = Config::parse(&value.to_string())?;
+    let mut source = Source::new(vec![])?;
+    let mut work = pair_work()?;
+    let before = work.bytes;
+    assert!(search_many(&config, &[41, 42, 43], &mut source, &mut work).is_err());
+    assert_eq!(work.bytes, before);
+    assert!(source.reads.is_empty());
+    assert_eq!(source.other_calls, 0);
+    assert!(
+        config
+            .discover_site_for_materials(
+                &[41, 42, 43],
+                &mut work,
+                WorkshopMode::Control,
+                &mut |_, _| Ok(()),
+            )
+            .is_err()
+    );
+    assert_eq!(work.bytes, before);
+    Ok(())
+}
+
+#[test]
+fn joint_site_search_requires_full_budget_current_authority_and_control_mode() -> Result<()> {
+    let config = Config::parse(&pair_configured()?.to_string())?;
+    for case in 0..5 {
+        let mut work = pair_work()?;
+        match case {
+            0 => work.bytes = 6 * CONNECT_BYTES - 1,
+            1 => work.context.budget.max_entities = 3,
+            2 => work.start -= Duration::from_secs(61),
+            3 => work.context.cancellation_requested = true,
+            _ => {
+                work.context.grants.clear();
+            }
+        }
+        let mut source = Source::new(vec![])?;
+        assert!(search_many(&config, &[42, 43], &mut source, &mut work).is_err());
+        assert!(source.reads.is_empty());
+        assert_eq!(source.other_calls, 0);
+    }
+    for mode in [WorkshopMode::Recover, WorkshopMode::Offline] {
+        let mut work = pair_work()?;
+        let before = work.bytes;
+        assert!(
+            config
+                .discover_site_for_materials(&[42, 43], &mut work, mode, &mut |_, _| Ok(()),)
+                .is_err()
+        );
+        assert_eq!(work.bytes, before);
+    }
+    let mut recovery = config.clone();
+    recovery.input.initialize = false;
+    let mut work = pair_work()?;
+    let before = work.bytes;
+    assert!(
+        recovery
+            .discover_site_for_materials(
+                &[42, 43],
+                &mut work,
+                WorkshopMode::Control,
+                &mut |_, _| Ok(()),
+            )
+            .is_err()
+    );
+    assert_eq!(work.bytes, before);
+    let legacy = Config::parse(&configured().to_string())?;
+    assert!(
+        legacy
+            .discover_site_for_materials(
+                &[42, 43],
+                &mut work,
+                WorkshopMode::Control,
+                &mut |_, _| Ok(()),
+            )
+            .is_err()
+    );
+    assert_eq!(work.bytes, before);
+    Ok(())
+}
+
+#[test]
+fn joint_site_search_refuses_drift_without_trying_replacement_material_or_center() -> Result<()> {
+    let config = Config::parse(&pair_configured()?.to_string())?;
+    let winner = material_capture(43, [15, 15, 2], true)?;
+    for confirmation in [false, true] {
+        let drifted = if confirmation {
+            unreachable_material(43, [15, 15, 2])?
+        } else {
+            changed(&winner, 24, &12346u64.to_be_bytes())?
+        };
+        let mut captures = vec![unreachable_material(42, [15, 15, 2])?];
+        if confirmation {
+            captures.push(winner.clone());
+        }
+        captures.push(drifted);
+        captures.push(material_capture(42, [16, 15, 2], true)?);
+        let mut source = Source::new(captures)?;
+        let mut work = pair_work()?;
+        assert!(search_many(&config, &[42, 43], &mut source, &mut work).is_err());
+        assert_eq!(source.reads.len(), if confirmation { 3 } else { 2 });
+        assert_eq!(source.captures.len(), 1);
+        assert_eq!(source.other_calls, 0);
+        assert_eq!(
+            work.context.anchor.tick.get(),
+            if confirmation { 12345 } else { 12346 }
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn joint_policy_explicit_material_search_never_expands_to_another_log() -> Result<()> {
+    let config = Config::parse(&pair_configured()?.to_string())?;
+    let domain = config.site_search.as_ref().ok_or_else(exhausted)?;
+    let mut source = Source::new(vec![
+        unreachable_material(42, [15, 15, 2])?,
+        unreachable_material(42, [16, 15, 2])?,
+    ])?;
+    let mut work = pair_work()?;
+    let allowance = domain.allowance(&work)?;
+    work.reserve(allowance)?;
+    let found = scan(
+        &config,
+        domain,
+        42,
+        &mut source,
+        &mut work,
+        allowance - CONNECT_BYTES,
+        &mut |_, _| Ok(()),
+    )?;
+    assert!(found.selected.is_none());
+    assert_eq!(found.report["ordered_item_ids"], json!([42]));
+    assert_eq!(found.report["total_pairs"], 2);
+    assert_eq!(found.report["complete_negative"], true);
+    assert!(
+        source
+            .reads
+            .iter()
+            .all(|selection| selection.item_id() == 42)
+    );
+    assert_eq!(source.other_calls, 0);
+    Ok(())
+}
+
+#[test]
+fn site_search_reauthorizes_at_decoded_tick_before_join_or_confirmation() -> Result<()> {
+    for joint in [false, true] {
+        let config = Config::parse(
+            &(if joint {
+                pair_configured()?
+            } else {
+                configured()
+            })
+            .to_string(),
+        )?;
+        let mut work = pair_work()?;
+        for grant in &mut work.context.grants {
+            grant.expires_at_tick = Some(GameTick(12344));
+        }
+        let winner = capture([15, 15, 2], true)?;
+        let mut source = Source::new(vec![winner.clone(), winner])?;
+        let result = if joint {
+            search_many(&config, &[42, 43], &mut source, &mut work)
+        } else {
+            search(&config, &mut source, &mut work)
+        };
+        assert!(result.is_err());
+        assert_eq!(source.reads.len(), 1);
+        assert_eq!(source.captures.len(), 1);
+        assert_eq!(source.other_calls, 0);
+        assert_eq!(work.context.anchor.tick.get(), 12345);
     }
     Ok(())
 }

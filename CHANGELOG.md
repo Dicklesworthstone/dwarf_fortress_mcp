@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Choose a usable Workshop log and site together
+
+The standalone and native resource project owners can search the full bounded
+Tree material/site product, with honest unknown coverage and exact selection.
+See [configuration and behavior](CHANGELOG.d/2026-12-01-workshop-joint-material-site-search.md).
+
 ## Unreleased — Query production quantities and conditions
 
 The existing production and native resource project inspectors expose exact

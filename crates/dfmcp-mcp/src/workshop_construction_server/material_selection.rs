@@ -16,10 +16,22 @@ impl Config {
             None => self.discover_site(work, mode),
             Some(donor) => {
                 let material = donor.refresh(self, work)?;
-                let mut outcome = self.discover_site_for_material(
-                    material.item_id(), work, mode,
-                    &mut |capture, current| donor.qualify_site_capture(capture, current),
-                )?;
+                let mut outcome = if self.has_joint_material_search() {
+                    let materials = donor.site_material_ids()?;
+                    self.discover_site_for_materials(
+                        &materials,
+                        work,
+                        mode,
+                        &mut |capture, current| donor.qualify_site_capture(capture, current),
+                    )?
+                } else {
+                    self.discover_site_for_material(
+                        material.item_id(),
+                        work,
+                        mode,
+                        &mut |capture, current| donor.qualify_site_capture(capture, current),
+                    )?
+                };
                 donor.qualify_site_outcome(&mut outcome, work)?;
                 Ok(outcome)
             }
@@ -33,7 +45,9 @@ impl Runtime {
             self.observation = None;
             self.site_search = None;
             self.guard.selection = None;
-            let outcome = self.config.discover_material_site(self.tree_material.as_mut(), work, self.mode);
+            let outcome =
+                self.config
+                    .discover_material_site(self.tree_material.as_mut(), work, self.mode);
             self.authority_tick = self.authority_tick.max(work.context.anchor.tick.get());
             let outcome = outcome?;
             self.anchor = Some(
@@ -106,7 +120,9 @@ impl Runtime {
             )?;
             let capture = if self.config.site_search.is_some() {
                 let outcome = self.config.discover_site_for_material(
-                    selection.item_id(), work, self.mode,
+                    selection.item_id(),
+                    work,
+                    self.mode,
                     &mut |capture, current| donor.qualify_site_capture(capture, current),
                 );
                 self.authority_tick = self.authority_tick.max(work.context.anchor.tick.get());
@@ -125,7 +141,9 @@ impl Runtime {
                     }
                 }
             } else {
-                let mut source = self.config.source(&work.reserve(CONNECT_BYTES)?, self.mode)?;
+                let mut source = self
+                    .config
+                    .source(&work.reserve(CONNECT_BYTES)?, self.mode)?;
                 let current = work.reserve(CONNECT_BYTES)?;
                 source.observe(
                     selection,

@@ -4,8 +4,8 @@ use super::{
     CONNECT_BYTES, Config, ErrorCode, Work, WorkshopCapture, WorkshopMode, WorkshopSelection,
     WorkshopSource, area, cuboids_intersect, denied, error, exhausted, invalid,
 };
-use dfmcp_adapter::workshop_construction::rpc::WorkshopManifest;
-use dfmcp_core::{MapCoord, MapCuboid, OperationContext, Result};
+use dfmcp_adapter::workshop_construction::{WorkshopItem, rpc::WorkshopManifest};
+use dfmcp_core::{Capability, MapCoord, MapCuboid, OperationContext, Result, RiskTier};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -14,7 +14,13 @@ pub(super) const SCHEMA: &str = "dfmcp.workshop-site-search-mcp-development/1";
 pub(super) const TREE_SCHEMA: &str = "dfmcp.workshop-tree-material-site-search-mcp-development/1";
 pub(super) const PROJECT_TREE_SCHEMA: &str =
     "dfmcp.workshop-project-tree-material-site-search-mcp-development/1";
+pub(super) const TREE_PAIR_SCHEMA: &str =
+    "dfmcp.workshop-tree-material-pair-search-mcp-development/1";
+pub(super) const PROJECT_TREE_PAIR_SCHEMA: &str =
+    "dfmcp.workshop-project-tree-material-pair-search-mcp-development/1";
 const MAX_CENTERS: u32 = 64;
+const MAX_MATERIALS: usize = 64;
+const MAX_PAIRS: u32 = 128;
 
 #[derive(Clone, Debug)]
 pub(super) struct Domain {
@@ -81,12 +87,37 @@ impl Domain {
         })
     }
     fn allowance(&self, work: &Work) -> Result<u64> {
-        if self.count > work.context.budget.max_entities {
+        self.allowance_for_count(self.count, work)
+    }
+    fn pair_count(&self, items: &[u32]) -> Result<u32> {
+        if items.is_empty()
+            || items.len() > MAX_MATERIALS
+            || items.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(invalid(
+                "workshop pair search requires 1..64 distinct ascending material IDs",
+            ));
+        }
+        for &item in items {
+            WorkshopSelection::new(item, self.origin)?;
+        }
+        self.count
+            .checked_mul(items.len() as u32)
+            .filter(|count| *count <= MAX_PAIRS)
+            .ok_or_else(|| {
+                invalid("the complete workshop material/site domain must contain at most 128 pairs")
+            })
+    }
+    fn pair_allowance(&self, items: &[u32], work: &Work) -> Result<u64> {
+        self.allowance_for_count(self.pair_count(items)?, work)
+    }
+    fn allowance_for_count(&self, count: u32, work: &Work) -> Result<u64> {
+        if count > work.context.budget.max_entities {
             return Err(exhausted());
         }
-        // Handshake, each candidate, then an independent repeat of the winner.
-        // Reserve the complete allowance before any source contact.
-        Ok((u64::from(self.count) + 2) * CONNECT_BYTES)
+        // Handshake, every configured pair, then an independent repeat of the
+        // winner. Never scan a budget-selected prefix of a larger domain.
+        Ok((u64::from(count) + 2) * CONNECT_BYTES)
     }
 }
 
@@ -121,9 +152,56 @@ impl Config {
         }
         let allowance = domain.allowance(work)?;
         let connect = work.reserve(allowance)?;
+        connect.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
         let mut source = self.source(&connect, mode)?;
         let result = scan(
-            self, domain, item, &mut source, work, allowance - CONNECT_BYTES, qualify,
+            self,
+            domain,
+            item,
+            &mut source,
+            work,
+            allowance - CONNECT_BYTES,
+            qualify,
+        );
+        source.fence();
+        result
+    }
+
+    pub(super) fn discover_site_for_materials(
+        &self,
+        items: &[u32],
+        work: &mut Work,
+        mode: WorkshopMode,
+        qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
+    ) -> Result<Outcome> {
+        if !self.has_joint_material_search() {
+            return Err(invalid(
+                "joint workshop material/site discovery requires its explicit pair-search schema",
+            ));
+        }
+        let domain = self
+            .site_search
+            .as_ref()
+            .ok_or_else(|| invalid("workshop site search is not configured"))?;
+        if !self.input.initialize || mode != WorkshopMode::Control {
+            return Err(denied(
+                "recovery cannot search for another workshop material or site",
+            ));
+        }
+        // Validate the entire ordered inventory and its Cartesian product
+        // before opening Workshop. Oversized domains are refused, not paged.
+        let allowance = domain.pair_allowance(items, work)?;
+        let connect = work.reserve(allowance)?;
+        connect.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
+        let mut source = self.source(&connect, mode)?;
+        let result = scan_many(
+            self,
+            domain,
+            items,
+            &mut source,
+            work,
+            allowance - CONNECT_BYTES,
+            qualify,
         );
         source.fence();
         result
@@ -219,8 +297,8 @@ fn observe(
     // The prepaid per-read allowance covers this bounded 16 KiB join as well
     // as the <=8 KiB native reply. Never allocate a fresh 1 MiB projection for
     // every candidate: a maximum-size domain must fit the request ceiling.
-    let mut join = current;
-    join.budget.max_bytes = 16 * 1024;
+    let join = work.current(16 * 1024)?;
+    join.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
     qualify(&capture, &join)?;
     Ok(capture)
 }
@@ -231,91 +309,161 @@ fn scan(
     item: u32,
     source: &mut impl WorkshopSource,
     work: &mut Work,
+    remaining: u64,
+    qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
+) -> Result<Outcome> {
+    // Explicit material selection continues to search only that original log,
+    // including when its operator configuration permits joint discovery.
+    scan_many(config, domain, &[item], source, work, remaining, qualify)
+}
+
+fn scan_many(
+    config: &Config,
+    domain: &Domain,
+    items: &[u32],
+    source: &mut impl WorkshopSource,
+    work: &mut Work,
     mut remaining: u64,
     qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
 ) -> Result<Outcome> {
+    let joint = config.has_joint_material_search();
+    if !joint && items.len() != 1 {
+        return Err(invalid(
+            "legacy workshop site search selects exactly one material",
+        ));
+    }
+    let total_pairs = domain.pair_count(items)?;
     let manifest: WorkshopManifest = source.manifest().clone();
     let summary = source.native_summary();
     let mut first: Option<WorkshopCapture> = None;
     let mut selected = None;
     let mut checked = 0u32;
+    let mut centers_checked = 0u32;
     let mut reads = 0u32;
+    let mut unknown = 0u32;
+    let mut incomplete_footprint = 0u32;
+    let mut unobserved_material = 0u32;
+    let mut incomplete_census = 0u32;
     let mut rejected: BTreeMap<&'static str, u32> = BTreeMap::new();
-    for center in domain.centers() {
-        let capture = observe(
-            config,
-            source,
-            WorkshopSelection::new(item, center)?,
-            work,
-            &mut remaining,
-            qualify,
-        )?;
-        reads += 1;
-        checked += 1;
-        if source.manifest() != &manifest
-            || source.native_summary() != summary
-            || first
-                .as_ref()
-                .is_some_and(|anchor| !same_frontier(anchor, &capture))
-        {
-            return Err(error(
-                ErrorCode::StaleAnchor,
-                "workshop source frontier changed during site search",
-            ));
-        }
-        if first.is_none() {
-            first = Some(capture.clone());
-        }
-        let mut blockers: Vec<_> = capture.blockers().iter().map(|b| b.as_str()).collect();
-        blockers.extend(host_blockers(config, &capture)?);
-        if !summary.prepare_available() {
-            blockers.push("native_preparation_unavailable");
-        }
-        if !blockers.is_empty() {
-            for blocker in blockers {
-                *rejected.entry(blocker).or_default() += 1;
+    'centers: for center in domain.centers() {
+        centers_checked += 1;
+        for &item in items {
+            let capture = observe(
+                config,
+                source,
+                WorkshopSelection::new(item, center)?,
+                work,
+                &mut remaining,
+                qualify,
+            )?;
+            reads += 1;
+            checked += 1;
+            if source.manifest() != &manifest
+                || source.native_summary() != summary
+                || first
+                    .as_ref()
+                    .is_some_and(|anchor| !same_frontier(anchor, &capture))
+            {
+                return Err(error(
+                    ErrorCode::StaleAnchor,
+                    "workshop source frontier changed during site search",
+                ));
             }
-            continue;
+            if first.is_none() {
+                first = Some(capture.clone());
+            }
+            // Missing/hidden facts and a clipped census cannot establish a
+            // complete negative, even when every configured pair was read.
+            let footprint_unknown = capture.tiles().iter().any(|tile| !tile.visible());
+            let material_unknown = !matches!(capture.item(), WorkshopItem::Visible(_));
+            let census_unknown = !capture.census_complete();
+            incomplete_footprint += u32::from(footprint_unknown);
+            unobserved_material += u32::from(material_unknown);
+            incomplete_census += u32::from(census_unknown);
+            unknown += u32::from(footprint_unknown || material_unknown || census_unknown);
+            let mut blockers: Vec<_> = capture.blockers().iter().map(|b| b.as_str()).collect();
+            blockers.extend(host_blockers(config, &capture)?);
+            if !summary.prepare_available() {
+                blockers.push("native_preparation_unavailable");
+            }
+            if !blockers.is_empty() {
+                for blocker in blockers {
+                    *rejected.entry(blocker).or_default() += 1;
+                }
+                continue;
+            }
+            // Repeat the complete winning pair witness. A changed material,
+            // site or source aborts; it never selects a substitute after drift.
+            let confirmed = observe(
+                config,
+                source,
+                capture.selection(),
+                work,
+                &mut remaining,
+                qualify,
+            )?;
+            reads += 1;
+            if source.manifest() != &manifest
+                || source.native_summary() != summary
+                || confirmed != capture
+            {
+                return Err(error(
+                    ErrorCode::StaleAnchor,
+                    "selected workshop site changed before confirmation",
+                ));
+            }
+            selected = Some(confirmed);
+            break 'centers;
         }
-        // Native ReadWorkshop is the sole search operation. Repeat the complete
-        // winning witness; neither a search nor a cached offer prepares a build.
-        let confirmed = observe(config, source, capture.selection(), work, &mut remaining, qualify)?;
-        reads += 1;
-        if source.manifest() != &manifest
-            || source.native_summary() != summary
-            || confirmed != capture
-        {
-            return Err(error(
-                ErrorCode::StaleAnchor,
-                "selected workshop site changed before confirmation",
-            ));
-        }
-        selected = Some(confirmed);
-        break;
     }
     let anchor = first.ok_or_else(|| invalid("empty workshop site-search domain"))?;
-    let report = json!({
-        "schema":"dfmcp.workshop-site-search/1", "profile":"workshop/1.20",
+    let complete_coverage = checked == total_pairs;
+    let source_report = json!({
+        "endpoint":manifest.endpoint.to_string(), "df_version":manifest.df_version,
+        "dfhack_version":manifest.dfhack_version, "world_folder":anchor.folder(),
+        "site_id":anchor.site(), "generation":anchor.generation(),
+        "map_dimensions":anchor.dimensions(), "tick":anchor.tick(),
+        "intervention_sequence":anchor.sequence(), "next_building_id":anchor.next_building_id(),
+        "next_job_id":anchor.next_job_id(), "building_count":anchor.building_count(),
+        "zone_count":anchor.zone_count(), "paused_at_anchor":true,
+        "native_unresolved":summary.unresolved(), "native_retained_records":summary.retained_records()
+    });
+    let mut report = json!({
+        "schema":if joint {"dfmcp.workshop-material-site-search/1"}
+            else {"dfmcp.workshop-site-search/1"},
+        "profile":"workshop/1.20",
         "status":if selected.is_some() {"site_found"} else {"no_eligible_site_observed"},
         "center_origin":domain.origin, "center_extent":domain.extent,
-        "order":"z_then_y_then_x", "item_id":item, "total_centers":domain.count,
-        "centers_checked":checked, "native_capture_reads":reads,
-        "complete_negative":selected.is_none() && checked == domain.count,
-        "rejected_center_counts":rejected,
+        "order":if joint {"z_then_y_then_x_then_item_id"} else {"z_then_y_then_x"},
+        "ordered_item_ids":items, "total_materials":items.len(),
+        "total_centers":domain.count, "centers_checked":centers_checked,
+        "total_pairs":total_pairs, "pairs_checked":checked,
+        "native_capture_reads":reads, "complete_pair_coverage":complete_coverage,
+        "unknown_eligibility_pairs":unknown,
+        "incomplete_footprint_pairs":incomplete_footprint,
+        "unobserved_material_pairs":unobserved_material,
+        "incomplete_worker_census_pairs":incomplete_census,
+        "examined_eligibility_complete":unknown == 0,
+        "complete_negative":selected.is_none() && complete_coverage && unknown == 0,
+        "rejected_pair_counts":rejected,
+        "anchor_item_id":anchor.selection().item_id(),
+        "selected_item_id":selected.as_ref().map(|c| c.selection().item_id()),
         "selected_center":selected.as_ref().map(|c| c.selection().center()),
         "selected_witness":selected.as_ref().map(|c| c.witness().to_hex()),
-        "source":{"endpoint":manifest.endpoint.to_string(), "df_version":manifest.df_version,
-            "dfhack_version":manifest.dfhack_version, "world_folder":anchor.folder(),
-            "site_id":anchor.site(), "generation":anchor.generation(),
-            "map_dimensions":anchor.dimensions(), "tick":anchor.tick(),
-            "intervention_sequence":anchor.sequence(), "next_building_id":anchor.next_building_id(),
-            "next_job_id":anchor.next_job_id(), "building_count":anchor.building_count(),
-            "zone_count":anchor.zone_count(), "paused_at_anchor":true,
-            "native_unresolved":summary.unresolved(), "native_retained_records":summary.retained_records()},
+        "source":source_report,
         "read_only":true, "game_mutation_dispatched":false,
         "assignment_or_scheduling_proven":false, "construction_completion_proven":false,
-        "negative_scope":"only the configured center domain and pinned material at this source frontier"
+        "negative_scope":if joint {
+            "only the complete configured center/material domain at this source frontier; unknown readiness is not a negative"
+        } else {
+            "only the configured center domain and pinned material at this source frontier"
+        }
     });
+    if !joint {
+        // Preserve the existing one-material report fields and their meaning.
+        report["item_id"] = json!(items[0]);
+        report["rejected_center_counts"] = json!(rejected);
+    }
     Ok(Outcome {
         anchor,
         selected,
