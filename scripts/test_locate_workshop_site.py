@@ -31,12 +31,32 @@ def capture_for(item_id, center, read_number=1):
     return GOLDEN.replace(ORIGINAL_SELECTION, b'\x01' + struct.pack('>IIII', item_id, *center))
 
 
-def unavailable(raw):
+def unavailable(raw, presence=0):
     # Remove the visible item's entire payload while retaining the worker roster.
     start = raw.index(b'\x02' + struct.pack('>III', 10, 11, 2) + b'\x01\x01')
     worker = b'\x01' + struct.pack('>IIII', 3, 20, 20, 2) + b'\x01' * 7
     assert raw.endswith(worker)
-    return raw[:start] + b'\x00' + worker
+    return raw[:start] + bytes([presence]) + worker
+
+
+def no_workers(raw, complete):
+    # The native census is empty when clipping prevents complete enumeration.
+    worker = b'\x01' + struct.pack('>IIII', 3, 20, 20, 2) + b'\x01' * 7
+    assert raw.endswith(worker)
+    folder_end = 66 + int.from_bytes(raw[64:66], 'big')
+    changed = bytearray(raw[:-len(worker)] + b'\0')
+    changed[folder_end + 3] = int(complete)
+    return bytes(changed)
+
+
+def obscured_footprint(raw, presence):
+    # The golden has nine 17-byte visible tiles, with no building IDs.
+    folder_end = 66 + int.from_bytes(raw[64:66], 'big')
+    first_tile = folder_end + 4 + 17
+    assert raw[first_tile] == 2
+    changed = bytearray(raw[:first_tile] + bytes([presence]) + raw[first_tile + 17:])
+    changed[folder_end + 1:folder_end + 3] = b'\0\0'
+    return bytes(changed)
 
 
 def serve_workshop(sock, captures, calls, *, alter=None):
@@ -90,8 +110,9 @@ def serve_workshop(sock, captures, calls, *, alter=None):
 
 
 class WorkshopPeer:
-    def __init__(self, captures=capture_for, alter=None):
+    def __init__(self, captures=capture_for, alter=None, connections=1):
         self.captures, self.alter = captures, alter
+        self.connections = connections
         self.listener = socket.socket()
         self.listener.bind(('127.0.0.1', 0))
         self.listener.listen(1)
@@ -102,8 +123,9 @@ class WorkshopPeer:
 
     def serve(self):
         try:
-            with self.listener.accept()[0] as sock:
-                serve_workshop(sock, self.captures, self.calls, alter=self.alter)
+            for _ in range(self.connections):
+                with self.listener.accept()[0] as sock:
+                    serve_workshop(sock, self.captures, self.calls, alter=self.alter)
         except BaseException as error:
             self.error = error
         finally:
@@ -161,16 +183,19 @@ class WorkshopSiteTests(unittest.TestCase):
                        ('--protected','10','11','2','10','11','2'),
                        ('--protected','15','15','2','15','15','2')]:
             with self.subTest(option=option):
-                with WorkshopPeer() as peer:
-                    code, first = peer.run('--item-id', '42', '--max-pairs', '1', *option)
-                self.assertEqual((code, first['status'], first['next_index']), (0, 'pair_budget_exhausted', 1))
+                with WorkshopPeer(connections=2) as peer:
+                    first_code, first = peer.run('--item-id', '42', '--max-pairs', '1', *option)
+                    code, last = peer.run('--item-id', '42', '--start-index', '1',
+                                          '--expect-anchor', first['anchor_sha256'], *option)
+                self.assertEqual((first_code, first['status'], first['next_index']), (0, 'pair_budget_exhausted', 1))
                 reason = 'outside_host_scope' if option[0] == '--scope' else 'intersects_protected_region'
                 self.assertEqual(first['rejected_pair_counts_by_blocker'][reason], 1)
-                with WorkshopPeer() as peer:
-                    code, last = peer.run('--item-id', '42', '--start-index', '1', *option)
                 self.assertEqual((code, last['status'], last['next_index']), (0, 'no_eligible_site_observed', None))
                 self.assertEqual(last['pairs_examined'], 1)
                 self.assertNotIn('config_fields', last)
+                self.assertTrue(last['page_eligibility_complete'])
+                self.assertFalse(last['entire_domain_examined'])
+                self.assertFalse(last['complete_negative'])
 
     def test_worker_scope_and_separate_material_footprint_protection_match_mcp_planning(self):
         with WorkshopPeer() as peer:
@@ -266,6 +291,158 @@ class WorkshopSiteTests(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(site.main(base+list(extra)), 2)
                 load.assert_not_called()
+
+    @staticmethod
+    def client(change=lambda raw: raw):
+        calls = []
+
+        def observe(item_id, center):
+            calls.append((item_id, center))
+            return site.decode_capture(change(capture_for(item_id, center)))
+
+        return SimpleNamespace(authority=SimpleNamespace(address=('127.0.0.1', 5000)),
+                               budget=SimpleNamespace(remaining=lambda: 10),
+                               manifest=dict(generation=7, df_version='53.16', dfhack_version='53.16-r1'),
+                               retained=0, observe=observe), calls
+
+    def test_api_continuations_require_a_canonical_anchor_before_any_read(self):
+        search = site.Search((15, 15, 2), (2, 1, 1), (42,), start=1)
+        for anchor in (None, '', 'a' * 63, 'a' * 65, 'A' * 64, 'g' * 64, 42, ['a' * 64]):
+            with self.subTest(anchor=anchor):
+                client, calls = self.client()
+                with self.assertRaises(ValueError):
+                    site.locate(client, search, expected_anchor=anchor)
+                self.assertEqual(calls, [])
+        client, calls = self.client()
+        with self.assertRaises(ValueError):
+            site.locate(client, site.replace(search, start=0), expected_anchor=42)
+        self.assertEqual(calls, [])
+
+    def test_cli_continuations_refuse_before_workshop_or_inventory_contact(self):
+        base = ['--x', '15', '--y', '15', '--z', '2', '--width', '2', '--height', '1',
+                '--start-index', '1']
+        for material in (['--item-id', '42'], ['--discover-logs']):
+            for anchor in ([], ['--expect-anchor', ''], ['--expect-anchor', 'A' * 64],
+                           ['--expect-anchor', 'a' * 63], ['--expect-anchor', 'g' * 64]):
+                with self.subTest(material=material, anchor=anchor):
+                    output = io.StringIO()
+                    with patch.object(site.Authority, 'load') as authority, \
+                            patch.object(site, 'SiteClient') as workshop, \
+                            patch('workshop_log_inventory.acquire_logs') as inventory, \
+                            contextlib.redirect_stdout(output):
+                        self.assertEqual(site.main(base + material + anchor), 2)
+                    authority.assert_not_called()
+                    workshop.assert_not_called()
+                    inventory.assert_not_called()
+                    self.assertEqual(json.loads(output.getvalue())['status'], 'refused')
+
+    def test_incomplete_readiness_never_proves_a_negative(self):
+        search = site.Search((15, 15, 2), (1, 1, 1), (42,))
+        changes = [
+            (lambda raw: no_workers(raw, False), 'incomplete_worker_census_pairs'),
+            (lambda raw: obscured_footprint(raw, 0), 'incomplete_footprint_pairs'),
+            (lambda raw: obscured_footprint(raw, 1), 'incomplete_footprint_pairs'),
+            (lambda raw: unavailable(raw, 0), 'unobserved_material_pairs'),
+            (lambda raw: unavailable(raw, 1), 'unobserved_material_pairs'),
+        ]
+        for change, counter in changes:
+            with self.subTest(counter=counter, change=change):
+                client, calls = self.client(change)
+                result = site.locate(client, search)
+                self.assertEqual(result['status'], 'no_eligible_site_observed')
+                self.assertEqual(result['unknown_eligibility_pairs'], 1)
+                self.assertEqual(result[counter], 1)
+                self.assertTrue(result['entire_domain_examined'])
+                self.assertFalse(result['page_eligibility_complete'])
+                self.assertFalse(result['complete_negative'])
+                self.assertFalse(result['global_workshop_absence_proven'])
+                self.assertFalse(result['atomic_snapshot_proven'])
+                self.assertEqual(len(calls), 1)
+                self.assertNotIn('config_fields', result)
+
+    def test_multiple_unknown_domains_count_each_pair_only_once(self):
+        client, _ = self.client(lambda raw: no_workers(unavailable(obscured_footprint(raw, 1)), False))
+        result = site.locate(client, site.Search((15, 15, 2), (1, 1, 1), (42,)))
+        for counter in ('unknown_eligibility_pairs', 'incomplete_worker_census_pairs',
+                        'incomplete_footprint_pairs', 'unobserved_material_pairs'):
+            self.assertEqual(result[counter], 1, counter)
+        self.assertFalse(result['complete_negative'])
+
+    def test_complete_observed_worker_rejection_is_a_bounded_negative(self):
+        client, _ = self.client(lambda raw: no_workers(raw, True))
+        result = site.locate(client, site.Search((15, 15, 2), (2, 1, 1), (42,)))
+        self.assertEqual(result['unknown_eligibility_pairs'], 0)
+        self.assertTrue(result['page_eligibility_complete'])
+        self.assertTrue(result['complete_negative'])
+        self.assertEqual(result['rejected_pair_counts_by_blocker'], {'no_observed_available_carpenter': 2})
+        self.assertFalse(result['global_workshop_absence_proven'])
+
+    def test_later_winner_preserves_earlier_unknown_readiness(self):
+        client, calls = self.client()
+        original = client.observe
+
+        def observe(item_id, center):
+            if item_id == 41:
+                calls.append((item_id, center))
+                return site.decode_capture(unavailable(capture_for(item_id, center)))
+            return original(item_id, center)
+
+        client.observe = observe
+        result = site.locate(client, site.Search((15, 15, 2), (1, 1, 1), (41, 42)))
+        self.assertEqual(result['status'], 'site_found')
+        self.assertEqual(result['selection']['item_id'], 42)
+        self.assertEqual(result['unknown_eligibility_pairs'], 1)
+        self.assertFalse(result['page_eligibility_complete'])
+        self.assertFalse(result['complete_negative'])
+        self.assertEqual(len(calls), 3)
+
+    def test_complete_output_limit_counts_escaped_bytes_and_newline(self):
+        client, _ = self.client()
+        search = site.Search((15, 15, 2), (1, 1, 1), (42,))
+        baseline = site.locate(client, search)
+        encoded_size = len(site.canonical(baseline))
+        with patch.object(site, 'MAX_OUTPUT', encoded_size + 1):
+            self.assertEqual(site.locate(client, search), baseline)
+        with patch.object(site, 'MAX_OUTPUT', encoded_size):
+            with self.assertRaisesRegex(ValueError, 'complete Workshop discovery output'):
+                site.locate(client, search)
+        sample = {'description': '\u2603' * 10}
+        escaped = len(site.canonical(sample))
+        with patch.object(site, 'MAX_OUTPUT', escaped):
+            with self.assertRaisesRegex(ValueError, 'complete Workshop discovery output'):
+                site.encode_result(sample, client.budget)
+
+    def test_cli_output_exhaustion_closes_native_connection_and_withholds_selection(self):
+        with WorkshopPeer() as peer, patch.object(site, 'MAX_OUTPUT', 512):
+            status, result = peer.run('--item-id', '42')
+        self.assertEqual((status, result['status']), (2, 'refused'))
+        self.assertNotIn('selection', result)
+        self.assertNotIn('config_fields', result)
+        self.assertEqual(sum(row[0] == 'ReadWorkshop' for row in peer.calls), 2)
+        self.assertLessEqual(len(site.canonical(result)) + 1, 512)
+
+    def test_empty_inventory_observation_has_no_workshop_negative_and_is_bounded(self):
+        base = ['--discover-logs', '--x', '15', '--y', '15', '--z', '2', '--width', '2', '--height', '1']
+        roster = SimpleNamespace(ids=(), summary={'world_folder': 'region1', 'candidate_logs': 0})
+        for maximum, status in ((site.MAX_OUTPUT, 0), (256, 2)):
+            with self.subTest(maximum=maximum), patch.object(site.Authority, 'load'), \
+                    patch.object(site, 'SiteClient') as connection, \
+                    patch('workshop_log_inventory.acquire_logs', return_value=roster), \
+                    patch.object(site, 'MAX_OUTPUT', maximum):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(site.main(base), status)
+                result = json.loads(output.getvalue())
+                if status == 0:
+                    self.assertEqual(result['status'], 'no_candidate_logs_observed')
+                    self.assertFalse(result['native_readiness_examined'])
+                    self.assertFalse(result['page_eligibility_complete'])
+                    self.assertFalse(result['complete_negative'])
+                    self.assertFalse(result['global_workshop_absence_proven'])
+                else:
+                    self.assertEqual(result['status'], 'refused')
+                    self.assertNotIn('inventory', result)
+                connection.assert_not_called()
 
 
 if __name__ == '__main__':

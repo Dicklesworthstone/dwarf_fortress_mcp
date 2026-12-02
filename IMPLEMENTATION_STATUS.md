@@ -1,5 +1,11 @@
 # Implementation Status
 
+## Unreleased — Continue Workshop discovery without changing its source
+
+Paged site/material discovery now requires the original search anchor, exposes
+unknown readiness, and refuses oversized complete results. All 30 focused tests
+pass. See [implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-01-workshop-discovery-continuation.md).
+
 ## Unreleased — Discover Tree supply within native resource projects
 
 The native resource project can now discover its original Tree prerequisite and

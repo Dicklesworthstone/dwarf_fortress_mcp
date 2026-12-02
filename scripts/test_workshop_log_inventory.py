@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -135,6 +136,49 @@ class WorkshopLogInventoryTests(unittest.TestCase):
         self.assertEqual(result['inventory']['native_generation'], 987)
         self.assertEqual(operations.calls, ['handshake', 'page', 'release'])
         self.assertEqual(sum(row[0] == 'ReadWorkshop' for row in calls), 2)
+
+    def test_continuation_binds_exact_inventory_bytes_generation_and_ordered_ids(self):
+        import locate_workshop_site as site
+        from test_locate_workshop_site import capture_for, unavailable
+
+        original = project_logs(capture(items=[wood(41), wood(42)], site=1, tick=12345),
+                                MANIFEST, lambda: None)
+        calls = []
+
+        def observe(item_id, center):
+            calls.append((item_id, center))
+            return site.decode_capture(unavailable(capture_for(item_id, center)))
+
+        client = SimpleNamespace(authority=SimpleNamespace(address=('127.0.0.1', 5000)),
+                                 budget=SimpleNamespace(remaining=lambda: 10),
+                                 manifest=dict(generation=7, df_version='53.16', dfhack_version='53.16-r1'),
+                                 retained=0, observe=observe)
+        search = site.Search((15, 15, 2), (1, 1, 1), original.ids, max_pairs=1)
+        first = site.locate(client, search, inventory=original)
+        self.assertEqual(first['next_index'], 1)
+        second = site.locate(client, site.replace(search, start=1),
+                             expected_anchor=first['anchor_sha256'], inventory=original)
+        self.assertEqual(second['status'], 'no_eligible_site_observed')
+        self.assertFalse(second['complete_negative'])
+        alternatives = [
+            project_logs(capture(items=[wood(41), wood(42, position=(11, 11, 2))], site=1, tick=12345),
+                         MANIFEST, lambda: None),
+            project_logs(capture(items=[wood(41), wood(42, material_index=164)], site=1, tick=12345),
+                         MANIFEST, lambda: None),
+            project_logs(capture(items=[wood(41), wood(42)], site=1, tick=12345),
+                         Manifest(988, '53.16', '53.16-r1'), lambda: None),
+            project_logs(capture(items=[wood(40), wood(42)], site=1, tick=12345),
+                         MANIFEST, lambda: None),
+        ]
+        for changed in alternatives:
+            before = len(calls)
+            with self.subTest(summary=changed.summary), self.assertRaisesRegex(ValueError, 'anchor differs'):
+                site.locate(client, site.replace(search, start=1, items=changed.ids),
+                            expected_anchor=first['anchor_sha256'], inventory=changed)
+            self.assertEqual(len(calls), before + 1)
+        with self.assertRaisesRegex(ValueError, 'anchor differs'):
+            site.locate(client, site.replace(search, start=1, items=tuple(reversed(original.ids))),
+                        expected_anchor=first['anchor_sha256'], inventory=original)
 
 
 if __name__ == '__main__':

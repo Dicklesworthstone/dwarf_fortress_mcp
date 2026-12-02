@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Resume Workshop site discovery with exact source continuity
+
+Continued searches require their previous anchor and report page coverage,
+unknown readiness, and complete-domain negatives explicitly. See
+[continuation and bounded output behavior](CHANGELOG.d/2026-12-01-workshop-discovery-continuation.md).
+
 ## Unreleased — Use discovered Tree supply in the resource-project chain
 
 The optional Tree prerequisite now accepts bounded root discovery and binds its

@@ -19,6 +19,7 @@ OPT_IN = 'DFMCP_ALLOW_UNADMITTED_WORKSHOP_V1_20'
 TOKEN = 'DFMCP_WORKSHOP_TOKEN'
 ENDPOINT = 'DFMCP_WORKSHOP_ENDPOINT'
 METHODS = ('Handshake', 'ReadWorkshop')
+MAX_OUTPUT = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -168,14 +169,40 @@ class Search:
         return self.items[item_index], (x + dx, y + dy, z + dz)
 
 
+def validate_continuation(start, expected_anchor):
+    """A later pair index is meaningful only in the previous exact search."""
+    integer(start, 0, 2**64 - 1)
+    require(start == 0 or expected_anchor is not None,
+            'Workshop continuation requires the previous discovery anchor')
+    if expected_anchor is not None:
+        require(type(expected_anchor) is str and len(expected_anchor) == 64
+                and all(c in '0123456789abcdef' for c in expected_anchor),
+                'invalid source anchor SHA-256')
+
+
+def encode_result(result, budget):
+    """Check the whole escaped JSON result, including its newline, before publication."""
+    budget.remaining()
+    output = canonical(result)
+    require(len(output) + 1 <= MAX_OUTPUT, 'complete Workshop discovery output exceeds allowance')
+    budget.remaining()
+    return output
+
+
 def locate(client, search, pins=None, expected_anchor=None, inventory=None):
     """Read one bounded page, rechecking a ready candidate before returning its witness."""
+    require(type(search) is Search, 'closed Workshop search policy required')
+    search.__post_init__()
+    validate_continuation(search.start, expected_anchor)
     pins = pins or {}
     endpoint = '%s:%d' % client.authority.address
     result = {'schema': 'dfmcp.workshop-site-discovery/1', 'profile': 'workshop/1.20',
               'read_only': True, 'game_mutation_dispatched': False, 'pairs_examined': 0,
               'total_pairs': search.count, 'start_index': search.start, 'next_index': None,
-              'observation_reads': 0, 'rejected_pair_counts_by_blocker': {}, 'selection': None}
+              'observation_reads': 0, 'rejected_pair_counts_by_blocker': {}, 'selection': None,
+              'unknown_eligibility_pairs': 0, 'incomplete_footprint_pairs': 0,
+              'unobserved_material_pairs': 0, 'incomplete_worker_census_pairs': 0,
+              'atomic_snapshot_proven': False, 'global_workshop_absence_proven': False}
     # Pair indices use both center order and item order. Include the full
     # inventory identity: at the same paused tick another consumer can move
     # a log or change the roster without changing the workshop counters.
@@ -225,6 +252,18 @@ def locate(client, search, pins=None, expected_anchor=None, inventory=None):
             if not workers:
                 reasons.append('no_eligible_carpenter_in_host_scope')
         result['pairs_examined'] += 1
+        # Missing material can also mean an unallocated ground tile or an
+        # unplaced item, so it is not a complete item-absence witness. Native
+        # false defaults behind hidden terrain or a clipped worker census must
+        # likewise remain unknown rather than establish a negative.
+        incomplete_footprint = any(tile['presence'] != 'visible' for tile in observed['tiles'])
+        unobserved_material = observed['item']['presence'] != 'visible'
+        incomplete_census = not observed['census_complete']
+        result['incomplete_footprint_pairs'] += int(incomplete_footprint)
+        result['unobserved_material_pairs'] += int(unobserved_material)
+        result['incomplete_worker_census_pairs'] += int(incomplete_census)
+        result['unknown_eligibility_pairs'] += int(
+            incomplete_footprint or unobserved_material or incomplete_census)
         for reason in reasons:
             counts = result['rejected_pair_counts_by_blocker']
             counts[reason] = counts.get(reason, 0) + 1
@@ -256,7 +295,13 @@ def locate(client, search, pins=None, expected_anchor=None, inventory=None):
         result['inventory'] = inventory.summary
     result['end_index_exclusive'] = search.start + result['pairs_examined']
     result['entire_domain_examined'] = search.start == 0 and result['pairs_examined'] == search.count
-    client.budget.remaining()
+    result['page_eligibility_complete'] = result['unknown_eligibility_pairs'] == 0
+    result['complete_negative'] = (result['selection'] is None and result['entire_domain_examined']
+                                   and result['page_eligibility_complete'])
+    result['negative_scope'] = (
+        'only the inspected center/log pairs and configured host policy at the observed frontier; '
+        'previous-page readiness and uninspected materials or sites are not inferred')
+    encode_result(result, client.budget)
     return result
 
 
@@ -284,9 +329,9 @@ def main(argv=None):
         search = Search((args.x, args.y, args.z), (args.width, args.height, args.levels),
                         tuple(args.item_id) if args.item_id else (0,), args.start_index if args.item_id else 0, args.max_pairs,
                         None if args.scope is None else tuple(args.scope), tuple(map(tuple, args.protected)))
-        if args.expect_anchor is not None:
-            require(len(args.expect_anchor) == 64 and all(c in '0123456789abcdef' for c in args.expect_anchor),
-                    'invalid source anchor SHA-256')
+        # In inventory mode Search still holds a placeholder item here. Check
+        # the caller's actual continuation before acquiring either native source.
+        validate_continuation(args.start_index, args.expect_anchor)
         pins = {k: v for k, v in vars(args).items()
                 if k in ('world_folder', 'site_id', 'generation', 'df_version', 'dfhack_version') and v is not None}
         if args.discover_logs:
@@ -313,15 +358,18 @@ def main(argv=None):
                           'status': 'no_candidate_logs_observed', 'inventory': inventory.summary,
                           'total_pairs': 0, 'pairs_examined': 0, 'observation_reads': 0,
                           'selection': None, 'next_index': None, 'start_index': 0, 'end_index_exclusive': 0,
-                          'entire_domain_examined': True, 'read_only': True, 'game_mutation_dispatched': False}
-                print(canonical(result).decode('ascii'))
+                          'entire_domain_examined': True, 'read_only': True, 'game_mutation_dispatched': False,
+                          'page_eligibility_complete': False, 'complete_negative': False,
+                          'native_readiness_examined': False, 'atomic_snapshot_proven': False,
+                          'global_workshop_absence_proven': False}
+                print(encode_result(result, budget).decode('ascii'))
                 return 0
             search = replace(search, items=inventory.ids, start=args.start_index)
         with SiteClient(authority, budget) as client:
             result = locate(client, search, pins, args.expect_anchor, inventory)
-        print(canonical(result).decode('ascii'))
+        print(encode_result(result, budget).decode('ascii'))
         return 0
-    except (ValueError, OSError, struct.error) as error:
+    except (ValueError, OSError, struct.error, TypeError, RecursionError) as error:
         # Native bytes and operator credentials are never included in diagnostics.
         detail = str(error) if isinstance(error, Rejected) else 'workshop evidence or connection unavailable'
         print(canonical({'schema': 'dfmcp.workshop-site-discovery/1', 'status': 'refused',

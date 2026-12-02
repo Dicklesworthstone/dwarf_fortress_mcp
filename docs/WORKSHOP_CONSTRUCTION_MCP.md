@@ -74,11 +74,40 @@ nor assigns a worker.
 
 On `pair_budget_exhausted`, repeat the request with `--start-index` set to
 `next_index` and `--expect-anchor` set to the returned `anchor_sha256`.
+Every nonzero start requires that canonical lowercase SHA-256 before either
+native source is contacted. The reusable locator API enforces the same rule
+before its first read. The anchor binds the endpoint, Workshop source frontier,
+geometry, scope, protected regions, ordered candidate IDs and, when present,
+the exact Operations inventory capture and its independent generation. A
+changed inventory, even at the same paused tick, cannot silently reinterpret a
+pair index. If the anchor no longer matches, make a new search explicitly;
+the client never resets or substitutes the continuation.
+
 The default limit is 64 center/log pairs per invocation, up to 256, with one
 additional read for a successful pair. Rejection counts show which footprint,
-material, worker or scope checks failed during that page. An inventory with no
-candidate logs returns `no_candidate_logs_observed` after the verified inventory
-release.
+material, worker or scope checks failed during that page.
+`unknown_eligibility_pairs` counts each pair once when its footprint or material
+is not fully visible, or its worker census is incomplete. Separate counters
+identify those domains. A missing material projection can also mean unavailable
+ground or an unplaced item, so it does not prove item absence.
+`page_eligibility_complete` applies only to the current page. A later successful
+selection retains earlier unknown counts rather than erasing them.
+
+`complete_negative` is true only when one invocation examines the entire
+configured center/log domain from index zero, every pair's readiness evidence
+is complete, and none qualifies. An incomplete scan or the final page of a
+continuation never makes that claim. Previous-page uncertainty stays with the
+caller; the anchor neither aggregates earlier readiness nor proves an atomic
+snapshot or continuous stability. All negatives are limited to the inspected
+pairs and host policy; they never prove fortress-wide absence of logs or sites.
+
+An inventory with no candidate logs returns `no_candidate_logs_observed` after
+the verified inventory release. It explicitly leaves Workshop readiness and a
+Workshop negative unestablished because no Workshop capture was acquired.
+Every successful response, including this empty-inventory result, must fit
+completely in 64 KiB of escaped JSON including its newline. Output exhaustion
+returns refusal after closing any open reader; it never emits a truncated
+selection or configuration.
 
 ### Let the MCP owner choose a site inside a bounded domain
 
