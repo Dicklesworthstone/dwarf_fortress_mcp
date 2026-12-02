@@ -15,6 +15,8 @@ use dfmcp_world::{EntityKind, EvidenceCoverage};
 use fixtures::{Evidence, EvidenceState, Memory, Native, SourceState};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+#[path = "discovery_tests.rs"]
+mod discovery_tests;
 #[path = "runtime_clock_tests.rs"]
 mod runtime_clock_tests;
 
@@ -252,6 +254,26 @@ impl Shell for Host {
                 .snapshot()
                 .ok_or_else(|| invalid("test spatial state"))?,
         ))
+    }
+    fn discovery_policy(
+        &self,
+        c: &OperationContext,
+    ) -> Result<dfmcp_adapter::semantic_furniture::discovery::DiscoveryPolicy> {
+        c.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
+        c.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
+        if !self.policy.get() {
+            return Err(denied("test discovery policy revoked"));
+        }
+        let [x, y, z] = self.binding.dimensions();
+        Ok(
+            dfmcp_adapter::semantic_furniture::discovery::DiscoveryPolicy {
+                scope: dfmcp_core::MapCuboid::new(
+                    MapCoord::new(0, 0, 0),
+                    MapCoord::new(x as i32 - 1, y as i32 - 1, z as i32 - 1),
+                )?,
+                protected: Vec::new(),
+            },
+        )
     }
     fn evidence(&self, state: LiveSpatialCitizenState, c: &OperationContext) -> Result<Evidence> {
         fixtures::evidence_owner(state, self.evidence.clone(), c)

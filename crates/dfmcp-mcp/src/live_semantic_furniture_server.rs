@@ -7,6 +7,8 @@ use crate::semantic_furniture_runtime::{
     Config, DEFAULT_BYTES, MAX_BYTES, MAX_GAME_TICKS, MAX_OUTPUT_TOKENS, MAX_WALL_MILLIS, Mode,
     NativeRuntime, Request, View, digest,
 };
+use dfmcp_adapter::build_placement::BuildKind;
+use dfmcp_adapter::semantic_furniture::discovery::DiscoveryRequest;
 use dfmcp_core::{
     DfmcpError, Digest32, ErrorCode, OperationContext, RequestId, Result, SessionId, WorkBudget,
 };
@@ -48,6 +50,10 @@ enum Action {
         seal: Digest32,
         offset: usize,
         limit: usize,
+    },
+    FurnitureCandidates {
+        seal: Digest32,
+        request: DiscoveryRequest,
     },
     Plan(Request),
     PlanRun(RunRequest),
@@ -92,6 +98,9 @@ impl Action {
                 offset,
                 limit,
             } => runtime.items_page(seal, offset, limit, c),
+            Self::FurnitureCandidates { seal, request } => {
+                runtime.furniture_candidates(seal, request, c)
+            }
             Self::Plan(request) => runtime.plan(request, c),
             Self::PlanRun(request) => runtime.prepare_run(request, c),
             Self::Commit { seal, confirmed } => runtime.commit(seal, confirmed, c),
@@ -516,7 +525,7 @@ pub fn fortress_observe(session_id: String) -> String {
 }
 
 #[tool(
-    description = "Inspect original plan, paired review, placement certainty, historical achievement and the last anchored construction sample. Optional closed JSON {mode:items,expected_observation,offset,limit} pages 1..32 canonical item identities from that exact retained observation. No native calls."
+    description = "Inspect the original plan, paired review and anchored construction history. Optional closed JSON mode=items with expected_observation,offset,limit pages canonical items. mode=furniture_candidates additionally requires kind bed/chair/table and max_pairs 1..4096, with optional canonical item and target [x,y,z] filters, to return bounded conservative item/target choices and a complete next_query. Every page binds the exact retained observation; candidates still require ordinary planning and fresh native review. No native calls."
 )]
 pub fn fortress_query(session_id: String, query: Option<String>) -> String {
     with_session(session_id, "fortress.query", None, || {
@@ -525,18 +534,24 @@ pub fn fortress_query(session_id: String, query: Option<String>) -> String {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ItemQuery {
-    mode: ItemQueryMode,
-    expected_observation: String,
-    offset: usize,
-    limit: usize,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum ItemQueryMode {
-    Items,
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+enum Query {
+    Items {
+        expected_observation: String,
+        offset: usize,
+        limit: usize,
+    },
+    FurnitureCandidates {
+        expected_observation: String,
+        kind: String,
+        #[serde(default)]
+        item: Option<String>,
+        #[serde(default)]
+        target: Option<[u32; 3]>,
+        offset: usize,
+        limit: usize,
+        max_pairs: usize,
+    },
 }
 
 fn query_action(raw: Option<&str>) -> Result<Action> {
@@ -546,23 +561,77 @@ fn query_action(raw: Option<&str>) -> Result<Action> {
     if raw.len() > 2048 {
         return Err(error(
             ErrorCode::BudgetExceeded,
-            "item query exceeds 2048 bytes",
+            "furniture query exceeds 2048 bytes",
         ));
     }
-    let query: ItemQuery = serde_json::from_str(raw)
-        .map_err(|_| error(ErrorCode::InvalidRequest, "invalid closed item query"))?;
-    if query.offset > 32768 || !(1..=32).contains(&query.limit) {
-        return Err(error(
-            ErrorCode::InvalidRequest,
-            "item offset must be at most 32768 and limit 1..32",
-        ));
-    }
-    match query.mode {
-        ItemQueryMode::Items => Ok(Action::Items {
-            seal: digest(&query.expected_observation)?,
-            offset: query.offset,
-            limit: query.limit,
-        }),
+    let query: Query = serde_json::from_str(raw)
+        .map_err(|_| error(ErrorCode::InvalidRequest, "invalid closed furniture query"))?;
+    match query {
+        Query::Items {
+            expected_observation,
+            offset,
+            limit,
+        } => {
+            if offset > 32768 || !(1..=32).contains(&limit) {
+                return Err(error(
+                    ErrorCode::InvalidRequest,
+                    "item offset must be at most 32768 and limit 1..32",
+                ));
+            }
+            Ok(Action::Items {
+                seal: digest(&expected_observation)?,
+                offset,
+                limit,
+            })
+        }
+        Query::FurnitureCandidates {
+            expected_observation,
+            kind,
+            item,
+            target,
+            offset,
+            limit,
+            max_pairs,
+        } => {
+            let kind = match kind.as_str() {
+                "bed" => BuildKind::Bed,
+                "chair" => BuildKind::Chair,
+                "table" => BuildKind::Table,
+                _ => {
+                    return Err(error(
+                        ErrorCode::InvalidRequest,
+                        "furniture discovery kind must be bed, chair or table",
+                    ));
+                }
+            };
+            let item = item
+                .map(|raw| {
+                    let value = raw.parse::<u64>().map_err(|_| {
+                        error(ErrorCode::InvalidRequest, "item must be canonical decimal")
+                    })?;
+                    if value == 0 || value.to_string() != raw {
+                        return Err(error(
+                            ErrorCode::InvalidRequest,
+                            "item must be nonzero canonical decimal",
+                        ));
+                    }
+                    Ok(dfmcp_core::EntityId::new(value))
+                })
+                .transpose()?;
+            let request = DiscoveryRequest {
+                kind,
+                item,
+                target,
+                offset,
+                limit,
+                max_pairs,
+            };
+            request.validate()?;
+            Ok(Action::FurnitureCandidates {
+                seal: digest(&expected_observation)?,
+                request,
+            })
+        }
     }
 }
 
@@ -723,7 +792,7 @@ pub fn run_stdio() {
         .tool(FortressPlan).tool(FortressCommit).tool(FortressWait)
         .tool(FortressCancel).tool(FortressCheckpoint).tool(FortressRestore)
         .tool(FortressExplain).tool(FortressDoctor)
-        .instructions("Explicitly unadmitted original furniture construction runtime. Open, observe a canonical item, plan one bed/chair/table, review the paired seal, confirm one placement, then wait for the original construction goal. Optional finite runs need nonzero negotiated ticks, independent clock authority, plan(kind=run), and separate confirmation with scope=run. Wait never starts or chains runs. One retained goal; no automatic redispatch. Keep complete original and clock journal recovery handoffs outside private custody. Placement is historical; current receipt-linked construction and original temporal achievement are separate proof claims. Operator development source acceptance is not compatibility admission.")
+        .instructions("Explicitly unadmitted original furniture construction runtime. Open, observe, query furniture_candidates for source-bound item/target choices or items for raw inventory, plan one bed/chair/table, review the paired seal, confirm one placement, then wait for the original construction goal. Optional finite runs need nonzero negotiated ticks, independent clock authority, plan(kind=run), and separate confirmation with scope=run. Wait never starts or chains runs. One retained goal; no automatic redispatch. Keep complete original and clock journal recovery handoffs outside private custody. Placement is historical; current receipt-linked construction and original temporal achievement are separate proof claims. Operator development source acceptance is not compatibility admission.")
         .build();
     crate::run_modern_stdio(server);
 }
@@ -823,6 +892,64 @@ mod tests {
             assert!(query_action(Some(&changed.to_string())).is_err());
         }
         assert!(query_action(Some(&"x".repeat(2049))).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn furniture_candidate_queries_are_closed_bounded_and_effect_free() -> Result<()> {
+        let q = json!({"mode":"furniture_candidates",
+            "expected_observation":Digest32::of_bytes(b"basis").to_hex(),
+            "kind":"bed","offset":0,"limit":16,"max_pairs":256});
+        let action = query_action(Some(&q.to_string()))?;
+        assert!(
+            matches!(&action, Action::FurnitureCandidates { request, .. }
+            if request.kind == BuildKind::Bed && request.max_pairs == 256
+                && request.item.is_none() && request.target.is_none())
+        );
+        assert!(!action.may_place());
+        assert!(!action.may_control_clock());
+        let mut selected = q.clone();
+        selected["item"] = json!("2199023255563");
+        selected["target"] = json!([12, 12, 5]);
+        assert!(matches!(query_action(Some(&selected.to_string()))?,
+            Action::FurnitureCandidates { request, .. }
+                if request.item.is_some() && request.target == Some([12, 12, 5])));
+        for (key, value) in [
+            ("kind", json!("door")),
+            ("kind", json!("Bed")),
+            ("item", json!("01")),
+            ("item", json!("0")),
+            ("item", json!(11)),
+            ("target", json!([0, 12, 5])),
+            ("target", json!([12, 12, 32768])),
+            ("target", json!([12, 12, 5, 1])),
+            ("target", json!([12.5, 12, 5])),
+            ("limit", json!(0)),
+            ("limit", json!(33)),
+            ("max_pairs", json!(0)),
+            ("max_pairs", json!(4097)),
+            (
+                "offset",
+                json!(dfmcp_adapter::semantic_furniture::discovery::MAX_PAIR_OFFSET + 1),
+            ),
+            ("expected_observation", json!("native-generation")),
+            ("native_item_id", json!(11)),
+            ("scope", json!([0, 0, 0, 15, 15, 5])),
+            ("source", json!("replacement")),
+            ("policy", json!("permissive")),
+            ("command", json!("place")),
+            ("deadline_tick", json!(1000)),
+        ] {
+            let mut changed = q.clone();
+            changed[key] = value;
+            assert!(query_action(Some(&changed.to_string())).is_err(), "{key}");
+        }
+        for duplicate in ["mode", "kind", "offset", "expected_observation"] {
+            let raw = q
+                .to_string()
+                .replacen('{', &format!("{{{duplicate:?}:{},", q[duplicate]), 1);
+            assert!(query_action(Some(&raw)).is_err(), "{duplicate}");
+        }
         Ok(())
     }
 

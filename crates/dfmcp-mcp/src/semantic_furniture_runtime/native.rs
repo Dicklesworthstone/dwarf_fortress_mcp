@@ -1055,6 +1055,20 @@ impl Shell for NativeShell {
         self.config.current()?;
         self.config.sources.spatial(state, self.config.region, c)
     }
+    fn discovery_policy(
+        &self,
+        c: &OperationContext,
+    ) -> Result<dfmcp_adapter::semantic_furniture::discovery::DiscoveryPolicy> {
+        self.config.current()?;
+        c.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
+        c.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
+        Ok(
+            dfmcp_adapter::semantic_furniture::discovery::DiscoveryPolicy {
+                scope: self.config.scope,
+                protected: self.config.protected.clone(),
+            },
+        )
+    }
     fn evidence_reserve_bytes(&self, state: &LiveSpatialCitizenState) -> Result<u64> {
         evidence_reserve_bytes(state, self.config.limits())
     }

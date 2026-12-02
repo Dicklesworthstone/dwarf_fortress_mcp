@@ -129,10 +129,14 @@ input cannot supply that exception or remove a sealed checkpoint requirement.
    session ID and journal identity.
 2. **Observe.** Call `fortress.observe` with that session ID while the fortress is
    paused. This publishes one complete canonical spatial observation and its seal.
-3. **Choose an item.** Use `fortress.query` with a JSON string such as
-   `{"mode":"items","expected_observation":"<exact seal>","offset":0,"limit":32}`.
-   Select the canonical decimal item identity from that exact observation.
-   A caller cannot submit an arbitrary native item ID.
+3. **Choose furniture and a site.** Use `fortress.query` with
+   `{"mode":"furniture_candidates","expected_observation":"<exact seal>","kind":"bed","offset":0,"limit":16,"max_pairs":256}`
+   to find conservative item/target choices in the retained observation. Each
+   choice includes a `plan_selection` to which you add the intended deadline.
+   For raw inventory, the existing
+   `{"mode":"items","expected_observation":"<exact seal>","offset":0,"limit":32}`
+   query still pages canonical decimal item identities. A caller cannot submit
+   an arbitrary native item ID.
 4. **Plan.** Pass the closed JSON request below to `fortress.plan`. Save the
    returned complete recovery object and inspect the paired original/native
    review. Planning prepares the native action but does not place it.
@@ -174,6 +178,61 @@ and policy are not accepted as plan input.
 The canonical plan retains its default material selector and original
 construction predicates. Exact item choice is additionally sealed into the
 request identity and paired native review. Both must still agree when committing.
+
+### Finding usable furniture choices
+
+The closed `furniture_candidates` query accepts `expected_observation`, `kind`,
+`offset`, `limit` and `max_pairs`. `kind` is exactly `bed`, `chair` or `table`;
+`limit` is 1–32 and `max_pairs` is 1–4096. Optional `item` restricts the search to
+one canonical decimal identity from this observation. Optional `target` restricts
+the search to one `[x,y,z]` tile with a complete retained same-level 3-by-3 halo.
+For example, to find an observed chair for an intended dining position:
+
+```json
+{
+  "mode": "furniture_candidates",
+  "expected_observation": "<exact observation seal>",
+  "kind": "chair",
+  "target": [12, 12, 5],
+  "offset": 0,
+  "limit": 16,
+  "max_pairs": 256
+}
+```
+
+The query filters the complete retained item roster for the requested furniture
+kind, singleton ground items, known material, observed clear dry floor and the
+operator's scope. It excludes observed containment, building holders, item-job
+attachments, conflicting flags and protected item positions. It then examines
+item/target pairs in deterministic target z/y/x and item-ID order. Targets need
+visible dry context, clear undesignated floor, a clear side-adjacent floor tile
+and an authorized halo that avoids protected regions. Known heat, magma, liquid,
+occupancy and jobs block suggestions.
+
+Every response identifies the exact observation seal, source digest and anchor,
+the complete bounded pair-domain size, examined pairs and separate first-reason
+counts for excluded items and rejected pairs. `next_query` contains all original
+filters and the next offset. Submit that complete query unchanged to continue,
+including after an empty page. `complete` means the end of this pair domain;
+`entire_pair_domain_examined` additionally requires starting at offset zero.
+When no observed item survives filtering, the pair domain is empty and no target
+pairs are examined. These results do not establish that furniture or valid sites
+are absent elsewhere in the fortress.
+
+Each candidate's `plan_selection` contains `expected_observation`, `kind`, the
+canonical `item` and `target`. Add a future absolute `deadline_tick` and optional
+cadence/stability values, then submit it to the ordinary `fortress.plan`. Discovery
+does not choose a deadline, prepare a native action, reserve an item, create
+original custody or perform native I/O. Current source authority and operation
+budgets are rechecked throughout the bounded search and before publication;
+refreshing or fencing the observation invalidates old pages. Discovery is
+unavailable after an original goal has been retained.
+
+Candidates remain explicitly `requires_fresh_native_capture`. Spatial evidence
+does not establish all native item wear, flags and references, construction
+support, hauling routes, worker availability or current conditions after the
+capture. The existing native preparation and separate paired review still check
+the exact selected item and target before placement.
 
 `wait` reconciles retained clock work before attempting a paused construction
 sample. It does not unpause the fortress, start or extend a clock run, repeat

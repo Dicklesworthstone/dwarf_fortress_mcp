@@ -27,3 +27,11 @@ full Rust, MCP transport, native-game or latest-nightly qualification.
 Owning bead `df-production-preplan-inspection-7hd` remains in progress for its
 broader acceptance criteria. The eleven tools, native protocols, authority
 model and development-only admission status are unchanged.
+
+## Later bounded validation in this session
+
+The separately reduced actual Operations adapter compiled successfully using
+the retained exact dependencies. The inspection test root included the actual
+existing event-history module, then reached its explicit 450 MiB memory guard.
+It was terminated safely, and its seven focused tests did not execute. The
+runtime/native-peer and parent cases remain authored, not newly proven here.

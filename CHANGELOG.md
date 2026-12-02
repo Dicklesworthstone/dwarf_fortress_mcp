@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Find furniture items and placement candidates in MCP
+
+A new closed Query mode finds observed bed, chair and table choices, keeps
+continuation tied to the exact source, and supplies ordinary plan selections.
+See [the discovery workflow](CHANGELOG.d/2026-12-01-semantic-furniture-candidate-discovery.md).
+
 ## Unreleased — Choose a usable Workshop log and site together
 
 The standalone and native resource project owners can search the full bounded

@@ -25,6 +25,7 @@ use crate::build_placement::{
 use crate::control_effect_journal::EffectJournalStorage;
 use crate::live_routing::{LiveRoutingEvidence, resolve_furniture_step};
 
+pub mod discovery;
 pub mod evidence_owner;
 pub mod goal_history;
 pub mod goal_monitor;

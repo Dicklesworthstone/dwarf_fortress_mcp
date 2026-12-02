@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Discover observed furniture and placement choices
+
+The original furniture MCP owner now returns bounded source-bound bed, chair
+and table candidates that feed its existing planning workflow. Eight new Rust
+scanner tests and 27 schema cases pass. See
+[implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-01-semantic-furniture-candidate-discovery.md).
+
 ## Unreleased — Search Workshop logs and sites together
 
 Automatic Workshop discovery can select a later fresh Tree log across a bounded

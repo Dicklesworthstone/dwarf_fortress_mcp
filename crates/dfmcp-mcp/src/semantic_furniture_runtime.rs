@@ -38,6 +38,7 @@ use serde_json::{Value, json};
 
 mod advancement;
 pub mod clock;
+mod discovery;
 pub mod native;
 use clock::{Clock, ClockTarget, ClockView, RunRequest};
 pub mod policy;
@@ -181,6 +182,15 @@ pub trait Shell {
         state: &LiveSpatialCitizenState,
         c: &OperationContext,
     ) -> Result<EvidencePolicy>;
+    /// Independent host bounds for read-only item/target suggestions.
+    fn discovery_policy(
+        &self,
+        _c: &OperationContext,
+    ) -> Result<dfmcp_adapter::semantic_furniture::discovery::DiscoveryPolicy> {
+        Err(denied(
+            "operator furniture discovery policy is not configured",
+        ))
+    }
     fn evidence(
         &self,
         state: LiveSpatialCitizenState,

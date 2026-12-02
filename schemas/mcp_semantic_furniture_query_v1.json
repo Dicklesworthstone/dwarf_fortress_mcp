@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Retained original-furniture query",
+  "description": "The optional JSON query string is limited to 2048 UTF-8 bytes. Duplicate fields, non-integer numeric forms, u64 identity overflow and offsets outside the retained domain are rejected by Rust. Candidates use retained spatial evidence only and require fresh native planning; neither mode authorizes placement.",
+  "$defs": {
+    "seal": {"type": "string", "pattern": "^(?!0{64}$)[0-9a-f]{64}$"},
+    "target": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "prefixItems": [
+        {"type": "integer", "minimum": 1, "maximum": 32766},
+        {"type": "integer", "minimum": 1, "maximum": 32766},
+        {"type": "integer", "minimum": 0, "maximum": 32767}
+      ],
+      "items": false
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "expected_observation", "offset", "limit"],
+      "properties": {
+        "mode": {"const": "items"},
+        "expected_observation": {"$ref": "#/$defs/seal"},
+        "offset": {"type": "integer", "minimum": 0, "maximum": 32768},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 32}
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "expected_observation", "kind", "offset", "limit", "max_pairs"],
+      "properties": {
+        "mode": {"const": "furniture_candidates"},
+        "expected_observation": {"$ref": "#/$defs/seal"},
+        "kind": {"enum": ["bed", "chair", "table"]},
+        "item": {"type": ["string", "null"], "pattern": "^[1-9][0-9]{0,19}$"},
+        "target": {"anyOf": [{"$ref": "#/$defs/target"}, {"type": "null"}]},
+        "offset": {"type": "integer", "minimum": 0, "maximum": 1073741824},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 32},
+        "max_pairs": {"type": "integer", "minimum": 1, "maximum": 4096}
+      }
+    }
+  ]
+}
