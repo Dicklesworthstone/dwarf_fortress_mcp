@@ -26,6 +26,7 @@ SOURCES = [
     ADAPTER + "production_origin.rs", ADAPTER + "production_origin_tests.rs",
     ADAPTER + "clock.rs", ADAPTER + "clock/tests.rs",
     ADAPTER + "tree_material.rs", ADAPTER + "tree_material_tests.rs",
+    ADAPTER + "approach.rs", ADAPTER + "approach_tests.rs",
     *[TREE + name for name in ("mod.rs", "journal.rs", "material_origin.rs", "rpc.rs", "tests.rs", "journal_tests.rs")],
     *[TREE + name for name in ("approach.rs", "approach_tests.rs", "map_rpc.rs", "map_rpc_tests.rs")],
     "crates/dfmcp-adapter/src/live_map.rs", "crates/dfmcp-world/src/map_region.rs", "crates/dfmcp-world/src/map_reachability.rs",
@@ -185,6 +186,7 @@ def check(root: Path = ROOT) -> dict:
         "adapter_rust_cases": sum(text[ADAPTER + name].count("#[test]") for name in ("tests.rs", "journal_tests.rs", "rpc_tests.rs")),
         "clock_adapter_rust_cases": text[ADAPTER + "clock/tests.rs"].count("#[test]"),
         "tree_material_adapter_rust_cases": text[ADAPTER + "tree_material_tests.rs"].count("#[test]"),
+        "approach_adapter_rust_cases": text[ADAPTER + "approach_tests.rs"].count("#[test]"),
         "production_origin_adapter_rust_cases": text[ADAPTER + "production_origin_tests.rs"].count("#[test]"),
         "mcp_unit_cases": text[MCP + "workshop_construction_server/tests.rs"].count("#[test]"),
         "site_search_mcp_cases": text[MCP + "workshop_construction_server/site_search_tests.rs"].count("#[test]"),
@@ -209,6 +211,26 @@ def check(root: Path = ROOT) -> dict:
     }
     if any(contract["focused_test_contract"][key] != value for key, value in actual_counts.items()):
         raise ValueError(f"workshop exact registered test count differs: {actual_counts}")
+    expected_approach = {
+        "policy": "observed-material-to-workshop-outer-perimeter/1",
+        "path_policy": "material-rooted-bfs-steps-then-stable-tile-index/1",
+        "maximum_tiles": 4096,
+        "maximum_protected_cuboids": 32,
+        "maximum_route_steps": 4095,
+        "maximum_cumulative_work": 20000000,
+        "map_and_workshop_generations_independent": True,
+        "shared_paused_frontier_required": True,
+        "shared_footprint_and_material_fields_joined": True,
+        "whole_future_footprint_excluded": True,
+        "target": "one of twelve cardinal outside construction stances",
+        "unknown_or_unsafe_tiles_traversable": False,
+        "complete_path_and_source_witnesses": True,
+        "caller_control_errors_preserved": True,
+        "native_hauling_or_worker_assignment_proven": False,
+        "native_write_authority_granted": False,
+    }
+    if contract.get("approach_adapter") != expected_approach:
+        raise ValueError("Workshop observed approach contract differs")
     expected_site_search = {
         "configuration_schema": "dfmcp.workshop-site-search-mcp-development/1",
         "report_schema": "dfmcp.workshop-site-search/1",

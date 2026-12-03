@@ -1,5 +1,13 @@
 # Implementation Status
 
+## Unreleased — Require an observed Workshop material route in Rust
+
+The Workshop adapter now selects complete source-bound construction approaches
+while preserving native readiness, footprint exclusions and cumulative limits.
+All 20 focused actual-source Rust cases pass with warnings denied; the exact
+106-source contract and all 11 inventory regressions also pass. See
+[implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-02-workshop-approach-adapter.md).
+
 ## Unreleased — Select furniture through observed delivery paths
 
 The existing furniture candidate query now accepts bounded observed-route

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Model Workshop construction routes in Rust
+
+Rust Workshop consumers can now join exact native material/site evidence to a
+bounded Map observation and select a complete route outside the future
+footprint. The model retains deterministic source and path witnesses, host
+restrictions, cancellation and one cumulative work allowance. See
+[the adapter behavior](CHANGELOG.d/2026-12-02-workshop-approach-adapter.md).
+
 ## Unreleased — Find furniture with an observed delivery route
 
 Furniture candidate queries can require a complete bounded item-to-target route,

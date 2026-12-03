@@ -260,6 +260,8 @@
     "crates/dfmcp-adapter/src/workshop_construction/clock/tests.rs",
     "crates/dfmcp-adapter/src/workshop_construction/tree_material.rs",
     "crates/dfmcp-adapter/src/workshop_construction/tree_material_tests.rs",
+    "crates/dfmcp-adapter/src/workshop_construction/approach.rs",
+    "crates/dfmcp-adapter/src/workshop_construction/approach_tests.rs",
     "crates/dfmcp-adapter/src/tree_harvest/mod.rs",
     "crates/dfmcp-adapter/src/tree_harvest/journal.rs",
     "crates/dfmcp-adapter/src/tree_harvest/material_origin.rs",
@@ -455,7 +457,8 @@
     "gameplay_cli_python_cases": 3,
     "project_mcp_cases": 9,
     "project_template_mcp_cases": 11,
-    "site_search_mcp_cases": 17
+    "site_search_mcp_cases": 17,
+    "approach_adapter_rust_cases": 20
   },
   "shared_native_engine": {
     "source": "bridge/common/one_attempt_native.h",
@@ -918,5 +921,23 @@
     "native_protocols_unchanged": true,
     "public_tools_added": false,
     "production_admitted": false
+  },
+  "approach_adapter": {
+    "policy": "observed-material-to-workshop-outer-perimeter/1",
+    "path_policy": "material-rooted-bfs-steps-then-stable-tile-index/1",
+    "maximum_tiles": 4096,
+    "maximum_protected_cuboids": 32,
+    "maximum_route_steps": 4095,
+    "maximum_cumulative_work": 20000000,
+    "map_and_workshop_generations_independent": true,
+    "shared_paused_frontier_required": true,
+    "shared_footprint_and_material_fields_joined": true,
+    "whole_future_footprint_excluded": true,
+    "target": "one of twelve cardinal outside construction stances",
+    "unknown_or_unsafe_tiles_traversable": false,
+    "complete_path_and_source_witnesses": true,
+    "caller_control_errors_preserved": true,
+    "native_hauling_or_worker_assignment_proven": false,
+    "native_write_authority_granted": false
   }
 }
