@@ -295,6 +295,9 @@
     "crates/dfmcp-mcp/src/workshop_construction_server/site_search_tests.rs",
     "crates/dfmcp-mcp/src/workshop_construction_server/tree_material.rs",
     "crates/dfmcp-mcp/src/workshop_construction_server/tree_material_tests.rs",
+    "crates/dfmcp-mcp/src/workshop_construction_server/approach.rs",
+    "crates/dfmcp-mcp/src/workshop_construction_server/approach_tests.rs",
+    "crates/dfmcp-mcp/src/workshop_construction_server/site_approach_tests.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/runtime.rs",
     "crates/dfmcp-mcp/src/tree_harvest_server/root_search.rs",
@@ -342,7 +345,12 @@
     "tests/stdio/gameplay_cli.py",
     "crates/dwarf-fortress-mcp/tests/gameplay_cli.rs",
     "docs/WORKSHOP_PRODUCTION_MCP.md",
-    "docs/COMBINED_PRODUCTION_MCP.md"
+    "docs/COMBINED_PRODUCTION_MCP.md",
+    "docs/WORKSHOP_APPROACH_MCP.md",
+    "docs/NATIVE_RESOURCE_PROJECT_MCP.md",
+    "architecture/native_resource_project_v1.json",
+    "crates/dfmcp-mcp/src/native_resource_project/config.rs",
+    "crates/dfmcp-mcp/src/native_resource_project/runtime.rs"
   ],
   "upstream_api_inspection": {
     "dfhack_revision": "0bf381cc1615656acf756e6e67573fffca715125",
@@ -426,8 +434,8 @@
     "version": "DFMWA020"
   },
   "focused_test_contract": {
-    "adapter_rust_cases": 24,
-    "mcp_unit_cases": 10,
+    "adapter_rust_cases": 27,
+    "mcp_unit_cases": 11,
     "rust_stdio_cases": 3,
     "python_stdio_cases": 9,
     "python_inventory_cases": 11,
@@ -450,7 +458,7 @@
     "clock_mcp_presentation_cases": 12,
     "clock_python_stdio_cases": 10,
     "production_handoff_mcp_cases": 6,
-    "staged_config_cases": 10,
+    "staged_config_cases": 11,
     "staged_production_child_config_cases": 4,
     "staged_runtime_cases": 4,
     "staged_server_cases": 7,
@@ -458,7 +466,9 @@
     "project_mcp_cases": 9,
     "project_template_mcp_cases": 11,
     "site_search_mcp_cases": 17,
-    "approach_adapter_rust_cases": 20
+    "approach_adapter_rust_cases": 20,
+    "approach_mcp_cases": 11,
+    "site_approach_mcp_cases": 12
   },
   "shared_native_engine": {
     "source": "bridge/common/one_attempt_native.h",
@@ -939,5 +949,43 @@
     "caller_control_errors_preserved": true,
     "native_hauling_or_worker_assignment_proven": false,
     "native_write_authority_granted": false
+  },
+  "approach_consumer": {
+    "configuration_schemas": [
+      "dfmcp.workshop-site-approach-mcp-development/1",
+      "dfmcp.workshop-tree-material-pair-approach-mcp-development/1",
+      "dfmcp.workshop-project-tree-material-pair-approach-mcp-development/1"
+    ],
+    "opt_in": "DFMCP_ALLOW_UNADMITTED_WORKSHOP_APPROACH=1",
+    "credential": "DFMCP_MAP_TOKEN",
+    "fields": [
+      "map_generation",
+      "region_origin",
+      "region_size",
+      "max_route_steps",
+      "max_model_work"
+    ],
+    "same_pinned_workshop_endpoint": true,
+    "extra_prepaid_byte_work": 37748736,
+    "maximum_observed_entities": 4096,
+    "maximum_native_pairs": 128,
+    "maximum_complete_report_bytes": 32768,
+    "maximum_path_preview_vertices": 256,
+    "complete_path_verified_and_witnessed": true,
+    "preview_completeness_explicit": true,
+    "map_workshop_map_equal_paused_endpoint_bracket": true,
+    "bracket_required_for_negative_result": true,
+    "explicit_plan_rechecks_exact_pair": true,
+    "tree_plan_rechecks_selected_material_domain": true,
+    "native_prepare_requires_successful_fresh_bracket": true,
+    "original_key_binds_journal_and_normalized_host_policy": true,
+    "legacy_original_keys_preserved": true,
+    "recovery_replaces_approach_policy": false,
+    "recovery_rescans_or_contacts_map": false,
+    "decoded_error_ticks_retained": true,
+    "atomic_snapshot_or_continuous_stability_proven": false,
+    "native_hauling_or_assignment_proven": false,
+    "native_write_authority_granted": false,
+    "production_admitted": false
   }
 }

@@ -424,6 +424,7 @@
       "custody_directories_cannot_alias_or_nest",
       "credentials_follow_configured_child_features",
       "tree_staging_credentials_require_the_original_configured_stage",
+      "workshop_approach_and_tree_staging_share_only_the_map_read_credential",
       "tree_owner_and_shared_clock_credentials_require_the_configured_stage",
       "manager_owner_requires_its_explicit_generation_and_read_only_production_guard",
       "manager_and_tree_opt_ins_compose_without_granting_unconfigured_clocks"

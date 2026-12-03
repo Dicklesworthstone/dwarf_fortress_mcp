@@ -57,12 +57,13 @@ impl ExpectedTree {
         match &self.search {
             None => root == self.root,
             Some(search) => {
-                search.recovered_root.is_none_or(|selected| selected == root)
+                search
+                    .recovered_root
+                    .is_none_or(|selected| selected == root)
                     && (0..3).all(|axis| {
                         let coordinate = u64::from(root[axis]);
                         let origin = u64::from(search.origin[axis]);
-                        coordinate >= origin
-                            && coordinate < origin + u64::from(search.extent[axis])
+                        coordinate >= origin && coordinate < origin + u64::from(search.extent[axis])
                     })
             }
         }
@@ -91,8 +92,7 @@ impl ExpectedTree {
         if checkpoint["selected_root"] != json!(handoff.root())
             || checkpoint["acknowledged"] != acknowledged
             || checkpoint["original"]["key"] != handoff.original_key()
-            || checkpoint["original"]["plan_digest"]
-                != handoff.original_plan_digest().to_hex()
+            || checkpoint["original"]["plan_digest"] != handoff.original_plan_digest().to_hex()
             || checkpoint["original"]["deadline_tick"] != handoff.project_deadline_tick()
             || checkpoint["original"]["dispatch_started"] != true
             || checkpoint["original"]["unresolved"] != false
@@ -162,8 +162,7 @@ impl ProjectWorkshopTemplate {
                     expected.search = Some(ExpectedTreeSearch {
                         origin,
                         extent,
-                        recovered_root: (!tree.project_initializing())
-                            .then(|| tree.project_root()),
+                        recovered_root: (!tree.project_initializing()).then(|| tree.project_root()),
                     });
                 }
                 Ok(expected)
@@ -203,6 +202,9 @@ impl ProjectWorkshopTemplate {
     pub(crate) fn project_clock_configured(&self) -> bool {
         self.config.project_clock_configured()
     }
+    pub(crate) fn project_approach_work_bytes(&self) -> u64 {
+        self.config.approach_work_bytes()
+    }
     pub(crate) fn project_context(
         &self,
         mode: WorkshopMode,
@@ -234,9 +236,10 @@ impl ProjectWorkshopTemplate {
         handoff: &TreeProjectHandoff,
         checkpoint: Option<&Value>,
     ) -> Result<()> {
-        let expected = self.tree.as_ref().ok_or_else(|| {
-            denied("project Workshop has no original Tree material policy")
-        })?;
+        let expected = self
+            .tree
+            .as_ref()
+            .ok_or_else(|| denied("project Workshop has no original Tree material policy"))?;
         if handoff.directory() != expected.directory
             || handoff.binding() != &expected.binding
             || !expected.allows_root(handoff.root())

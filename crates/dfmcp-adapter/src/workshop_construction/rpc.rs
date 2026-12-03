@@ -541,12 +541,17 @@ impl WorkshopSource for WorkshopRpc {
         context: &OperationContext,
         duration: Duration,
     ) -> Result<WorkshopCapture> {
-        let result = (|| {
+        let mut decoded_tick = None;
+        let result: Result<WorkshopCapture> = (|| {
             let raw = self
                 .call(Request::Observe(selection), context, duration)?
                 .observation
                 .ok_or_else(malformed)?;
             let capture = WorkshopCapture::decode(&raw)?;
+            // A fully decoded native clock narrows later authority even when
+            // source scope or the grants at that clock reject the observation.
+            // Never recover a tick from malformed or partially decoded bytes.
+            decoded_tick = Some(capture.tick().max(context.anchor.tick.get()));
             require(
                 capture.generation() == self.manifest.generation
                     && capture.fortress() == &self.fortress
@@ -556,6 +561,10 @@ impl WorkshopSource for WorkshopRpc {
             authority(context, &self.fortress, true, false, capture.tick())?;
             Ok(capture)
         })();
+        let result = result.map_err(|cause| match decoded_tick {
+            Some(tick) => cause.with_detail("consumed_workshop_tick", tick.to_string()),
+            None => cause,
+        });
         self.finish(result)
     }
     fn prepare(

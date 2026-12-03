@@ -387,6 +387,44 @@ fn workshop_clock_cannot_be_added_or_reinitialized_during_parent_recovery() -> R
 }
 
 #[test]
+fn workshop_approach_requires_its_own_opt_in_and_only_allows_map_reads() -> Result<()> {
+    let mut environment = fixture();
+    edit(&mut environment, WORKSHOP_CONFIG, |value| {
+        value["schema"] = json!("dfmcp.workshop-site-approach-mcp-development/1");
+        value["center_extent"] = json!([1, 1, 1]);
+        value["approach"] = json!({
+            "map_generation":9,"region_origin":[0,0,0],"region_size":[8,8,1],
+            "max_route_steps":20,"max_model_work":1000000
+        });
+    })?;
+    assert!(environment.validate().is_err());
+    environment.values.insert(WORKSHOP_APPROACH_OPT_IN.to_owned(), "1".to_owned());
+    assert!(environment.validate()?.is_none());
+    environment.values.insert("DFMCP_MAP_TOKEN".to_owned(), "m".repeat(32));
+    assert!(environment.validate()?.is_none());
+    let digest = environment.digest();
+    environment.values.insert("DFMCP_MAP_TOKEN".to_owned(), "n".repeat(32));
+    assert_ne!(environment.digest(), digest);
+    assert!(!environment.values.contains_key("DFMCP_WORKSHOP_ALLOW_BUILD"));
+    for key in ["DFMCP_MAP_ENDPOINT", "DFMCP_RUN_TOKEN", "DFMCP_TREE_HARVEST_TOKEN"] {
+        let mut bad = Environment { values: environment.values.clone() };
+        bad.values.insert(key.to_owned(), "x".repeat(32));
+        assert!(bad.validate().is_err(), "{key}");
+    }
+    for opt_in in ["", "0", "true"] {
+        let mut bad = Environment { values: environment.values.clone() };
+        bad.values.insert(WORKSHOP_APPROACH_OPT_IN.to_owned(), opt_in.to_owned());
+        assert!(bad.validate().is_err(), "{opt_in}");
+    }
+    for key in [WORKSHOP_APPROACH_OPT_IN, "DFMCP_MAP_TOKEN"] {
+        let mut legacy = fixture();
+        legacy.values.insert(key.to_owned(), "1".to_owned());
+        assert!(legacy.validate().is_err(), "unconfigured {key}");
+    }
+    Ok(())
+}
+
+#[test]
 fn caller_supplied_workshop_donor_never_enters_parent_configuration() -> Result<()> {
     for donor in [Value::Null, json!({}), json!({"directory":"/tmp/foreign"})] {
         let mut bad = fixture();

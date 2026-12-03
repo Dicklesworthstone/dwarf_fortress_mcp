@@ -270,11 +270,11 @@ impl ProductionTargetRequest {
 /// metadata narrows authority only; it is never a canonical observation. A
 /// malformed clock cannot restore the previous permission window, so it fences
 /// the owner at the maximum native rejection floor without changing the cause.
-fn tree_error_floor(current: u64, cause: &dfmcp_core::DfmcpError) -> (u64, bool) {
+fn child_error_floor(current: u64, cause: &dfmcp_core::DfmcpError) -> (u64, bool) {
     let mut floor = current;
     let mut malformed = false;
     for (key, value) in &cause.details {
-        if key != "consumed_tree_tick" {
+        if !matches!(key.as_str(), "consumed_tree_tick" | "consumed_workshop_tick") {
             continue;
         }
         match value.parse::<u64>() {
@@ -487,7 +487,7 @@ impl Runtime {
                 }
             },
             Err(e) => {
-                runtime.retain_tree_error_floor(&e);
+                runtime.retain_child_error_floor(&e);
                 runtime.fenced = true;
                 runtime.withdraw();
                 Err(e)
@@ -498,8 +498,8 @@ impl Runtime {
         Ok((runtime, value))
     }
 
-    fn retain_tree_error_floor(&mut self, cause: &dfmcp_core::DfmcpError) {
-        let (floor, malformed) = tree_error_floor(self.high_tick, cause);
+    fn retain_child_error_floor(&mut self, cause: &dfmcp_core::DfmcpError) {
+        let (floor, malformed) = child_error_floor(self.high_tick, cause);
         self.high_tick = floor;
         self.fenced |= malformed;
     }
@@ -641,8 +641,15 @@ impl Runtime {
         Ok(())
     }
 
+    fn workshop_byte_ceiling(&self) -> Result<u64> {
+        WORKSHOP_BYTES
+            .checked_add(self.workshop_config.project_approach_work_bytes())
+            .filter(|bytes| *bytes <= MAX_BYTES)
+            .ok_or_else(exhausted)
+    }
+
     fn workshop_budget(&self, work: &mut Work, reserve_after: u64) -> Result<WorkBudget> {
-        let mut budget = work.child(WORKSHOP_BYTES, reserve_after)?;
+        let mut budget = work.child(self.workshop_byte_ceiling()?, reserve_after)?;
         budget.max_actions = 1;
         budget.max_entities = budget.max_entities.min(4096);
         budget.max_output_tokens = budget.max_output_tokens.min(32_768);
@@ -1147,17 +1154,12 @@ impl Runtime {
                 work,
             );
         }
-        let mut budget = work.child(
-            if matches!(
-                &self.child,
-                Some(Child::Manager(_) | Child::Tree(_) | Child::Workshop(_))
-            ) {
-                WORKSHOP_BYTES
-            } else {
-                MAX_BYTES
-            },
-            journal::WORK_BYTES,
-        )?;
+        let maximum = match &self.child {
+            Some(Child::Workshop(_)) => self.workshop_byte_ceiling()?,
+            Some(Child::Manager(_) | Child::Tree(_)) => WORKSHOP_BYTES,
+            _ => MAX_BYTES,
+        };
+        let mut budget = work.child(maximum, journal::WORK_BYTES)?;
         budget.max_output_tokens = budget.max_output_tokens.min(32_768);
         let goal = self.config.goal.clone();
         let offline = self.mode == Mode::Offline;
@@ -1397,7 +1399,7 @@ impl Runtime {
             self.child_call(action, &mut work)
         })();
         if let Err(cause) = &outcome {
-            self.retain_tree_error_floor(cause);
+            self.retain_child_error_floor(cause);
             self.withdraw();
         }
         if self.stock_clock_withholds_goal() {
@@ -1491,23 +1493,44 @@ mod tests {
     #[test]
     fn failed_tree_opening_retains_all_consumed_ticks_without_rewriting_the_error() {
         let cause = error(ErrorCode::AdapterRejected, "read failed");
-        assert_eq!(tree_error_floor(100, &cause), (100, false));
+        assert_eq!(child_error_floor(100, &cause), (100, false));
         let cause = cause
             .with_detail("consumed_tree_tick", "90")
             .with_detail("other_clock", "900")
             .with_detail("consumed_tree_tick", "130")
             .with_detail("consumed_tree_tick", "110");
-        assert_eq!(tree_error_floor(100, &cause), (130, false));
-        assert_eq!(tree_error_floor(150, &cause), (150, false));
+        assert_eq!(child_error_floor(100, &cause), (130, false));
+        assert_eq!(child_error_floor(150, &cause), (150, false));
         assert_eq!(cause.code, ErrorCode::AdapterRejected);
         for value in ["", "-1", "00130", "130.0", " 130", "18446744073709551615"] {
             let malformed = cause.clone().with_detail("consumed_tree_tick", value);
             assert_eq!(
-                tree_error_floor(100, &malformed),
+                child_error_floor(100, &malformed),
                 (dfmcp_adapter::bounded_run::MAX_NATIVE_TICK, true),
                 "{value}"
             );
             assert_eq!(malformed.code, ErrorCode::AdapterRejected);
+        }
+    }
+
+    #[test]
+    fn failed_workshop_opening_keeps_the_highest_map_and_native_tick() {
+        let original = error(ErrorCode::StaleAnchor, "Workshop map bracket changed")
+            .with_detail("consumed_tree_tick", "130")
+            .with_detail("consumed_workshop_tick", "160")
+            .with_detail("consumed_workshop_tick", "140")
+            .with_detail("unrelated_tick", "900");
+        assert_eq!(child_error_floor(100, &original), (160, false));
+        assert_eq!(child_error_floor(170, &original), (170, false));
+        assert_eq!(original.code, ErrorCode::StaleAnchor);
+        assert_eq!(original.message, "Workshop map bracket changed");
+        for value in ["", "-1", "00160", "160.0", " 160", "18446744073709551615"] {
+            let malformed = original.clone().with_detail("consumed_workshop_tick", value);
+            assert_eq!(
+                child_error_floor(100, &malformed),
+                (dfmcp_adapter::bounded_run::MAX_NATIVE_TICK, true),
+                "{value}"
+            );
         }
     }
 

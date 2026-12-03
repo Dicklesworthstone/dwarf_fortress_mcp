@@ -45,6 +45,7 @@ impl Config {
         config.parent_guard = Some(guard);
         config.material_environment()?;
         config.clock_environment()?;
+        config.approach_environment()?;
         config.current()?;
         Ok(config)
     }
@@ -74,5 +75,17 @@ impl Config {
 
     pub(crate) fn clock_configured(&self) -> bool {
         self.clock.is_some()
+    }
+
+    pub(crate) fn approach_configured(&self) -> bool {
+        self.approach.is_some()
+    }
+
+    pub(crate) fn approach_work_bytes(&self) -> u64 {
+        if self.approach_configured() {
+            super::approach::WORK_BYTES
+        } else {
+            0
+        }
     }
 }

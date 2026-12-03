@@ -9,6 +9,9 @@ use dfmcp_core::{
 };
 use std::collections::VecDeque;
 
+#[path = "site_approach_tests.rs"]
+mod approach_tests;
+
 fn configured() -> Value {
     json!({"schema":SCHEMA, "directory":"/tmp/dfmcp-workshop-site-search",
         "endpoint":"127.0.0.1:5000", "initialize":true, "acknowledged":null,
@@ -93,6 +96,8 @@ struct Source {
     change_manifest_at: Option<usize>,
     change_summary_at: Option<usize>,
     other_calls: usize,
+    events: Option<std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>>,
+    observe_error: Option<dfmcp_core::DfmcpError>,
 }
 impl Source {
     fn new(captures: Vec<WorkshopCapture>) -> Result<Self> {
@@ -112,6 +117,8 @@ impl Source {
             change_manifest_at: None,
             change_summary_at: None,
             other_calls: 0,
+            events: None,
+            observe_error: None,
         })
     }
     fn unexpected<T>(&mut self) -> Result<T> {
@@ -129,7 +136,11 @@ impl WorkshopSource for Source {
     fn native_summary(&self) -> WorkshopNativeSummary {
         self.summary
     }
-    fn fence(&mut self) {}
+    fn fence(&mut self) {
+        if let Some(events) = &self.events {
+            events.borrow_mut().push("fence");
+        }
+    }
     fn observe(
         &mut self,
         selection: WorkshopSelection,
@@ -139,6 +150,9 @@ impl WorkshopSource for Source {
         c.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
         assert_eq!(timeout.as_millis(), u128::from(c.budget.max_wall_millis));
         self.reads.push(selection);
+        if let Some(events) = &self.events {
+            events.borrow_mut().push("workshop");
+        }
         self.allowances
             .push((c.budget.max_bytes, c.budget.max_wall_millis));
         if self.change_manifest_at == Some(self.reads.len()) {
@@ -146,6 +160,9 @@ impl WorkshopSource for Source {
         }
         if self.change_summary_at == Some(self.reads.len()) {
             self.summary = WorkshopNativeSummary::new(false, 1)?;
+        }
+        if let Some(cause) = self.observe_error.take() {
+            return Err(cause);
         }
         self.captures
             .pop_front()

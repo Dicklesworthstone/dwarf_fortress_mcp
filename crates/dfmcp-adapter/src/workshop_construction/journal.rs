@@ -1016,14 +1016,22 @@ impl<S: EffectJournalStorage> WorkshopJournal<S> {
     ) -> Result<()> {
         let current = self.edge(source, WorkshopStage::Observe, plan, work, guard)?;
         let observed = source.observe(plan.before().selection(), &current, work.remaining()?)?;
-        self.after(source, WorkshopStage::Observe, plan, work, guard)?;
-        if &observed != plan.before() {
-            return Err(error(
-                ErrorCode::StaleAnchor,
-                "workshop state changed since review",
-            ));
-        }
-        Ok(())
+        // Keep the decoded read as an authority floor even if the following
+        // source/guard checks or exact-original comparison reject it. This
+        // changes no retained native evidence and creates no construction key.
+        let tick = observed.tick().max(current.anchor.tick.get());
+        work.context.anchor.tick = GameTick(tick);
+        let result: Result<()> = (|| {
+            self.after(source, WorkshopStage::Observe, plan, work, guard)?;
+            if &observed != plan.before() {
+                return Err(error(
+                    ErrorCode::StaleAnchor,
+                    "workshop state changed since review",
+                ));
+            }
+            Ok(())
+        })();
+        result.map_err(|cause| cause.with_detail("consumed_workshop_tick", tick.to_string()))
     }
     fn accept(
         &mut self,

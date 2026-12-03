@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Route-qualify Workshop selection across MCP owners
+
+The standalone, staged production and native resource owners now use the
+observed material-route model for discovery and fresh planning, with immutable
+policy recovery and later-tick retention on native rejection. All 42 focused
+MCP runtime/facade tests, 21 native RPC/journal tests and the focused parent
+policy checks pass. Full workspace and live qualification remain open. See
+[implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-02-workshop-approach-mcp.md).
+
 ## Unreleased — Require an observed Workshop material route in Rust
 
 The Workshop adapter now selects complete source-bound construction approaches

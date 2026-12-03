@@ -81,9 +81,10 @@ Raising it withdraws old offers and preparations; it does not rewrite the tick
 or witness of an actual native observation. A new stage therefore cannot reset
 expiry checks or recover authority from an older source response.
 
-A Tree search or opening failure can consume a tick before a child owner or
-checkpoint exists. Both initial opening and a Manager-to-Tree transition retain
-the greatest `consumed_tree_tick` from that failure before withdrawing offers.
+A Tree or Workshop approach search can consume a tick before a child owner or
+checkpoint exists. Initial opening and later child transitions retain the
+greatest `consumed_tree_tick` or `consumed_workshop_tick` from that failure before
+withdrawing offers.
 The returned `parent_acknowledged.authority_tick_floor` carries it into recovery;
 preserve the complete reference even when the request failed. If no new parent
 frame was appended, the last journal/ACK bytes remain unchanged. The higher
@@ -123,7 +124,7 @@ The dedicated profile requires:
 | `DFMCP_SEMANTIC_WORK_ORDER_CONFIG` | Existing finite-order source and custody configuration |
 
 All existing independent family opt-ins and permission flags remain required.
-Configured Tree ownership/material, Tree staging, Tree clock, Workshop clock,
+Configured Tree ownership/material, Tree staging, Tree clock, Workshop approach, Workshop clock,
 production clock, inventory clock and Manager credentials are accepted only
 for the corresponding configured feature.
 Scalar and portfolio roots accept independently configured production and
@@ -131,6 +132,14 @@ inventory clocks. Each original order retains its own custody and current
 review. Optional Tree and Workshop clocks keep their separate authority.
 Game-time allowance still defaults to zero.
 Production launch/admission variables and unrelated `DFMCP_` profiles refuse.
+
+The [Workshop approach profiles](WORKSHOP_APPROACH_MCP.md) add a bounded
+Map/native route requirement to pinned-log or joint Tree material/site
+selection. `DFMCP_MAP_TOKEN` is accepted when Tree staging, Workshop approach,
+or both are configured; their independent opt-ins remain separate. The
+Workshop policy and parent original retain the complete approach requirement
+through recovery. The parent reserves the additional Map/model work and
+preserves later decoded ticks even when discovery fails.
 
 The parent and each child retain exact byte hashes of their live configuration
 strings. A changed configuration during a session refuses further operation.

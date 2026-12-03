@@ -2,9 +2,10 @@
 //! Every candidate and its confirmation share one paused native source frontier.
 use super::{
     CONNECT_BYTES, Config, ErrorCode, Work, WorkshopCapture, WorkshopMode, WorkshopSelection,
-    WorkshopSource, area, cuboids_intersect, denied, error, exhausted, invalid,
+    WorkshopSource, approach, area, cuboids_intersect, denied, error, exhausted, invalid,
 };
-use dfmcp_adapter::workshop_construction::{WorkshopItem, rpc::WorkshopManifest};
+use dfmcp_adapter::live_map::LiveMapObservation;
+use dfmcp_adapter::workshop_construction::{WorkshopItem, approach::Model, rpc::WorkshopManifest};
 use dfmcp_core::{Capability, MapCoord, MapCuboid, OperationContext, Result, RiskTier};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -147,24 +148,7 @@ impl Config {
             .site_search
             .as_ref()
             .ok_or_else(|| invalid("workshop site search is not configured"))?;
-        if !self.input.initialize || mode != WorkshopMode::Control {
-            return Err(denied("recovery cannot search for another workshop site"));
-        }
-        let allowance = domain.allowance(work)?;
-        let connect = work.reserve(allowance)?;
-        connect.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
-        let mut source = self.source(&connect, mode)?;
-        let result = scan(
-            self,
-            domain,
-            item,
-            &mut source,
-            work,
-            allowance - CONNECT_BYTES,
-            qualify,
-        );
-        source.fence();
-        result
+        self.discover_site_domain(domain, &[item], work, mode, qualify)
     }
 
     pub(super) fn discover_site_for_materials(
@@ -183,29 +167,164 @@ impl Config {
             .site_search
             .as_ref()
             .ok_or_else(|| invalid("workshop site search is not configured"))?;
-        if !self.input.initialize || mode != WorkshopMode::Control {
+        self.discover_site_domain(domain, items, work, mode, qualify)
+    }
+
+    /// Planning an explicitly chosen offer rechecks exactly that pair. A
+    /// newly blocked route cannot silently move the chosen site or material.
+    pub(super) fn recheck_approach_selection(
+        &self,
+        before: &WorkshopCapture,
+        work: &mut Work,
+        mode: WorkshopMode,
+    ) -> Result<Outcome> {
+        if self.approach.is_none() || !self.selection_allowed(before.selection()) {
             return Err(denied(
-                "recovery cannot search for another workshop material or site",
+                "Workshop approach recheck requires its exact selected offer",
             ));
         }
-        // Validate the entire ordered inventory and its Cartesian product
-        // before opening Workshop. Oversized domains are refused, not paged.
-        let allowance = domain.pair_allowance(items, work)?;
-        let connect = work.reserve(allowance)?;
-        connect.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
-        let mut source = self.source(&connect, mode)?;
-        let result = scan_many(
+        let domain = Domain::new(
+            before.selection().center(),
+            [1, 1, 1],
+            self.input.map_dimensions,
+            self.scope,
+        )?;
+        let mut outcome = self.discover_site_domain(
+            &domain,
+            &[before.selection().item_id()],
+            work,
+            mode,
+            &mut |_, _| Ok(()),
+        )?;
+        if outcome
+            .selected
+            .as_ref()
+            .is_some_and(|capture| capture != before)
+        {
+            return Err(approach::retain_failure(
+                work,
+                error(
+                    ErrorCode::StaleAnchor,
+                    "selected Workshop offer changed during approach recheck",
+                ),
+            ));
+        }
+        outcome.report["selection_recheck"] = json!(true);
+        outcome.report["configured_center_domain_rescanned"] = json!(false);
+        Ok(outcome)
+    }
+
+    fn discover_site_domain(
+        &self,
+        domain: &Domain,
+        items: &[u32],
+        work: &mut Work,
+        mode: WorkshopMode,
+        qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
+    ) -> Result<Outcome> {
+        scan_with_sources(
             self,
             domain,
             items,
-            &mut source,
             work,
-            allowance - CONNECT_BYTES,
+            mode,
             qualify,
-        );
-        source.fence();
-        result
+            &mut |work| self.approach_map(work),
+            &mut |context| self.source(context, mode),
+            &|| self.current(),
+        )
     }
+}
+
+/// Shared production control flow. Source ports allow tests to exercise the
+/// exact prepayment, connection fencing and final bracket without runtime I/O.
+fn scan_with_sources<S: WorkshopSource>(
+    config: &Config,
+    domain: &Domain,
+    items: &[u32],
+    work: &mut Work,
+    mode: WorkshopMode,
+    qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
+    map_read: &mut impl FnMut(&mut Work) -> Result<LiveMapObservation>,
+    source_open: &mut impl FnMut(&OperationContext) -> Result<S>,
+    checkpoint: &dyn Fn() -> Result<()>,
+) -> Result<Outcome> {
+    if !config.input.initialize || mode != WorkshopMode::Control {
+        return Err(denied(
+            "recovery cannot discover another Workshop material or site",
+        ));
+    }
+    let result = (|| {
+        // Validate and prepay the complete native Cartesian product and both
+        // complete Map observations before contacting either source.
+        domain.pair_count(items)?;
+        let allowance = if items.len() == 1 {
+            domain.allowance(work)?
+        } else {
+            domain.pair_allowance(items, work)?
+        };
+        if let Some(policy) = &config.approach {
+            policy.preflight(&work.current(approach::WORK_BYTES)?)?;
+        }
+        work.reserve(
+            allowance
+                .checked_add(config.approach_work_bytes())
+                .ok_or_else(exhausted)?,
+        )?;
+        let mut model = if config.approach.is_some() {
+            let observation = map_read(work)?;
+            work.advance_authorization_tick(observation.tick().get());
+            Some(config.approach_model(observation, work, checkpoint)?)
+        } else {
+            None
+        };
+        let connect = work.current(allowance)?;
+        connect.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
+        let mut source = source_open(&connect)?;
+        let result = match model.as_mut() {
+            Some(model) => scan_many_with_approach(
+                config,
+                domain,
+                items,
+                &mut source,
+                work,
+                allowance - CONNECT_BYTES,
+                qualify,
+                Some(model),
+                checkpoint,
+            ),
+            None if items.len() == 1 => scan(
+                config,
+                domain,
+                items[0],
+                &mut source,
+                work,
+                allowance - CONNECT_BYTES,
+                qualify,
+            ),
+            None => scan_many(
+                config,
+                domain,
+                items,
+                &mut source,
+                work,
+                allowance - CONNECT_BYTES,
+                qualify,
+            ),
+        };
+        // Release the Workshop connection before the final Map read, including
+        // every rejection and partial scan. No original intent is opened here.
+        source.fence();
+        let mut outcome = result?;
+        if let Some(model) = model.as_mut() {
+            let final_map = map_read(work)?;
+            work.advance_authorization_tick(final_map.tick().get());
+            approach::verify_bracket(model.observation(), &final_map)?;
+            approach::complete_report(config, model, &mut outcome, work, checkpoint)?;
+        }
+        Ok(outcome)
+    })();
+    result.map_err(|cause| approach::retain_failure(work, cause))
 }
 
 fn same_frontier(first: &WorkshopCapture, next: &WorkshopCapture) -> bool {
@@ -323,8 +442,32 @@ fn scan_many(
     items: &[u32],
     source: &mut impl WorkshopSource,
     work: &mut Work,
+    remaining: u64,
+    qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
+) -> Result<Outcome> {
+    scan_many_with_approach(
+        config,
+        domain,
+        items,
+        source,
+        work,
+        remaining,
+        qualify,
+        None,
+        &|| Ok(()),
+    )
+}
+
+fn scan_many_with_approach(
+    config: &Config,
+    domain: &Domain,
+    items: &[u32],
+    source: &mut impl WorkshopSource,
+    work: &mut Work,
     mut remaining: u64,
     qualify: &mut impl FnMut(&WorkshopCapture, &OperationContext) -> Result<()>,
+    mut model: Option<&mut Model>,
+    checkpoint: &dyn Fn() -> Result<()>,
 ) -> Result<Outcome> {
     let joint = config.has_joint_material_search();
     if !joint && items.len() != 1 {
@@ -345,6 +488,7 @@ fn scan_many(
     let mut unobserved_material = 0u32;
     let mut incomplete_census = 0u32;
     let mut rejected: BTreeMap<&'static str, u32> = BTreeMap::new();
+    let mut approach_rejected: BTreeMap<&'static str, u32> = BTreeMap::new();
     'centers: for center in domain.centers() {
         centers_checked += 1;
         for &item in items {
@@ -369,6 +513,11 @@ fn scan_many(
                     "workshop source frontier changed during site search",
                 ));
             }
+            if let Some(model) = model.as_deref_mut() {
+                model.verify(&capture, &manifest, || {
+                    approach::check_model(work, checkpoint)
+                })?;
+            }
             if first.is_none() {
                 first = Some(capture.clone());
             }
@@ -392,6 +541,14 @@ fn scan_many(
                 }
                 continue;
             }
+            if let Some(model) = model.as_deref_mut() {
+                if let Some(blocker) =
+                    model.blocker(&capture, || approach::check_model(work, checkpoint))?
+                {
+                    *approach_rejected.entry(blocker).or_default() += 1;
+                    continue;
+                }
+            }
             // Repeat the complete winning pair witness. A changed material,
             // site or source aborts; it never selects a substitute after drift.
             let confirmed = observe(
@@ -411,6 +568,11 @@ fn scan_many(
                     ErrorCode::StaleAnchor,
                     "selected workshop site changed before confirmation",
                 ));
+            }
+            if let Some(model) = model.as_deref_mut() {
+                model.verify(&confirmed, &manifest, || {
+                    approach::check_model(work, checkpoint)
+                })?;
             }
             selected = Some(confirmed);
             break 'centers;
@@ -444,7 +606,7 @@ fn scan_many(
         "unobserved_material_pairs":unobserved_material,
         "incomplete_worker_census_pairs":incomplete_census,
         "examined_eligibility_complete":unknown == 0,
-        "complete_negative":selected.is_none() && complete_coverage && unknown == 0,
+        "complete_negative":model.is_none() && selected.is_none() && complete_coverage && unknown == 0,
         "rejected_pair_counts":rejected,
         "anchor_item_id":anchor.selection().item_id(),
         "selected_item_id":selected.as_ref().map(|c| c.selection().item_id()),
@@ -459,6 +621,10 @@ fn scan_many(
             "only the configured center domain and pinned material at this source frontier"
         }
     });
+    if model.is_some() {
+        report["approach_rejected_pair_counts"] = json!(approach_rejected);
+        report["native_pathfinding_proven"] = json!(false);
+    }
     if !joint {
         // Preserve the existing one-material report fields and their meaning.
         report["item_id"] = json!(items[0]);

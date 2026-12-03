@@ -21,6 +21,7 @@ const ORDER_CONFIG: &str = "DFMCP_SEMANTIC_WORK_ORDER_CONFIG";
 const WORKSHOP_OPT_IN: &str = "DFMCP_ALLOW_UNADMITTED_WORKSHOP_V1_20";
 const TREE_OPT_IN: &str = "DFMCP_ALLOW_UNADMITTED_WORKSHOP_TREE_MATERIAL";
 const WORKSHOP_CLOCK_OPT_IN: &str = "DFMCP_ALLOW_UNADMITTED_WORKSHOP_CLOCK";
+const WORKSHOP_APPROACH_OPT_IN: &str = "DFMCP_ALLOW_UNADMITTED_WORKSHOP_APPROACH";
 const CONFIGURATIONS: [&str; 5] = [
     CONFIG,
     WORKSHOP_CONFIG,
@@ -203,10 +204,15 @@ impl Environment {
         let orders = orders::native::Config::parse(self.required(ORDER_CONFIG)?)?;
         let tree = workshop.tree_custody_directory().is_some();
         let workshop_clock = workshop.clock_configured();
-        for (key, configured) in [(TREE_OPT_IN, tree), (WORKSHOP_CLOCK_OPT_IN, workshop_clock)] {
+        let workshop_approach = workshop.approach_configured();
+        for (key, configured) in [
+            (TREE_OPT_IN, tree),
+            (WORKSHOP_CLOCK_OPT_IN, workshop_clock),
+            (WORKSHOP_APPROACH_OPT_IN, workshop_approach),
+        ] {
             if self.values.get(key).map(String::as_str) != configured.then_some("1") {
                 return Err(denied(
-                    "staged Workshop donor and clock opt-ins must exactly match their configuration",
+                    "staged Workshop donor, clock and approach opt-ins must exactly match their configuration",
                 ));
             }
         }
@@ -215,6 +221,7 @@ impl Environment {
                 key,
                 tree,
                 workshop_clock,
+                workshop_approach,
                 production.clock,
                 production.inventory_clock,
                 production.manager_directory.is_some(),
@@ -294,6 +301,7 @@ fn allowed_key(
     key: &str,
     tree: bool,
     workshop_clock: bool,
+    workshop_approach: bool,
     order_clock: bool,
     inventory_clock: bool,
     manager: bool,
@@ -307,6 +315,7 @@ fn allowed_key(
         | "DFMCP_WORKSHOP_ALLOW_BUILD" => true,
         TREE_OPT_IN | "DFMCP_TREE_HARVEST_TOKEN" => tree,
         WORKSHOP_CLOCK_OPT_IN | "DFMCP_RUN_TOKEN" | "DFMCP_RUN_ALLOW_CLOCK" => workshop_clock,
+        WORKSHOP_APPROACH_OPT_IN | "DFMCP_MAP_TOKEN" => workshop_approach,
         _ => ProductionConfig::parent_allowed_key(key, order_clock, inventory_clock, manager),
     }
 }

@@ -17,7 +17,7 @@ inventory remain separate evidence.
 Use the existing closed operator configurations from:
 
 - [Workshop construction](WORKSHOP_CONSTRUCTION_MCP.md), optionally including
-  its acknowledged Tree material donor and
+  its acknowledged Tree material donor, [observed construction approach](WORKSHOP_APPROACH_MCP.md), and
   [original-workshop clock](WORKSHOP_CLOCK.md).
 - [Combined production](COMBINED_PRODUCTION_MCP.md), including its workforce
   and work-order configurations, optional Manager donor, input-supply policy and
@@ -62,8 +62,10 @@ DFMCP_ALLOW_UNADMITTED_SEMANTIC_WORK_ORDERS=1
 ```
 
 Keep the independent child credentials and effect permissions required by their
-guides. Configure a Tree donor or Workshop clock only with its corresponding
-opt-in. Production clock and Manager credentials are accepted only when their
+guides. Configure a Tree donor, Workshop approach or Workshop clock only with its
+corresponding opt-in. `DFMCP_ALLOW_UNADMITTED_WORKSHOP_APPROACH=1` and the Map read
+credential are accepted only for an approach schema; they grant no build or
+clock permission. Production clock and Manager credentials are accepted only when their
 fixed child policies are configured. Production admission state and unrelated
 `DFMCP_` profile variables are rejected.
 

@@ -33,6 +33,7 @@ SOURCES = [
     "tests/native/tree_harvest/vectors.json",
     MCP + "lib.rs", MCP + "workshop_construction_server.rs",
     *[MCP + "workshop_construction_server/" + name for name in ("runtime.rs", "project.rs", "project_tests.rs", "project_template.rs", "project_template_tests.rs", "production_handoff.rs", "production_handoff_tests.rs", "presentation.rs", "tests.rs", "clock.rs", "clock_config_tests.rs", "clock_presentation_tests.rs", "material_selection.rs", "site_search.rs", "site_search_tests.rs", "tree_material.rs", "tree_material_tests.rs")],
+    *[MCP + "workshop_construction_server/" + name for name in ("approach.rs", "approach_tests.rs", "site_approach_tests.rs")],
     MCP + "tree_harvest_server.rs",
     *[MCP + "tree_harvest_server/" + name for name in ("runtime.rs", "root_search.rs", "root_search_tests.rs", "staging.rs", "staging_tests.rs", "clock.rs", "project.rs", "project_handoff.rs", "project_tests.rs")],
     MCP + "bin/dfmcp-workshop-v1-20-dev-server.rs", "crates/dfmcp-mcp/tests/workshop_construction_stdio.rs",
@@ -61,6 +62,11 @@ SOURCES = [
     "crates/dwarf-fortress-mcp/tests/gameplay_cli.rs",
     "docs/WORKSHOP_PRODUCTION_MCP.md",
     "docs/COMBINED_PRODUCTION_MCP.md",
+    "docs/WORKSHOP_APPROACH_MCP.md",
+    "docs/NATIVE_RESOURCE_PROJECT_MCP.md",
+    "architecture/native_resource_project_v1.json",
+    MCP + "native_resource_project/config.rs",
+    MCP + "native_resource_project/runtime.rs",
 ]
 
 
@@ -190,6 +196,8 @@ def check(root: Path = ROOT) -> dict:
         "production_origin_adapter_rust_cases": text[ADAPTER + "production_origin_tests.rs"].count("#[test]"),
         "mcp_unit_cases": text[MCP + "workshop_construction_server/tests.rs"].count("#[test]"),
         "site_search_mcp_cases": text[MCP + "workshop_construction_server/site_search_tests.rs"].count("#[test]"),
+        "approach_mcp_cases": text[MCP + "workshop_construction_server/approach_tests.rs"].count("#[test]"),
+        "site_approach_mcp_cases": text[MCP + "workshop_construction_server/site_approach_tests.rs"].count("#[test]"),
         "production_handoff_mcp_cases": text[MCP + "workshop_construction_server/production_handoff_tests.rs"].count("#[test]"),
         "project_mcp_cases": text[MCP + "workshop_construction_server/project_tests.rs"].count("#[test]"),
         "project_template_mcp_cases": text[MCP + "workshop_construction_server/project_template_tests.rs"].count("#[test]"),
@@ -231,6 +239,40 @@ def check(root: Path = ROOT) -> dict:
     }
     if contract.get("approach_adapter") != expected_approach:
         raise ValueError("Workshop observed approach contract differs")
+    expected_approach_consumer = {
+        "configuration_schemas": [
+            "dfmcp.workshop-site-approach-mcp-development/1",
+            "dfmcp.workshop-tree-material-pair-approach-mcp-development/1",
+            "dfmcp.workshop-project-tree-material-pair-approach-mcp-development/1",
+        ],
+        "opt_in": "DFMCP_ALLOW_UNADMITTED_WORKSHOP_APPROACH=1",
+        "credential": "DFMCP_MAP_TOKEN",
+        "fields": ["map_generation", "region_origin", "region_size", "max_route_steps", "max_model_work"],
+        "same_pinned_workshop_endpoint": True,
+        "extra_prepaid_byte_work": 37748736,
+        "maximum_observed_entities": 4096,
+        "maximum_native_pairs": 128,
+        "maximum_complete_report_bytes": 32768,
+        "maximum_path_preview_vertices": 256,
+        "complete_path_verified_and_witnessed": True,
+        "preview_completeness_explicit": True,
+        "map_workshop_map_equal_paused_endpoint_bracket": True,
+        "bracket_required_for_negative_result": True,
+        "explicit_plan_rechecks_exact_pair": True,
+        "tree_plan_rechecks_selected_material_domain": True,
+        "native_prepare_requires_successful_fresh_bracket": True,
+        "original_key_binds_journal_and_normalized_host_policy": True,
+        "legacy_original_keys_preserved": True,
+        "recovery_replaces_approach_policy": False,
+        "recovery_rescans_or_contacts_map": False,
+        "decoded_error_ticks_retained": True,
+        "atomic_snapshot_or_continuous_stability_proven": False,
+        "native_hauling_or_assignment_proven": False,
+        "native_write_authority_granted": False,
+        "production_admitted": False,
+    }
+    if contract.get("approach_consumer") != expected_approach_consumer:
+        raise ValueError("Workshop approach MCP consumer contract differs")
     expected_site_search = {
         "configuration_schema": "dfmcp.workshop-site-search-mcp-development/1",
         "report_schema": "dfmcp.workshop-site-search/1",
@@ -356,7 +398,9 @@ def check(root: Path = ROOT) -> dict:
     if any(token in search for token in ("source.prepare(", "source.commit(", "source.cancel(", "source.progress(")):
         raise ValueError("Workshop site search may only read native candidate captures")
     for token in ("constMAX_CENTERS:u32=64;", "constMAX_MATERIALS:usize=64;", "constMAX_PAIRS:u32=128;",
-                  "domain.pair_allowance(items,work)?", "work.reserve(allowance)?", "source.fence();",
+                  "domain.pair_allowance(items,work)?",
+                  "work.reserve(allowance.checked_add(config.approach_work_bytes()).ok_or_else(exhausted)?,)?",
+                  "scan_with_sources(", "source.fence();",
                   "confirmed!=capture", "source.native_summary()!=summary", "same_frontier(anchor,&capture)",
                   "work.advance_authorization_tick(capture.tick());"):
         if token not in search:

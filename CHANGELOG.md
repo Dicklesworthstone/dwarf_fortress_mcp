@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Select route-qualified Workshop sites inside MCP
+
+Standalone Workshop, staged production and native resource projects can now
+require an observed material approach, recheck it before preparation, and
+recover the exact original route policy. Rejected native reads also retain
+their later authority ticks through planning and parent transitions. See
+[the integrated workflow](CHANGELOG.d/2026-12-02-workshop-approach-mcp.md).
+
 ## Unreleased — Model Workshop construction routes in Rust
 
 Rust Workshop consumers can now join exact native material/site evidence to a

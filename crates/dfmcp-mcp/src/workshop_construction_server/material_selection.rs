@@ -184,6 +184,29 @@ impl Runtime {
                     "workshop request must select the exact observed Carpenter/log offer",
                 ));
             }
+            if self.config.approach.is_some() {
+                let before = before.clone();
+                // Retain the explicitly selected pair. A fresh Map bracket is
+                // required immediately before creating its immutable intent;
+                // native footprint revalidation alone cannot see route drift.
+                let outcome = self
+                    .config
+                    .recheck_approach_selection(&before, work, self.mode);
+                self.authority_tick = self.authority_tick.max(work.context.anchor.tick.get());
+                let outcome = outcome?;
+                self.anchor = Some(
+                    outcome
+                        .selected
+                        .as_ref()
+                        .map_or_else(|| anchor(&outcome.anchor), anchor),
+                );
+                self.guard.selection = outcome.selected.as_ref().map(|capture| capture.selection());
+                self.observation = outcome.selected;
+                self.site_search = Some(outcome.report);
+                if self.observation.is_none() {
+                    return Ok(false);
+                }
+            }
         }
         Ok(true)
     }

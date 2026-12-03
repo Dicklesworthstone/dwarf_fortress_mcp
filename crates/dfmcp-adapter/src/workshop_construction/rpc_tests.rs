@@ -509,6 +509,84 @@ fn actual_tcp_malformed_generation_and_reply_bound_are_refused() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn actual_tcp_rejected_decoded_capture_retains_tick_and_fences_connection() -> Result<()> {
+    let native = capture()?;
+    let later_tick = native.tick() + 400;
+    for kind in 0..4 {
+        let mut raw = vector("capture")?;
+        raw[24..32].copy_from_slice(&later_tick.to_be_bytes());
+        let mut c = context()?;
+        match kind {
+            0 => {
+                for grant in &mut c.grants {
+                    grant.expires_at_tick = Some(GameTick(later_tick - 1));
+                }
+            }
+            1 => raw[8..16].copy_from_slice(&(native.generation() + 1).to_be_bytes()),
+            2 => raw[32..36].copy_from_slice(&(native.site() + 1).to_be_bytes()),
+            _ => raw[82..86].copy_from_slice(&(native.selection().center()[0] + 1).to_be_bytes()),
+        }
+        // Prove this is valid native evidence: the rejection must follow
+        // complete decoding, rather than trusting timestamp-shaped raw bytes.
+        assert_eq!(WorkshopCapture::decode(&raw)?.tick(), later_tick);
+        let mut step = Step::new(1, None)?;
+        step.observation = Some(raw);
+        let peer = peer(vec![vec![step]])?;
+        let mut rpc = connect(&peer, &c, Box::new(|_| Ok(())))?;
+        let rejected = rpc
+            .observe(native.selection(), &c, Duration::from_secs(1))
+            .err()
+            .ok_or_else(malformed)?;
+        assert_eq!(
+            rejected.code,
+            if kind == 0 {
+                ErrorCode::CapabilityDenied
+            } else {
+                ErrorCode::AdapterRejected
+            }
+        );
+        assert!(rejected.details.iter().any(
+            |(key, value)| key == "consumed_workshop_tick" && value == &later_tick.to_string()
+        ));
+        assert!(rpc.is_fenced());
+        // A broader later context cannot renew this rejected connection.
+        assert!(
+            rpc.observe(native.selection(), &context()?, Duration::from_secs(1))
+                .is_err()
+        );
+        assert_eq!(peer.finish()?, vec![1]);
+    }
+    Ok(())
+}
+
+#[test]
+fn actual_tcp_malformed_capture_does_not_claim_an_unchecked_tick() -> Result<()> {
+    let mut raw = vector("capture")?;
+    raw[24..32].copy_from_slice(&(capture()?.tick() + 400).to_be_bytes());
+    raw.push(0);
+    assert!(WorkshopCapture::decode(&raw).is_err());
+    let mut step = Step::new(1, None)?;
+    step.observation = Some(raw);
+    let peer = peer(vec![vec![step]])?;
+    let c = context()?;
+    let mut rpc = connect(&peer, &c, Box::new(|_| Ok(())))?;
+    let rejected = rpc
+        .observe(capture()?.selection(), &c, Duration::from_secs(1))
+        .err()
+        .ok_or_else(malformed)?;
+    assert_eq!(rejected.code, ErrorCode::AdapterRejected);
+    assert!(
+        !rejected
+            .details
+            .iter()
+            .any(|(key, _)| key == "consumed_workshop_tick")
+    );
+    assert!(rpc.is_fenced());
+    assert_eq!(peer.finish()?, vec![1]);
+    Ok(())
+}
 #[test]
 fn actual_tcp_stale_capture_refuses_before_writer() -> Result<()> {
     let mut steps = preparation()?;

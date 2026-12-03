@@ -142,7 +142,10 @@ impl Runtime {
         if !workshop_config.clock_configured() {
             workshop_budget.max_game_ticks = 0;
         }
-        let mut workshop_reservation = work.reserve(WORKSHOP_OPEN_BYTES)?;
+        let workshop_bytes = WORKSHOP_OPEN_BYTES
+            .checked_add(workshop_config.approach_work_bytes())
+            .ok_or_else(|| exhausted("Workshop opening byte-work overflow"))?;
+        let mut workshop_reservation = work.reserve(workshop_bytes)?;
         workshop_reservation.max_game_ticks = workshop_budget.max_game_ticks;
 
         // Every child parser/source/directory policy is checked before any

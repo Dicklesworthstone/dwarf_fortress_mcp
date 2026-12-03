@@ -1,5 +1,7 @@
 //! One original workshop goal. Operator configuration supplies sources and authority;
 //! tool arguments select only an observed offer and its exact review.
+#[path = "approach.rs"]
+mod approach;
 #[path = "clock.rs"]
 mod clock;
 #[path = "material_selection.rs"]
@@ -113,6 +115,7 @@ pub(super) fn validate_environment() -> Result<()> {
     validate_family_environment()?;
     let tree_material = std::env::var(tree_material::OPT_IN).ok().as_deref() == Some("1");
     let clock = std::env::var(clock::OPT_IN).ok().as_deref() == Some("1");
+    let approach = std::env::var(approach::OPT_IN).ok().as_deref() == Some("1");
     for (key, _) in std::env::vars_os() {
         let key = key.to_string_lossy();
         if key.starts_with("DFMCP_")
@@ -120,6 +123,7 @@ pub(super) fn validate_environment() -> Result<()> {
             && !(tree_material
                 && [tree_material::OPT_IN, tree_material::TOKEN].contains(&key.as_ref()))
             && !(clock && [clock::OPT_IN, clock::TOKEN, clock::ALLOW].contains(&key.as_ref()))
+            && !(approach && [approach::OPT_IN, approach::TOKEN].contains(&key.as_ref()))
         {
             return Err(denied(
                 "workshop profile refuses production launch and other DFMCP profile state",
@@ -176,6 +180,7 @@ struct Input {
     item_id: Option<u32>,
     tree_material_source: Option<tree_material::Input>,
     clock: Option<clock::Input>,
+    approach: Option<approach::Input>,
     center: [u32; 3],
     center_extent: Option<[u32; 3]>,
     scope: [u32; 6],
@@ -194,6 +199,7 @@ pub(crate) struct Config {
     tree_material: Option<tree_material::Config>,
     project_tree_pending: bool,
     clock: Option<clock::Config>,
+    approach: Option<approach::Config>,
     scope: MapCuboid,
     protected: Vec<MapCuboid>,
     identity: FortressIdentity,
@@ -218,6 +224,8 @@ impl Config {
         [
             site_search::TREE_PAIR_SCHEMA,
             site_search::PROJECT_TREE_PAIR_SCHEMA,
+            approach::TREE_PAIR_SCHEMA,
+            approach::PROJECT_TREE_PAIR_SCHEMA,
         ]
         .contains(&self.input.schema.as_str())
     }
@@ -225,7 +233,7 @@ impl Config {
     pub(super) fn default_bytes(&self) -> u64 {
         let tree = self.tree_material.is_some() || self.project_tree_pending;
         // Prepay the full bounded product and independent donor/clock custody.
-        if self.has_joint_material_search() {
+        let native = if self.has_joint_material_search() {
             512 * 1024 * 1024
         } else if tree && self.site_search.is_some() && self.clock.is_some() {
             384 * 1024 * 1024
@@ -233,7 +241,8 @@ impl Config {
             256 * 1024 * 1024
         } else {
             128 * 1024 * 1024
-        }
+        };
+        native + self.approach_work_bytes()
     }
 
     fn require_resolved_project_material(&self) -> Result<()> {
@@ -271,6 +280,7 @@ impl Config {
                 project_template::SCHEMA,
                 site_search::PROJECT_TREE_SCHEMA,
                 site_search::PROJECT_TREE_PAIR_SCHEMA,
+                approach::PROJECT_TREE_PAIR_SCHEMA,
             ]
             .contains(&i.schema.as_str());
         if project_tree_pending
@@ -287,6 +297,8 @@ impl Config {
                 site_search::SCHEMA,
                 site_search::TREE_SCHEMA,
                 site_search::TREE_PAIR_SCHEMA,
+                approach::SCHEMA,
+                approach::TREE_PAIR_SCHEMA,
             ]
             .contains(&i.schema.as_str()))
             || !i.directory.is_absolute()
@@ -325,16 +337,20 @@ impl Config {
         WorkshopSelection::new(0, i.center)?;
         let tree_material = match (&i.schema[..], &i.tree_material_source, selection) {
             ("dfmcp.workshop-mcp-development/1", None, Some(_)) => None,
-            (site_search::SCHEMA, None, Some(_)) => None,
+            (site_search::SCHEMA | approach::SCHEMA, None, Some(_)) => None,
             (
-                tree_material::SCHEMA | site_search::TREE_SCHEMA | site_search::TREE_PAIR_SCHEMA,
+                tree_material::SCHEMA
+                | site_search::TREE_SCHEMA
+                | site_search::TREE_PAIR_SCHEMA
+                | approach::TREE_PAIR_SCHEMA,
                 Some(source),
                 None,
             ) => Some(tree_material::Config::parse(source.clone(), &i)?),
             (
                 project_template::SCHEMA
                 | site_search::PROJECT_TREE_SCHEMA
-                | site_search::PROJECT_TREE_PAIR_SCHEMA,
+                | site_search::PROJECT_TREE_PAIR_SCHEMA
+                | approach::PROJECT_TREE_PAIR_SCHEMA,
                 None,
                 None,
             ) if project_tree_pending => None,
@@ -362,6 +378,9 @@ impl Config {
             site_search::PROJECT_TREE_SCHEMA,
             site_search::TREE_PAIR_SCHEMA,
             site_search::PROJECT_TREE_PAIR_SCHEMA,
+            approach::SCHEMA,
+            approach::TREE_PAIR_SCHEMA,
+            approach::PROJECT_TREE_PAIR_SCHEMA,
         ]
         .contains(&i.schema.as_str())
         {
@@ -381,6 +400,27 @@ impl Config {
             }
             None
         };
+        let approach_schema = [
+            approach::SCHEMA,
+            approach::TREE_PAIR_SCHEMA,
+            approach::PROJECT_TREE_PAIR_SCHEMA,
+        ]
+        .contains(&i.schema.as_str());
+        let approach = if approach_schema {
+            Some(approach::Config::parse(
+                i.approach.clone().ok_or_else(|| {
+                    invalid("Workshop approach schema requires its complete policy")
+                })?,
+                &i,
+            )?)
+        } else {
+            if policy.get("approach").is_some() {
+                return Err(invalid(
+                    "approach requires the closed Workshop approach schema",
+                ));
+            }
+            None
+        };
         let identity = FortressIdentity::new(&i.world_folder, i.site_id)?;
         let pin = i.acknowledged.as_ref().map(PinInput::decode).transpose()?;
         let clock = i
@@ -396,6 +436,7 @@ impl Config {
             tree_material,
             project_tree_pending,
             clock,
+            approach,
             scope,
             protected,
             identity,
@@ -415,6 +456,7 @@ impl Config {
         )?;
         config.material_environment()?;
         config.clock_environment()?;
+        config.approach_environment()?;
         Ok(config)
     }
     fn material_environment(&self) -> Result<()> {
@@ -441,6 +483,7 @@ impl Config {
         }
         self.material_environment()?;
         self.clock_environment()?;
+        self.approach_environment()?;
         let raw =
             std::env::var(CONFIG).map_err(|_| denied("operator workshop configuration removed"))?;
         if raw.len() > 16 * 1024 || Digest32::of_bytes(raw.as_bytes()) != self.hash {
@@ -858,161 +901,175 @@ impl Runtime {
         };
         context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
         let mut work = Work::new(&context, config.view_bytes())?;
-        let mut tree_material = if config.input.initialize {
-            config
-                .tree_material
-                .clone()
-                .map(|source| tree_material::Owner::open(source, &mut work))
-                .transpose()?
-        } else {
-            // The sealed workshop original is sufficient for reconciliation.
-            // Reopening must not discover another material or contact its donor.
-            None
-        };
-        let mut acks = open_private_acknowledgements(
-            &config.input.directory.join("workshop.ack"),
-            &work.reserve(1024 * 1024)?,
-            mode,
-            config.input.initialize,
-            config.pin,
-        )?;
-        let mut observation = None;
-        let mut site_search = None;
-        let mut search_anchor = None;
-        let expected = if config.input.initialize {
-            let observed = if config.site_search.is_some() {
-                let outcome =
-                    config.discover_material_site(tree_material.as_mut(), &mut work, mode)?;
-                search_anchor = Some(anchor(&outcome.anchor));
-                observation = outcome.selected;
-                site_search = Some(outcome.report);
-                outcome.anchor
+        let approach_enabled = config.approach.is_some();
+        let result = (|| {
+            let mut tree_material = if config.input.initialize {
+                config
+                    .tree_material
+                    .clone()
+                    .map(|source| tree_material::Owner::open(source, &mut work))
+                    .transpose()?
             } else {
-                let selection = match &mut tree_material {
-                    Some(donor) => donor.refresh(&config, &mut work)?,
-                    None => config
-                        .selection
-                        .ok_or_else(|| invalid("workshop material policy has no selection"))?,
-                };
-                let mut source = config.source(&work.reserve(CONNECT_BYTES)?, mode)?;
-                let c = work.reserve(CONNECT_BYTES)?;
-                let observed = source.observe(
-                    selection,
-                    &c,
-                    std::time::Duration::from_millis(c.budget.max_wall_millis),
-                )?;
-                config.capture(&observed)?;
-                if observed.tick() < c.anchor.tick.get() {
-                    return Err(error(
-                        ErrorCode::StaleAnchor,
-                        "workshop initialization predates the consumed parent authority floor",
-                    ));
-                }
-                work.advance_authorization_tick(observed.tick());
-                if let Some(donor) = &mut tree_material {
-                    donor.check_capture_clock(&observed)?;
-                    donor.verify(&mut work)?;
-                }
-                observation = Some(observed.clone());
-                observed
+                // The sealed workshop original is sufficient for reconciliation.
+                // Reopening must not discover another material or contact its donor.
+                None
             };
-            if !observed.paused() {
-                return Err(denied("workshop initialization requires a paused source"));
-            }
-            let b = WorkshopBinding::new(
-                config.endpoint,
-                &config.input.df_version,
-                &config.input.dfhack_version,
-                &observed,
+            let mut acks = open_private_acknowledgements(
+                &config.input.directory.join("workshop.ack"),
+                &work.reserve(1024 * 1024)?,
+                mode,
+                config.input.initialize,
+                config.pin,
             )?;
-            Some(b)
-        } else {
-            None
-        };
-        let opening = work.reserve(32 * 1024 * 1024)?;
-        let mut journal = open_private_workshop(
-            &config.input.directory.join("workshop.journal"),
-            &opening,
-            mode,
-            expected,
-            if config.input.initialize {
-                nonce(&opening)?
+            let mut observation = None;
+            let mut site_search = None;
+            let mut search_anchor = None;
+            let expected = if config.input.initialize {
+                let observed = if config.site_search.is_some() {
+                    let outcome =
+                        config.discover_material_site(tree_material.as_mut(), &mut work, mode)?;
+                    search_anchor = Some(anchor(&outcome.anchor));
+                    observation = outcome.selected;
+                    site_search = Some(outcome.report);
+                    outcome.anchor
+                } else {
+                    let selection = match &mut tree_material {
+                        Some(donor) => donor.refresh(&config, &mut work)?,
+                        None => config
+                            .selection
+                            .ok_or_else(|| invalid("workshop material policy has no selection"))?,
+                    };
+                    let mut source = config.source(&work.reserve(CONNECT_BYTES)?, mode)?;
+                    let c = work.reserve(CONNECT_BYTES)?;
+                    let observed = source.observe(
+                        selection,
+                        &c,
+                        std::time::Duration::from_millis(c.budget.max_wall_millis),
+                    )?;
+                    config.capture(&observed)?;
+                    if observed.tick() < c.anchor.tick.get() {
+                        return Err(error(
+                            ErrorCode::StaleAnchor,
+                            "workshop initialization predates the consumed parent authority floor",
+                        ));
+                    }
+                    work.advance_authorization_tick(observed.tick());
+                    if let Some(donor) = &mut tree_material {
+                        donor.check_capture_clock(&observed)?;
+                        donor.verify(&mut work)?;
+                    }
+                    observation = Some(observed.clone());
+                    observed
+                };
+                if !observed.paused() {
+                    return Err(denied("workshop initialization requires a paused source"));
+                }
+                let b = WorkshopBinding::new(
+                    config.endpoint,
+                    &config.input.df_version,
+                    &config.input.dfhack_version,
+                    &observed,
+                )?;
+                Some(b)
             } else {
-                [0; 32]
-            },
-            acks.latest(),
-        )?;
-        config.binding(journal.binding())?;
-        let selection = if let Some(observed) = &observation {
-            Some(observed.selection())
-        } else if config.site_search.is_none()
-            && let Some(selection) = config.selection
-        {
-            Some(selection)
-        } else {
-            let inventory = journal.inventory(&work.reserve(INSPECT_BYTES)?)?;
-            if inventory.entries().len() > 1 {
-                return Err(denied("workshop consumer owns exactly one original goal"));
+                None
+            };
+            let opening = work.reserve(32 * 1024 * 1024)?;
+            let mut journal = open_private_workshop(
+                &config.input.directory.join("workshop.journal"),
+                &opening,
+                mode,
+                expected,
+                if config.input.initialize {
+                    nonce(&opening)?
+                } else {
+                    [0; 32]
+                },
+                acks.latest(),
+            )?;
+            config.binding(journal.binding())?;
+            config.validate_original_policy(
+                journal.pin().journal_id,
+                journal
+                    .unverified_original_reference()
+                    .map(|entry| entry.plan()),
+            )?;
+            let selection = if let Some(observed) = &observation {
+                Some(observed.selection())
+            } else if config.site_search.is_none()
+                && let Some(selection) = config.selection
+            {
+                Some(selection)
+            } else {
+                let inventory = journal.inventory(&work.reserve(INSPECT_BYTES)?)?;
+                if inventory.entries().len() > 1 {
+                    return Err(denied("workshop consumer owns exactly one original goal"));
+                }
+                inventory
+                    .entries()
+                    .first()
+                    .map(|entry| entry.plan().before().selection())
+            };
+            if selection.is_some_and(|selection| !config.selection_allowed(selection)) {
+                return Err(denied(
+                    "retained workshop selection differs from the operator material or site domain",
+                ));
             }
-            inventory
-                .entries()
-                .first()
-                .map(|entry| entry.plan().before().selection())
-        };
-        if selection.is_some_and(|selection| !config.selection_allowed(selection)) {
-            return Err(denied(
-                "retained workshop selection differs from the operator material or site domain",
-            ));
-        }
-        if mode != WorkshopMode::Offline {
-            acks.acknowledge(journal.pin(), &work.reserve(1024 * 1024)?)?;
-        }
-        let acks = Arc::new(Mutex::new(acks));
-        let mut leases = LeaseManager::new();
-        let lease = if control {
-            Some(leases.acquire_spatial_lease(
+            if mode != WorkshopMode::Offline {
+                acks.acknowledge(journal.pin(), &work.reserve(1024 * 1024)?)?;
+            }
+            let acks = Arc::new(Mutex::new(acks));
+            let mut leases = LeaseManager::new();
+            let lease = if control {
+                Some(leases.acquire_spatial_lease(
+                    session,
+                    config.scope,
+                    true,
+                    work.context.anchor.tick,
+                    config.input.lease_ticks,
+                )?)
+            } else {
+                None
+            };
+            let current_anchor = observation.as_ref().map(anchor).or(search_anchor);
+            let authority_tick = work.context.anchor.tick.get().max(journal.high_tick());
+            let guard = Guard {
+                config: config.clone(),
+                selection,
+                acks,
+                leases,
+                lease,
                 session,
-                config.scope,
-                true,
-                work.context.anchor.tick,
-                config.input.lease_ticks,
-            )?)
+            };
+            work.advance_authorization_tick(authority_tick);
+            let clock = if config.clock.is_some() {
+                Some(clock::Owner::open(&config, mode, &mut work)?)
+            } else {
+                None
+            };
+            Ok(Self {
+                session,
+                mode,
+                budget,
+                config,
+                journal,
+                guard,
+                source: None,
+                observation,
+                site_search,
+                tree_material,
+                clock,
+                anchor: current_anchor,
+                authority_tick,
+                next_request: 2,
+                project: project::State::default(),
+            })
+        })();
+        if approach_enabled {
+            result.map_err(|cause| approach::retain_failure(&mut work, cause))
         } else {
-            None
-        };
-        let current_anchor = observation.as_ref().map(anchor).or(search_anchor);
-        let authority_tick = work.context.anchor.tick.get().max(journal.high_tick());
-        let guard = Guard {
-            config: config.clone(),
-            selection,
-            acks,
-            leases,
-            lease,
-            session,
-        };
-        work.advance_authorization_tick(authority_tick);
-        let clock = if config.clock.is_some() {
-            Some(clock::Owner::open(&config, mode, &mut work)?)
-        } else {
-            None
-        };
-        Ok(Self {
-            session,
-            mode,
-            budget,
-            config,
-            journal,
-            guard,
-            source: None,
-            observation,
-            site_search,
-            tree_material,
-            clock,
-            anchor: current_anchor,
-            authority_tick,
-            next_request: 2,
-            project: project::State::default(),
-        })
+            result
+        }
     }
     pub(crate) fn context(&mut self) -> Result<OperationContext> {
         let request = self.next_request;
@@ -1095,8 +1152,7 @@ impl Runtime {
                 "fresh_completion_proven":fresh && e.goal_complete()})
         });
         let clock = self.clock_view(&inv, c, fresh)?;
-        Ok(
-            json!({"ok":true,"mode":self.mode.as_str(),"source_profile":"workshop/1.20",
+        let mut view = json!({"ok":true,"mode":self.mode.as_str(),"source_profile":"workshop/1.20",
             "runtime_admitted":false,"automatic_redispatch":false,
             "clock_advanced":if self.clock.is_some() {Value::Null}else{json!(false)},
             "journal_fenced":self.journal.is_fenced(),"acknowledged":pin_json(self.journal.pin()),
@@ -1108,8 +1164,13 @@ impl Runtime {
             "site_search":self.site_search,
             "tree_material":self.tree_material.as_ref().map(|owner|owner.view(&self.config)),
             "clock":clock,
-            "manager_activation_available":false,"finite_bed_output_proven":false}),
-        )
+            "manager_activation_available":false,"finite_bed_output_proven":false});
+        if let Some(policy) = &self.config.approach {
+            view["approach_policy"] = policy.policy();
+            view["approach_currently_verified"] = json!(false);
+            view["approach_recovery_rediscovery"] = json!(false);
+        }
+        Ok(view)
     }
     pub(super) fn inspect(&mut self, c: &OperationContext) -> Result<Value> {
         self.view(c, false)
@@ -1239,7 +1300,7 @@ impl Runtime {
                         ));
                     }
                     let p = WorkshopPlan::new(
-                        &format!("workshop-{}", inv.journal_id.to_hex()),
+                        &self.config.original_key(inv.journal_id),
                         before.clone(),
                     )?;
                     let mut source = self
@@ -1383,13 +1444,17 @@ impl Runtime {
         if let Some(clock) = &self.clock {
             self.authority_tick = self.authority_tick.max(clock.high_tick());
         }
-        if result.is_err() {
+        result.map_err(|cause| {
+            // Native preparation can consume a newer capture after the route
+            // bracket and then reject it. Retain that authority floor before
+            // withdrawing offers, even when this owner has no parent.
+            self.authority_tick = approach::error_floor(self.authority_tick, &cause);
             if workshop_source_entered && let Some(clock) = &mut self.clock {
                 clock.fence_advancement();
             }
             self.withdraw();
-        }
-        result
+            cause.with_detail("consumed_workshop_tick", self.authority_tick.to_string())
+        })
     }
     pub(crate) fn withdraw(&mut self) {
         self.observation = None;

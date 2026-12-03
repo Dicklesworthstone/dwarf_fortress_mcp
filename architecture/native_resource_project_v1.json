@@ -142,6 +142,16 @@
       "durable_frame_required_to_retain_external_floor": false,
       "external_floor_is_durable_observation": false,
       "recovery_uses_externally_retained_floor": true
+    },
+    "workshop_opening_and_planning_error_floor": {
+      "detail": "consumed_workshop_tick",
+      "shared_map_reader_detail": "consumed_tree_tick",
+      "all_repeated_details_maximum": true,
+      "malformed_metadata_fences_at_maximum_native_tick": true,
+      "original_error_cause_preserved": true,
+      "retained_on_initial_and_later_child_transition_failure": true,
+      "external_pin": "parent_acknowledged.authority_tick_floor",
+      "external_floor_is_durable_observation": false
     }
   },
   "production_publication": {
@@ -467,7 +477,13 @@
     "crates/dfmcp-adapter/src/tree_harvest/map_rpc_tests.rs",
     "crates/dfmcp-adapter/src/live_map.rs",
     "crates/dfmcp-world/src/map_region.rs",
-    "crates/dfmcp-world/src/map_reachability.rs"
+    "crates/dfmcp-world/src/map_reachability.rs",
+    "crates/dfmcp-adapter/src/workshop_construction/approach.rs",
+    "crates/dfmcp-adapter/src/workshop_construction/approach_tests.rs",
+    "crates/dfmcp-mcp/src/workshop_construction_server/approach.rs",
+    "crates/dfmcp-mcp/src/workshop_construction_server/approach_tests.rs",
+    "crates/dfmcp-mcp/src/workshop_construction_server/site_approach_tests.rs",
+    "docs/WORKSHOP_APPROACH_MCP.md"
   ],
   "qualification": {
     "pre_outage_ledger_component_cases_passed": 17,
@@ -523,7 +539,8 @@
     "workshop_template_schemas": [
       "dfmcp.workshop-project-tree-material-mcp-development/1",
       "dfmcp.workshop-project-tree-material-site-search-mcp-development/1",
-      "dfmcp.workshop-project-tree-material-pair-search-mcp-development/1"
+      "dfmcp.workshop-project-tree-material-pair-search-mcp-development/1",
+      "dfmcp.workshop-project-tree-material-pair-approach-mcp-development/1"
     ],
     "bounded_root_selection": {
       "maximum_roots": 32,
@@ -897,5 +914,23 @@
     "rust_tests_executed": false,
     "integrated_mcp_or_live_qualification": false,
     "historical_receipts_cover_this_increment": false
+  },
+  "workshop_approach": {
+    "contract": "architecture/workshop_construction_v1_20.json#approach_consumer",
+    "documentation": "docs/WORKSHOP_APPROACH_MCP.md",
+    "configuration_schemas": [
+      "dfmcp.workshop-site-approach-mcp-development/1",
+      "dfmcp.workshop-tree-material-pair-approach-mcp-development/1",
+      "dfmcp.workshop-project-tree-material-pair-approach-mcp-development/1"
+    ],
+    "opt_in": "DFMCP_ALLOW_UNADMITTED_WORKSHOP_APPROACH=1",
+    "shared_map_credential": "DFMCP_MAP_TOKEN",
+    "map_credential_allowed_when": "Tree staging or Workshop approach is configured",
+    "independent_tree_staging_opt_in": true,
+    "extra_workshop_child_byte_work": 37748736,
+    "policy_bound_in_original_parent": true,
+    "recovery_rediscovery": false,
+    "native_or_canonical_pathfinding_proven": false,
+    "production_admitted": false
   }
 }

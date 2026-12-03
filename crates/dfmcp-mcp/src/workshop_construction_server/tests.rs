@@ -1,5 +1,50 @@
 use super::*;
 #[test]
+fn workshop_approach_request_limits_include_map_entities_and_prepaid_bytes() -> Result<()> {
+    let mut value = json!({
+        "schema":"dfmcp.workshop-site-approach-mcp-development/1",
+        "directory":"/tmp/dfmcp-workshop-approach-budget","endpoint":"127.0.0.1:5000",
+        "initialize":true,"acknowledged":null,"world_folder":"region1","site_id":1,
+        "df_version":"test-df","dfhack_version":"test-dfhack","generation":7,
+        "map_dimensions":[64,64,8],"item_id":42,"center":[15,15,2],
+        "center_extent":[2,1,1],"scope":[0,0,0,63,63,7],"protected":[],
+        "authority_expires_tick":1000000,"lease_ticks":1200,
+        "checkpoint":"disposable-fortress-no-checkpoint",
+        "approach":{"map_generation":91,"region_origin":[8,9,2],
+            "region_size":[14,14,1],"max_route_steps":4095,"max_model_work":20000000}
+    });
+    let config = Config::parse(&value.to_string())?;
+    let extra = config.approach_work_bytes();
+    assert_eq!(extra, 36 * 1024 * 1024);
+    let budget = budgets_with_approach(None, Some(config.default_bytes()), None, None, extra)?;
+    assert_eq!(budget.max_entities, 4096);
+    assert_eq!(budget.max_bytes, 164 * 1024 * 1024);
+    assert_eq!(budgets(None, None, None, None)?.max_entities, 128);
+    assert_eq!(
+        budgets(None, None, None, None)?.max_bytes,
+        128 * 1024 * 1024
+    );
+    value["schema"] = json!("dfmcp.workshop-tree-material-pair-approach-mcp-development/1");
+    value
+        .as_object_mut()
+        .ok_or_else(|| error(ErrorCode::InvalidRequest, "fixture object"))?
+        .remove("item_id");
+    value["tree_material_source"] = json!({
+        "directory":"/tmp/dfmcp-workshop-approach-budget-tree",
+        "endpoint":"127.0.0.1:5001","generation":7,"root":[10,10,2],
+        "scope":[0,0,0,63,63,7],"read_scope":[0,0,0,63,63,7],
+        "acknowledged":{"journal_id":"a".repeat(64),"head":"b".repeat(64),"frames":4}
+    });
+    let joint = Config::parse(&value.to_string())?;
+    assert_eq!(joint.default_bytes(), 548 * 1024 * 1024);
+    let maximum = budgets_with_approach(None, Some(joint.default_bytes()), None, None, extra)?;
+    assert_eq!(maximum.max_bytes, 548 * 1024 * 1024);
+    assert!(budgets(None, Some(maximum.max_bytes), None, None).is_err());
+    assert!(budgets_with_approach(None, Some(maximum.max_bytes + 1), None, None, extra).is_err());
+    assert!(budgets_with_approach(None, None, None, None, u64::MAX).is_err());
+    Ok(())
+}
+#[test]
 fn workshop_namespace_is_process_scoped_and_distinct() -> Result<()> {
     let session = SessionId::new((1u128 << 127) | FAMILY | 1);
     assert_eq!(id(&session.to_string())?, session);
@@ -354,13 +399,21 @@ fn workshop_query_modes_preserve_inspection_and_reject_untrusted_selectors() -> 
         assert_eq!(packet["result"]["error"]["code"], "session_not_found");
         assert_eq!(packet["result"]["current_goal_available"], false);
     }
-    for mode in ["", "all", "clock", "production", "../custody", "production_handoff\0"] {
-        let packet: Value = serde_json::from_str(&fortress_query(
-            missing.to_string(),
-            Some(mode.to_owned()),
-        ))
-        .map_err(|_| error(ErrorCode::InvalidRequest, "invalid Query refusal"))?;
-        assert_eq!(packet["result"]["error"]["code"], "invalid_request", "{mode:?}");
+    for mode in [
+        "",
+        "all",
+        "clock",
+        "production",
+        "../custody",
+        "production_handoff\0",
+    ] {
+        let packet: Value =
+            serde_json::from_str(&fortress_query(missing.to_string(), Some(mode.to_owned())))
+                .map_err(|_| error(ErrorCode::InvalidRequest, "invalid Query refusal"))?;
+        assert_eq!(
+            packet["result"]["error"]["code"], "invalid_request",
+            "{mode:?}"
+        );
         assert_eq!(packet["result"]["current_goal_available"], false);
     }
     Ok(())

@@ -174,6 +174,11 @@ combines acknowledged material discovery with a bounded center domain.
 
 ### Open the Workshop profile
 
+To require an observed material route as part of MCP site selection, use the
+[Workshop approach schemas and workflow](WORKSHOP_APPROACH_MCP.md). They support
+a pinned log or joint Tree material/site discovery in standalone and parent
+sessions, with fresh Map/native checks before planning and exact-policy recovery.
+
 The explicit process environment is:
 
 ```text

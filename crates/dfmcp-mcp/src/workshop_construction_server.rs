@@ -72,23 +72,42 @@ fn id(raw: &str) -> Result<SessionId> {
     }
     Ok(id)
 }
+#[cfg(test)]
 fn budgets(
     wall: Option<u64>,
     bytes: Option<u64>,
     output: Option<u32>,
     game_ticks: Option<u64>,
 ) -> Result<WorkBudget> {
+    budgets_with_approach(wall, bytes, output, game_ticks, 0)
+}
+
+fn budgets_with_approach(
+    wall: Option<u64>,
+    bytes: Option<u64>,
+    output: Option<u32>,
+    game_ticks: Option<u64>,
+    approach_bytes: u64,
+) -> Result<WorkBudget> {
+    let maximum_bytes = (512u64 * 1024 * 1024)
+        .checked_add(approach_bytes)
+        .ok_or_else(|| {
+            error(
+                ErrorCode::BudgetExceeded,
+                "Workshop approach allowance overflow",
+            )
+        })?;
     let b = WorkBudget {
         max_wall_millis: wall.unwrap_or(60000),
-        max_bytes: bytes.unwrap_or(128 * 1024 * 1024),
+        max_bytes: bytes.unwrap_or(128 * 1024 * 1024 + approach_bytes),
         max_output_tokens: output.unwrap_or(32768),
-        max_entities: 128,
+        max_entities: if approach_bytes == 0 { 128 } else { 4096 },
         max_actions: 1,
         max_game_ticks: game_ticks.unwrap_or(0),
     };
     b.validate()?;
     if b.max_wall_millis > 60000
-        || !(64 * 1024 * 1024..=512 * 1024 * 1024).contains(&b.max_bytes)
+        || !(64 * 1024 * 1024..=maximum_bytes).contains(&b.max_bytes)
         || b.max_output_tokens > 32768
         || b.max_game_ticks > 1200
         || u64::from(b.max_output_tokens) * 4 < RESPONSE_BYTES
@@ -252,11 +271,12 @@ pub fn fortress_open_session(
             }
         };
         let config = Config::environment()?;
-        let display = budgets(
+        let display = budgets_with_approach(
             max_wall_millis,
             Some(max_bytes.unwrap_or_else(|| config.default_bytes())),
             max_output_tokens,
             max_game_ticks,
+            config.approach_work_bytes(),
         )?;
         let mut guard = lock()?;
         if guard.is_some() {

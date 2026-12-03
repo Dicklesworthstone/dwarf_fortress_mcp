@@ -298,6 +298,89 @@ fn reopen(memory: &Memory, mode: WorkshopMode, session: u128) -> Result<Workshop
 }
 
 #[test]
+fn preparation_retains_rejected_fresh_capture_tick_before_any_native_writer() -> Result<()> {
+    struct AfterReadGuard {
+        calls: Rc<RefCell<Calls>>,
+        reject: bool,
+        checked_tick: Option<u64>,
+    }
+    impl WorkshopGuard for AfterReadGuard {
+        fn acknowledge(&mut self, _: WorkshopPin, _: &OperationContext) -> Result<()> {
+            Ok(())
+        }
+        fn check(
+            &mut self,
+            stage: WorkshopStage,
+            _: &WorkshopBinding,
+            _: WorkshopSelection,
+            _: Option<[u32; 3]>,
+            context: &OperationContext,
+        ) -> Result<()> {
+            if stage == WorkshopStage::Observe && self.calls.borrow().observed > 0 {
+                self.checked_tick = Some(context.anchor.tick.get());
+                if self.reject {
+                    return Err(error(
+                        ErrorCode::CapabilityDenied,
+                        "post-observe scope revoked",
+                    ));
+                }
+            }
+            Ok(())
+        }
+    }
+    let plan = plan()?;
+    let tick = plan.before().tick() + 10;
+    for cause in 0..3 {
+        let memory = Memory::default();
+        let mut journal = fresh(&memory, 1)?;
+        let original_bytes = memory.disk.borrow().bytes.clone();
+        let mut native = Native::new()?;
+        let mut raw = native.observation.canonical_bytes().to_vec();
+        raw[24..32].copy_from_slice(&tick.to_be_bytes());
+        native.observation = WorkshopCapture::decode(&raw)?;
+        let mut guard = AfterReadGuard {
+            calls: Rc::clone(&native.calls),
+            reject: cause == 1,
+            checked_tick: None,
+        };
+        let mut context = context(1)?;
+        if cause == 2 {
+            for grant in &mut context.grants {
+                grant.expires_at_tick = Some(GameTick(tick - 1));
+            }
+        }
+        let rejected = journal
+            .prepare(&mut native, &plan, &context, &mut guard)
+            .err()
+            .ok_or_else(corrupt)?;
+        assert_eq!(
+            rejected.code,
+            if cause == 0 {
+                ErrorCode::StaleAnchor
+            } else {
+                ErrorCode::CapabilityDenied
+            }
+        );
+        assert!(
+            rejected
+                .details
+                .iter()
+                .any(|(key, value)| key == "consumed_workshop_tick" && value == &tick.to_string())
+        );
+        if cause != 2 {
+            assert_eq!(guard.checked_tick, Some(tick));
+        }
+        assert_eq!(native.calls.borrow().observed, 1);
+        assert_eq!(native.calls.borrow().queried, 0);
+        assert_eq!(native.calls.borrow().prepared, 0);
+        assert_eq!(native.calls.borrow().committed, 0);
+        assert!(!journal.has_permit(plan.key()));
+        assert!(journal.inventory(&context)?.entries().is_empty());
+        assert_eq!(memory.disk.borrow().bytes, original_bytes);
+    }
+    Ok(())
+}
+#[test]
 fn positive_construction_then_fresh_original_completion() -> Result<()> {
     let memory = Memory::default();
     let mut journal = fresh(&memory, 1)?;

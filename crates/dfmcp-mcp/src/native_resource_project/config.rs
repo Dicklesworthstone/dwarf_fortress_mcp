@@ -91,6 +91,7 @@ struct Features {
     tree_material: bool,
     tree_clock: bool,
     tree_staging: bool,
+    workshop_approach: bool,
     workshop_clock: bool,
     production_clock: bool,
     inventory_clock: bool,
@@ -139,6 +140,7 @@ impl Features {
             tree_material: harvest_tree || !w["tree_material_source"].is_null(),
             tree_clock,
             tree_staging,
+            workshop_approach: !w["approach"].is_null(),
             workshop_clock: !w["clock"].is_null(),
             production_clock: !p["clock"].is_null(),
             inventory_clock: !p["inventory_clock"].is_null(),
@@ -155,7 +157,9 @@ impl Features {
             | "DFMCP_ALLOW_UNADMITTED_TREE_HARVEST_V1_21"
             | "DFMCP_TREE_HARVEST_ALLOW_DESIGNATE" => self.harvest_tree,
             "DFMCP_ALLOW_UNADMITTED_TREE_CLOCK" => self.tree_clock,
-            "DFMCP_ALLOW_UNADMITTED_TREE_STAGING" | "DFMCP_MAP_TOKEN" => self.tree_staging,
+            "DFMCP_ALLOW_UNADMITTED_TREE_STAGING" => self.tree_staging,
+            "DFMCP_ALLOW_UNADMITTED_WORKSHOP_APPROACH" => self.workshop_approach,
+            "DFMCP_MAP_TOKEN" => self.tree_staging || self.workshop_approach,
             "DFMCP_ALLOW_UNADMITTED_WORKSHOP_TREE_MATERIAL" | "DFMCP_TREE_HARVEST_TOKEN" => {
                 self.tree_material
             }
@@ -568,6 +572,7 @@ mod tests {
             tree_material: false,
             tree_clock: false,
             tree_staging: false,
+            workshop_approach: false,
             workshop_clock: false,
             production_clock: false,
             inventory_clock: false,
@@ -604,6 +609,50 @@ mod tests {
         }
         let legacy = Features::from_raw("{}", "{}", Some(r#"{"harvest_tree":true}"#), Some("{}"))?;
         assert!(!legacy.allows("DFMCP_MAP_TOKEN"));
+        Ok(())
+    }
+
+    #[test]
+    fn workshop_approach_and_tree_staging_share_only_the_map_read_credential() -> Result<()> {
+        for workshop in [false, true] {
+            for tree in [false, true] {
+                let workshop_config = if workshop {
+                    r#"{"approach":{"map_generation":9}}"#
+                } else {
+                    "{}"
+                };
+                let tree_config = if tree {
+                    r#"{"staging":{"map_generation":11}}"#
+                } else {
+                    "{}"
+                };
+                let features = Features::from_raw(
+                    workshop_config,
+                    "{}",
+                    Some(r#"{"harvest_tree":true}"#),
+                    Some(tree_config),
+                )?;
+                assert_eq!(features.allows("DFMCP_MAP_TOKEN"), workshop || tree);
+                assert_eq!(features.allows("DFMCP_ALLOW_UNADMITTED_TREE_STAGING"), tree);
+                assert_eq!(
+                    features.allows("DFMCP_ALLOW_UNADMITTED_WORKSHOP_APPROACH"),
+                    workshop
+                );
+                for key in ["DFMCP_MAP_ENDPOINT", "DFMCP_RUN_TOKEN", "DFMCP_RUN_ALLOW_CLOCK"] {
+                    assert!(!features.allows(key), "{key}");
+                }
+            }
+        }
+        let workshop_only = Features::from_raw(
+            r#"{"approach":{"map_generation":9}}"#, "{}", None, None,
+        )?;
+        assert!(workshop_only.allows("DFMCP_MAP_TOKEN"));
+        assert!(workshop_only.allows("DFMCP_ALLOW_UNADMITTED_WORKSHOP_APPROACH"));
+        assert!(!workshop_only.allows(TREE_CONFIG));
+        assert!(!workshop_only.allows("DFMCP_TREE_HARVEST_TOKEN"));
+        let absent = Features::from_raw(r#"{"approach":null}"#, "{}", None, None)?;
+        assert!(!absent.allows("DFMCP_MAP_TOKEN"));
+        assert!(!absent.allows("DFMCP_ALLOW_UNADMITTED_WORKSHOP_APPROACH"));
         Ok(())
     }
 
