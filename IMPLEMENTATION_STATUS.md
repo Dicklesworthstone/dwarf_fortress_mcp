@@ -1,5 +1,15 @@
 # Implementation Status
 
+## Unreleased — Bound cancellation latency during observed route searches
+
+The shared reachability implementation now exposes checked flood and path APIs
+with separate map and caller-control errors. All 11 focused tests using the
+actual map and reachability modules passed on current nightly with warnings
+denied, including exhaustive small-map comparisons and both new interruption
+regressions. This is component evidence; complete workspace, MCP, native and
+live qualification are not established by these checks. Owning beads
+`df-dfhack-bridge-plane-c-pic.3` and `.4` remain in progress.
+
 ## Unreleased — Discover observed furniture and placement choices
 
 The original furniture MCP owner now returns bounded source-bound bed, chair

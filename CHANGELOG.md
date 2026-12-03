@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Interrupt bounded route searches safely
+
+Observed-map reachability now accepts caller cancellation and authority checks
+during map validation, graph expansion and complete path extraction. Existing
+callers retain the same routes, ordering and work counts; interruption returns
+the original control failure without publishing a partial route. This supports
+the gameplay discovery work owned by `df-dfhack-bridge-plane-c-pic.3` and `.4`.
+
 ## Unreleased — Find furniture items and placement candidates in MCP
 
 A new closed Query mode finds observed bed, chair and table choices, keeps
