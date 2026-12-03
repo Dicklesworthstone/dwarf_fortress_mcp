@@ -14,6 +14,13 @@ use dfmcp_core::{
 };
 use dfmcp_world::map_region::{Cell, MAX_MAP_TILES, MapRegion, Shape, Tile};
 
+#[path = "discovery_routes.rs"]
+mod routes;
+pub use routes::{
+    CandidateRoute, MAX_ROUTE_STEPS, MAX_ROUTE_WORK, PATH_POLICY, ROUTE_POLICY, RouteCoverage,
+    RouteRequest,
+};
+
 pub const MAX_PAIRS_PER_PAGE: usize = 4096;
 pub const MAX_CANDIDATES_PER_PAGE: usize = 32;
 pub const MAX_ITEMS: usize = 65_536;
@@ -36,6 +43,8 @@ pub struct DiscoveryRequest {
     pub offset: usize,
     pub limit: usize,
     pub max_pairs: usize,
+    /// Optional bounded observed delivery model; never native hauling authority.
+    pub route: Option<RouteRequest>,
 }
 impl DiscoveryRequest {
     pub fn validate(self) -> Result<()> {
@@ -51,6 +60,9 @@ impl DiscoveryRequest {
                 "furniture discovery requires bounded item/target, offset, limit 1..32 and max_pairs 1..4096",
             ));
         }
+        if let Some(route) = self.route {
+            route.validate()?;
+        }
         Ok(())
     }
 }
@@ -61,6 +73,7 @@ pub struct DiscoveryCandidate {
     pub position: [u32; 3],
     pub material_type: i32,
     pub material_index: i32,
+    pub route: Option<CandidateRoute>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscoveryPage {
@@ -76,6 +89,7 @@ pub struct DiscoveryPage {
     pub examined: usize,
     pub next_offset: Option<usize>,
     pub work_units: u64,
+    pub routes: Option<RouteCoverage>,
 }
 fn invalid(message: &str) -> DfmcpError {
     DfmcpError::new(ErrorCode::InvalidRequest, message)
@@ -137,6 +151,7 @@ pub fn required_bytes(
             * 32
         + request.max_pairs as u64 * (32 + policy.protected.len() as u64)
         + request.limit as u64 * 32
+        + request.route.map_or(0, |route| route.max_work)
         + 128;
     Ok(units * 128)
 }
@@ -384,6 +399,10 @@ pub fn discover(
         work.charge(1)?;
         jobs.insert(job.position);
     }
+    let mut route_model = request
+        .route
+        .map(|route| routes::Model::new(map, observed, policy, &jobs, route, &mut work))
+        .transpose()?;
     let mut eligible = Vec::new();
     let mut rejected_items = BTreeMap::new();
     let mut considered_items = 0;
@@ -430,6 +449,7 @@ pub fn discover(
         examined: 0,
         next_offset: None,
         work_units: 0,
+        routes: None,
     };
     let end = request
         .offset
@@ -452,6 +472,17 @@ pub fn discover(
             *page.rejected_pairs.entry(reason).or_default() += 1;
             continue;
         }
+        let route = if let Some(model) = &mut route_model {
+            match model.select(item, target, &mut work)? {
+                routes::Selection::Candidate(route) => Some(route),
+                routes::Selection::Rejected(reason) => {
+                    *page.rejected_pairs.entry(reason).or_default() += 1;
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
         page.candidates.push(DiscoveryCandidate {
             selection: BuildSelection::new(request.kind, item.native_id, target)?,
             position: [
@@ -461,6 +492,7 @@ pub fn discover(
             ],
             material_type: item.material_type,
             material_index: item.material_index,
+            route,
         });
         if page.candidates.len() == request.limit {
             break;
@@ -470,6 +502,7 @@ pub fn discover(
     page.next_offset = (next < total_pairs).then_some(next);
     work.checkpoint()?;
     page.work_units = work.units;
+    page.routes = route_model.map(routes::Model::coverage);
     Ok(page)
 }
 

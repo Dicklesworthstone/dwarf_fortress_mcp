@@ -1,5 +1,13 @@
 # Implementation Status
 
+## Unreleased — Select furniture through observed delivery paths
+
+The existing furniture candidate query now accepts bounded observed-route
+requirements and preserves them in its continuation. All 17 focused scanner
+Rust tests, eight parser/response tests and 67 schema cases pass. Full runtime,
+native and live qualification remain separate. See
+[implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-03-furniture-delivery-routes.md).
+
 ## Unreleased — Qualify Workshop material approaches before selection
 
 The composed Map/Workshop reader now requires a complete modeled route for its

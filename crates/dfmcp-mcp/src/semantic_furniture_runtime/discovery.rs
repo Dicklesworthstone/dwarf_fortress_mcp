@@ -1,6 +1,8 @@
 //! Read-only furniture choices from the exact retained canonical observation.
 use super::*;
-use dfmcp_adapter::semantic_furniture::discovery::{DiscoveryRequest, discover, required_bytes};
+use dfmcp_adapter::semantic_furniture::discovery::{
+    DiscoveryRequest, PATH_POLICY, ROUTE_POLICY, discover, required_bytes,
+};
 
 impl<S: Shell> Runtime<S> {
     pub fn furniture_candidates(
@@ -64,14 +66,19 @@ impl<S: Shell> Runtime<S> {
             let selection = candidate.selection;
             let item = item_entity_id(selection.item_id()).get().to_string();
             let [x, y, z] = selection.target();
-            json!({
+            let mut value = json!({
                 "item":item,"kind":selection.kind().as_str(),"target":selection.target(),
                 "item_position":candidate.position,
                 "material_type":candidate.material_type,"material_index":candidate.material_index,
                 "halo":[x-1,y-1,z,x+1,y+1,z],
                 "plan_selection":{"expected_observation":seal.to_hex(),
                     "kind":selection.kind().as_str(),"item":item,"target":selection.target()}
-            })
+            });
+            if let Some(route) = &candidate.route {
+                value["route"] = json!({"steps":route.steps,
+                    "path_witness":route.path_witness.to_hex()});
+            }
+            value
         }).collect();
         let next_query = page.next_offset.map(|offset| {
             let mut next = json!({"mode":"furniture_candidates",
@@ -82,6 +89,9 @@ impl<S: Shell> Runtime<S> {
             }
             if let Some(target) = request.target {
                 next["target"] = json!(target);
+            }
+            if let Some(route) = request.route {
+                next["route"] = json!({"max_steps":route.max_steps,"max_work":route.max_work});
             }
             next
         });
@@ -129,6 +139,24 @@ impl<S: Shell> Runtime<S> {
         }
         if let Some(target) = request.target {
             result["selected_target"] = json!(target);
+        }
+        if let Some(routes) = &page.routes {
+            let coverage = json!({"tiles":routes.tiles,"visible_tiles":routes.visible_tiles,
+                "hidden_tiles":routes.hidden_tiles,"unallocated_tiles":routes.unallocated_tiles,
+                "modeled_tiles":routes.modeled_tiles,"excluded_visible_tiles":routes.excluded_visible_tiles});
+            result["unestablished"] = json!([
+                "native item wear, flags and references not in spatial/1.8",
+                "native placement eligibility and support",
+                "native hauling routes and worker availability",
+                "structural safety",
+                "current state and route preservation after the observation"
+            ]);
+            result["route_model"] = json!({"policy":ROUTE_POLICY,"path_policy":PATH_POLICY,
+                "map_digest":routes.map_digest.to_hex(),"operations_source_digest":routes.operations_source_digest.to_hex(),
+                "policy_digest":routes.policy_digest.to_hex(),
+                "max_steps":routes.max_steps,"max_work":routes.max_work,"work_units":routes.work_units,
+                "coverage":coverage,"path_output":"complete_path_digest_and_step_count",
+                "interpretation":"Each candidate has a complete modeled item-to-target route within this retained map and operator scope. Missing routes describe only this bounded projection; they do not prove in-game inaccessibility. Native hauling, workers and future route preservation remain unestablished."});
         }
         // Stored seals never grant ongoing authority, and a page is never a
         // native preparation. Recheck the complete source before publication.

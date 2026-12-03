@@ -228,9 +228,53 @@ budgets are rechecked throughout the bounded search and before publication;
 refreshing or fencing the observation invalidates old pages. Discovery is
 unavailable after an original goal has been retained.
 
+### Requiring an observed item-to-target route
+
+Add an explicit `route` object to the candidate query to exclude pairs without
+a complete route in the captured map model:
+
+```json
+{
+  "mode": "furniture_candidates",
+  "expected_observation": "<exact observation seal>",
+  "kind": "bed",
+  "target": [12, 12, 5],
+  "route": {"max_steps": 256, "max_work": 1000000},
+  "offset": 0,
+  "limit": 16,
+  "max_pairs": 256
+}
+```
+
+`max_steps` accepts 0–16383; zero permits only an item already at the target.
+`max_work` accepts 1–1000000 and pays for the complete page's route projection,
+floods, pair checks and path witnesses. Insufficient work refuses the whole page
+without publishing a partial candidate set. Omitting `route`, or supplying
+`null`, retains ordinary local-placement discovery. The complete `next_query`
+preserves both route limits alongside the original observation and filters.
+
+The projection uses visible, dry, undesignated floor and complementary stairs
+from that same observation. It excludes observed heat, occupancy and jobs, tiles
+outside the operator scope, and protected tiles. Each target uses a bounded
+breadth-first search rooted at the target, with stable flattened-tile neighbor
+ordering. The returned item-to-target path is the reverse of that selected
+target-rooted path. Candidate ordering remains target z/y/x then item ID;
+enabling routes does not introduce distance ranking.
+
+Each candidate adds `route.steps` and `route.path_witness`. The witness covers
+the complete path, exact item and target, complete Operations source, map and
+filtering policy. `route_model` reports the source and policy digests, complete
+input tile accounting, route work, limits and tie policy. It returns a path
+digest instead of a potentially oversized list of coordinates. Hidden and
+unallocated cells remain explicit coverage limits. A rejected pair means this
+bounded model did not establish an eligible route; it does not prove that the
+game cannot reach the target outside the captured window. The route is advice
+at the retained anchor and does not reserve tiles or become a new placement
+precondition.
+
 Candidates remain explicitly `requires_fresh_native_capture`. Spatial evidence
 does not establish all native item wear, flags and references, construction
-support, hauling routes, worker availability or current conditions after the
+support, native hauling routes, worker availability or current conditions after the
 capture. The existing native preparation and separate paired review still check
 the exact selected item and target before placement.
 

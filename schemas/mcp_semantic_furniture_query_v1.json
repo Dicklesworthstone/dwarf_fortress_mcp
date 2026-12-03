@@ -12,6 +12,14 @@
         {"type": "integer", "minimum": 0, "maximum": 32767}
       ],
       "items": false
+    },
+    "route": {
+      "type": "object", "additionalProperties": false,
+      "required": ["max_steps", "max_work"],
+      "properties": {
+        "max_steps": {"type": "integer", "minimum": 0, "maximum": 16383},
+        "max_work": {"type": "integer", "minimum": 1, "maximum": 1000000}
+      }
     }
   },
   "oneOf": [
@@ -34,6 +42,7 @@
         "kind": {"enum": ["bed", "chair", "table"]},
         "item": {"type": ["string", "null"], "pattern": "^[1-9][0-9]{0,19}$"},
         "target": {"anyOf": [{"$ref": "#/$defs/target"}, {"type": "null"}]},
+        "route": {"anyOf": [{"$ref": "#/$defs/route"}, {"type": "null"}]},
         "offset": {"type": "integer", "minimum": 0, "maximum": 1073741824},
         "limit": {"type": "integer", "minimum": 1, "maximum": 32},
         "max_pairs": {"type": "integer", "minimum": 1, "maximum": 4096}

@@ -7,6 +7,9 @@ use dfmcp_core::{
 };
 use dfmcp_world::map_region::Region;
 
+#[path = "discovery_route_tests.rs"]
+mod route_tests;
+
 fn fixture() -> (MapRegion, LiveOperationsObservation) {
     let tile = Tile {
         native_tiletype: 1,
@@ -82,6 +85,7 @@ fn request() -> DiscoveryRequest {
         offset: 0,
         limit: 32,
         max_pairs: 4096,
+        route: None,
     }
 }
 fn context() -> OperationContext {

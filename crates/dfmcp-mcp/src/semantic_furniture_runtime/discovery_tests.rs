@@ -7,6 +7,7 @@ fn request() -> DiscoveryRequest {
         kind: BuildKind::Bed,
         item: None,
         target: None,
+        route: None,
         offset: 0,
         limit: 16,
         max_pairs: 256,

@@ -8,7 +8,7 @@ use crate::semantic_furniture_runtime::{
     NativeRuntime, Request, View, digest,
 };
 use dfmcp_adapter::build_placement::BuildKind;
-use dfmcp_adapter::semantic_furniture::discovery::DiscoveryRequest;
+use dfmcp_adapter::semantic_furniture::discovery::{DiscoveryRequest, RouteRequest};
 use dfmcp_core::{
     DfmcpError, Digest32, ErrorCode, OperationContext, RequestId, Result, SessionId, WorkBudget,
 };
@@ -525,7 +525,7 @@ pub fn fortress_observe(session_id: String) -> String {
 }
 
 #[tool(
-    description = "Inspect the original plan, paired review and anchored construction history. Optional closed JSON mode=items with expected_observation,offset,limit pages canonical items. mode=furniture_candidates additionally requires kind bed/chair/table and max_pairs 1..4096, with optional canonical item and target [x,y,z] filters, to return bounded conservative item/target choices and a complete next_query. Every page binds the exact retained observation; candidates still require ordinary planning and fresh native review. No native calls."
+    description = "Inspect the original plan, paired review and anchored construction history. Optional closed JSON mode=items with expected_observation,offset,limit pages canonical items. mode=furniture_candidates additionally requires kind bed/chair/table and max_pairs 1..4096, with optional canonical item and target [x,y,z] filters. Optional route={max_steps:0..16383,max_work:1..1000000} requires a bounded observed item-to-target route. Returns conservative item/target choices and a complete next_query. Every page binds the exact retained observation; candidates still require ordinary planning and fresh native review. No native calls."
 )]
 pub fn fortress_query(session_id: String, query: Option<String>) -> String {
     with_session(session_id, "fortress.query", None, || {
@@ -548,10 +548,19 @@ enum Query {
         item: Option<String>,
         #[serde(default)]
         target: Option<[u32; 3]>,
+        #[serde(default)]
+        route: Option<RouteInput>,
         offset: usize,
         limit: usize,
         max_pairs: usize,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RouteInput {
+    max_steps: u32,
+    max_work: u64,
 }
 
 fn query_action(raw: Option<&str>) -> Result<Action> {
@@ -589,6 +598,7 @@ fn query_action(raw: Option<&str>) -> Result<Action> {
             kind,
             item,
             target,
+            route,
             offset,
             limit,
             max_pairs,
@@ -622,6 +632,10 @@ fn query_action(raw: Option<&str>) -> Result<Action> {
                 kind,
                 item,
                 target,
+                route: route.map(|route| RouteRequest {
+                    max_steps: route.max_steps,
+                    max_work: route.max_work,
+                }),
                 offset,
                 limit,
                 max_pairs,
@@ -904,7 +918,7 @@ mod tests {
         assert!(
             matches!(&action, Action::FurnitureCandidates { request, .. }
             if request.kind == BuildKind::Bed && request.max_pairs == 256
-                && request.item.is_none() && request.target.is_none())
+                && request.item.is_none() && request.target.is_none() && request.route.is_none())
         );
         assert!(!action.may_place());
         assert!(!action.may_control_clock());
@@ -950,6 +964,63 @@ mod tests {
                 .replacen('{', &format!("{{{duplicate:?}:{},", q[duplicate]), 1);
             assert!(query_action(Some(&raw)).is_err(), "{duplicate}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn furniture_routes_require_closed_integer_bounds_and_cannot_grant_effects() -> Result<()> {
+        let mut q = json!({"mode":"furniture_candidates",
+            "expected_observation":Digest32::of_bytes(b"route-basis").to_hex(),
+            "kind":"bed","offset":0,"limit":16,"max_pairs":256,
+            "route":{"max_steps":100,"max_work":100000}});
+        let action = query_action(Some(&q.to_string()))?;
+        assert!(
+            matches!(&action, Action::FurnitureCandidates { request, .. }
+            if request.route == Some(RouteRequest { max_steps: 100, max_work: 100000 }))
+        );
+        assert!(!action.may_place());
+        assert!(!action.may_control_clock());
+        for route in [
+            json!({"max_steps":0,"max_work":1}),
+            json!({"max_steps":16383,"max_work":1000000}),
+            Value::Null,
+        ] {
+            q["route"] = route;
+            assert!(query_action(Some(&q.to_string())).is_ok());
+        }
+        for route in [
+            json!({}),
+            json!({"max_steps":100}),
+            json!({"max_work":100000}),
+            json!({"max_steps":16384,"max_work":100000}),
+            json!({"max_steps":-1,"max_work":100000}),
+            json!({"max_steps":100,"max_work":0}),
+            json!({"max_steps":100,"max_work":1000001}),
+            json!({"max_steps":1.5,"max_work":100000}),
+            json!({"max_steps":100,"max_work":1.5}),
+            json!({"max_steps":"100","max_work":100000}),
+            json!({"max_steps":true,"max_work":100000}),
+            json!({"max_steps":100,"max_work":100000,"allow_hidden":true}),
+            json!({"max_steps":100,"max_work":100000,"scope":[0,0,0,20,20,5]}),
+            json!([]),
+            json!(true),
+        ] {
+            q["route"] = route;
+            assert!(
+                query_action(Some(&q.to_string())).is_err(),
+                "{}",
+                q["route"]
+            );
+        }
+        q["route"] = json!({"max_steps":100,"max_work":100000});
+        for (key, value) in [("max_steps", 100), ("max_work", 100000)] {
+            let field = format!("{key:?}:{value}");
+            let raw = q.to_string().replace(&field, &format!("{field},{field}"));
+            assert!(query_action(Some(&raw)).is_err(), "{key}");
+        }
+        let items = json!({"mode":"items","expected_observation":q["expected_observation"],
+            "offset":0,"limit":16,"route":{"max_steps":100,"max_work":100000}});
+        assert!(query_action(Some(&items.to_string())).is_err());
         Ok(())
     }
 

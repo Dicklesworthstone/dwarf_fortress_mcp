@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Find furniture with an observed delivery route
+
+Furniture candidate queries can require a complete bounded item-to-target route,
+with deterministic path witnesses, source and policy binding, coverage accounting
+and cancellation. Ordinary candidate queries retain their existing behavior.
+See [the route discovery workflow](CHANGELOG.d/2026-12-03-furniture-delivery-routes.md).
+
 ## Unreleased — Find Workshop materials with an observed construction approach
 
 A new bounded reader selects exact Carpenter log/site pairs with an observed
