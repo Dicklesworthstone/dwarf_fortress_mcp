@@ -568,5 +568,46 @@
       "crates/dfmcp-mcp/src/native_resource_project/runtime.rs",
       "docs/NATIVE_RESOURCE_PROJECT_MCP.md"
     ]
+  },
+  "available_furniture_quantity": {
+    "owner_bead": "df-native-stock-target-3m9",
+    "status": "adapter_implemented_unadmitted_development_only",
+    "adapter_policy": "InventoryQuantityPolicy::AvailableFurniture",
+    "projection_entry": "InventoryBaselineProjection::new_with_quantity_policy",
+    "quantity_field": "available_ground_furniture_units_v1",
+    "certified_derivation": "direct-ground-unattached-singleton-furniture/1",
+    "source_digest_scope": "entire validated Operations census including all item relationships and job attachments",
+    "independent_exact_source_qualification_required": true,
+    "exact_certified_grant_required_for_empty_baseline": true,
+    "supported_recipes": [
+      "wooden_bed",
+      "wooden_chair",
+      "wooden_table"
+    ],
+    "units": "one per direct-ground unattached singleton furniture candidate",
+    "slot_material_subtype_route_and_distinct_matching_proven": false,
+    "reservation_created": false,
+    "new_native_field": false,
+    "default_projection_bytes_changed": false,
+    "default_assessment_domain": "dfmcp-native-stock-target-assessment-v1",
+    "available_assessment_domain": "dfmcp-native-stock-target-assessment-v2",
+    "available_assessment_policy_tag": 1,
+    "available_assessment_encoding": "v2 domain then u8(1) then unchanged v1 payload from recipe through item_rows",
+    "mixed_policy_originals_or_portfolios_accepted": false,
+    "same_policy_fresh_watch_samples_required": true,
+    "watch_checkpoint_retains_policy": true,
+    "recovery_restores_current_proof": false,
+    "initially_met_parent_minima_keep_policy": true,
+    "source_paths": [
+      "crates/dfmcp-adapter/src/furniture_supply.rs",
+      "crates/dfmcp-adapter/src/semantic_work_orders/inventory_quantity.rs",
+      "crates/dfmcp-adapter/src/semantic_work_orders/available_furniture_tests.rs",
+      "crates/dfmcp-adapter/src/semantic_work_orders/inventory_objective.rs",
+      "crates/dfmcp-adapter/src/semantic_work_orders/goal_projection.rs",
+      "crates/dfmcp-adapter/src/live_production/existing_labor.rs",
+      "crates/dfmcp-adapter/src/live_production/layout.rs",
+      "crates/dfmcp-adapter/src/live_production/parent_goal.rs",
+      "docs/AVAILABLE_FURNITURE_STOCK.md"
+    ]
   }
 }

@@ -107,6 +107,7 @@ impl StockTargetsWatch {
                     || original.source_generation() != first.source_generation()
                     || original.source_counters() != first.source_counters()
                     || original.item_rows() != first.item_rows()
+                    || original.quantity_policy() != first.quantity_policy()
             })
         {
             return Err(error(
@@ -326,7 +327,7 @@ impl StockTargetsWatch {
                     &EntityKind::Item,
                     "type_key",
                     &Value::Text(original.item_type().to_owned()),
-                    Some("stack_size"),
+                    Some(original.quantity_policy().quantity_field()),
                 )?
             };
             let current_truth = observed_stack_units.map_or(PredicateTruth::Unknown, |units| {

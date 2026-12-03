@@ -385,6 +385,12 @@ unchanged deadline and stability requirement from qualified current evidence.
 
 ## Evidence boundary
 
+An explicit available-furniture adapter policy now qualifies the conservative
+ground singleton supply used by furniture allocation. Its original predicates
+and scalar/portfolio watches preserve that policy, while the default stock
+count retains the behavior described above. See
+[available furniture stock targets](AVAILABLE_FURNITURE_STOCK.md).
+
 The assessment itself observes no source, persists no effect, inserts no order
 and grants no mutation or clock authority. Its positive result is source-bound
 planning data. The host must preserve it in the original identity and perform

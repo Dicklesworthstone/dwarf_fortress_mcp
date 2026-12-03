@@ -13,7 +13,7 @@ use dfmcp_world::{
 };
 
 use crate::semantic_work_orders::{
-    OperationsGoalSource, WorkOrderGoalProgress, WorkOrderGoalProjection,
+    InventoryQuantityPolicy, OperationsGoalSource, WorkOrderGoalProgress, WorkOrderGoalProjection,
 };
 use crate::semantic_workforce::WorkforceGoalProjection;
 use crate::work_order_progress::ProgressSource;
@@ -39,6 +39,7 @@ pub struct SelectedParentLaborFinding {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedParentInventoryFinding {
     pub item_type: String,
+    pub quantity_policy: InventoryQuantityPolicy,
     pub minimum_stack_units: u64,
     pub observed_stack_units: Option<u64>,
     pub current_truth: PredicateTruth,
@@ -193,6 +194,9 @@ pub(super) fn inventory_findings(
             else {
                 return Err(custody());
             };
+            let quantity_policy = InventoryQuantityPolicy::from_quantity_field(quantity_field)
+                .filter(|policy| policy.supports_item_type(item_type))
+                .ok_or_else(custody)?;
             let observed_stack_units = inventory.entity_quantity_total(
                 &EntityKind::Item,
                 filter_field,
@@ -206,6 +210,7 @@ pub(super) fn inventory_findings(
             };
             Ok(SelectedParentInventoryFinding {
                 item_type: item_type.clone(),
+                quantity_policy,
                 minimum_stack_units: *value,
                 observed_stack_units,
                 current_truth,

@@ -7,7 +7,7 @@
 //! Beads: df-dfhack-bridge-plane-c-pic.3 / df-dfhack-bridge-plane-c-pic.4.
 
 use crate::furniture_allocation::{self as allocation, Allocation, Candidate, Kind, Request};
-use crate::live_operations::item_entity_id;
+use crate::live_operations::{LiveItem, LiveOperationsObservation, item_entity_id};
 use crate::operations_analysis::{AnalysisHandle, OperationsStateView};
 use dfmcp_core::{
     Capability, DfmcpError, Digest32, ErrorCode, OperationContext, Result, RiskTier, StateAnchor,
@@ -117,6 +117,79 @@ pub struct Report {
     pub work_units: u64,
 }
 
+/// Shared eligibility for allocation and explicitly selected stock goals.
+/// This examines a complete capture, not just a selected item page. Requests
+/// may impose further slot, distance, material or exclusion constraints after
+/// classification; those constraints are not part of this supply policy.
+pub(crate) struct FurnitureAvailability {
+    attached: BTreeSet<u32>,
+    containing_items: BTreeSet<u32>,
+}
+
+impl FurnitureAvailability {
+    pub(crate) fn new(
+        observation: &LiveOperationsObservation,
+        charge: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Self> {
+        let mut attached = BTreeSet::new();
+        for attachment in &observation.attachments {
+            charge()?;
+            attached.insert(attachment.item_native_id);
+        }
+        let mut containing_items = BTreeSet::new();
+        for item in &observation.items {
+            charge()?;
+            if let Some(container) = item.container_native_id {
+                containing_items.insert(container);
+            }
+        }
+        Ok(Self {
+            attached,
+            containing_items,
+        })
+    }
+
+    pub(crate) fn classify(&self, item: &LiveItem) -> std::result::Result<Candidate, &'static str> {
+        let kind = match item.type_key.as_str() {
+            "BED" => Kind::Bed,
+            "CHAIR" => Kind::Chair,
+            "TABLE" => Kind::Table,
+            _ => return Err("unsupported_furniture_type"),
+        };
+        let p = item.raw_position;
+        let reason = if item.flags != 64 {
+            Some("not_exclusively_ground_flags")
+        } else if item.container_native_id.is_some() {
+            Some("contained_item")
+        } else if item.holder_building_native_id.is_some() {
+            Some("building_held_item")
+        } else if self.containing_items.contains(&item.native_id) {
+            Some("contains_observed_items")
+        } else if self.attached.contains(&item.native_id) {
+            Some("job_attached_item")
+        } else if item.stack_size != 1 {
+            Some("not_singleton")
+        } else if item.material_type < 0 {
+            Some("unknown_material")
+        } else if [p.x, p.y, p.z].iter().any(|&n| !(0..=32_767).contains(&n)) {
+            Some("unestablished_bounded_position")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(reason);
+        }
+        Ok(Candidate {
+            native_id: item.native_id,
+            kind,
+            position: [p.x as u32, p.y as u32, p.z as u32],
+            material_type: item.material_type,
+            material_index: item.material_index,
+            subtype: item.subtype,
+        })
+    }
+}
+
 pub fn plan<S: OperationsStateView + ?Sized>(
     state: &S,
     context: &OperationContext,
@@ -198,65 +271,23 @@ pub fn plan_with_check<S: OperationsStateView + ?Sized>(
         work.charge()?;
         excluded.insert(id);
     }
-    let mut attached = BTreeSet::new();
-    for attachment in &observation.attachments {
-        work.charge()?;
-        attached.insert(attachment.item_native_id);
-    }
-    let mut containing_items = BTreeSet::new();
-    for item in &observation.items {
-        work.charge()?;
-        if let Some(container) = item.container_native_id {
-            containing_items.insert(container);
-        }
-    }
+    let availability = FurnitureAvailability::new(observation, &mut || work.charge())?;
     let mut candidates = Vec::new();
     let mut item_counts = BTreeMap::new();
     for item in &observation.items {
         work.charge()?;
-        let kind = match item.type_key.as_str() {
-            "BED" => Some(Kind::Bed),
-            "CHAIR" => Some(Kind::Chair),
-            "TABLE" => Some(Kind::Table),
-            _ => None,
+        let candidate = match availability.classify(item) {
+            Ok(candidate) if !excluded.contains(&item.native_id) => candidate,
+            Ok(_) => {
+                *item_counts.entry("explicitly_excluded_item").or_insert(0) += 1;
+                continue;
+            }
+            Err(reason) => {
+                *item_counts.entry(reason).or_insert(0) += 1;
+                continue;
+            }
         };
-        let p = item.raw_position;
-        let reason = if kind.is_none() {
-            Some("unsupported_furniture_type")
-        } else if item.flags != 64 {
-            Some("not_exclusively_ground_flags")
-        } else if item.container_native_id.is_some() {
-            Some("contained_item")
-        } else if item.holder_building_native_id.is_some() {
-            Some("building_held_item")
-        } else if containing_items.contains(&item.native_id) {
-            Some("contains_observed_items")
-        } else if attached.contains(&item.native_id) {
-            Some("job_attached_item")
-        } else if item.stack_size != 1 {
-            Some("not_singleton")
-        } else if item.material_type < 0 {
-            Some("unknown_material")
-        } else if [p.x, p.y, p.z].iter().any(|&n| !(0..=32_767).contains(&n)) {
-            Some("unestablished_bounded_position")
-        } else if excluded.contains(&item.native_id) {
-            Some("explicitly_excluded_item")
-        } else {
-            None
-        };
-        if let Some(reason) = reason {
-            *item_counts.entry(reason).or_insert(0) += 1;
-            continue;
-        }
-        let kind = kind.ok_or_else(|| invariant("admitted furniture kind disappeared"))?;
-        candidates.push(Candidate {
-            native_id: item.native_id,
-            kind,
-            position: [p.x as u32, p.y as u32, p.z as u32],
-            material_type: item.material_type,
-            material_index: item.material_index,
-            subtype: item.subtype,
-        });
+        candidates.push(candidate);
         *item_counts.entry("candidate_furniture").or_insert(0) += 1;
     }
     work.checkpoint()?;

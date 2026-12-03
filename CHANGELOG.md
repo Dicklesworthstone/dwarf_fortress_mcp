@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Plan available furniture stock
+
+The Rust production adapter now sizes and proves explicit furniture availability
+goals with the placement allocator’s supply rules, preserving the policy through
+original objectives, complete portfolios and recovery. See
+[the functional increment](CHANGELOG.d/2026-12-02-available-furniture-stock-adapter.md).
+
 ## Unreleased — Select route-qualified Workshop sites inside MCP
 
 Standalone Workshop, staged production and native resource projects can now

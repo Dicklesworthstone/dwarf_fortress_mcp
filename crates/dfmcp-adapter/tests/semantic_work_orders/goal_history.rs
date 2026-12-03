@@ -298,11 +298,18 @@ fn retired_order_inventory_achievement_replays_exactly_without_current_truth_or_
     assert_eq!(monitor.last_observation_anchor(), Some(proof));
     assert_eq!(monitor.original_plan(), &fixture.original);
     assert_eq!(
-        ObservedInventoryObjective::from_plan(monitor.original_plan()),
-        Some(ObservedInventoryObjective {
-            item_type: "BED".into(),
-            min_stack_units: 1
-        })
+        ObservedInventoryObjective::from_plan(monitor.original_plan()).map(|value| {
+            (
+                value.quantity_policy(),
+                value.item_type,
+                value.min_stack_units,
+            )
+        }),
+        Some((
+            dfmcp_adapter::semantic_work_orders::InventoryQuantityPolicy::AllObservedTypeStackUnits,
+            "BED".into(),
+            1,
+        ))
     );
     assert!(matches!(
         monitor.historical_obligation_status(),

@@ -4,6 +4,9 @@
 //! for the canonical citizen anchor, and neither the projection nor its observed
 //! source labels grant authority. The trusted shell independently qualifies the
 //! complete Item census before a count becomes an immutable goal parameter.
+//! Explicit availability additionally requires the exact shared supply-policy
+//! certificate, including for an empty complete census. Withholding it refuses
+//! qualification and withdraws any current watch sample.
 
 use std::collections::BTreeSet;
 
@@ -11,8 +14,8 @@ use dfmcp_core::{
     Capability, Digest32, ErrorCode, OperationContext, Result, RiskTier, StateAnchor,
 };
 use dfmcp_world::{
-    EntityKind, EvidenceCoverage, EvidencePolicy, EvidenceSource, FactSource,
-    PredicateEvidence, Value, WorldSnapshot,
+    EntityKind, EvidenceCoverage, EvidencePolicy, EvidenceSource, FactSource, PredicateEvidence,
+    Value, WorldSnapshot,
 };
 
 use crate::live_operations::{LiveOperationsObservation, LiveOperationsState};
@@ -21,7 +24,7 @@ use crate::work_orders::WorkOrderRecipe;
 use super::goal_projection::{MAX_GOAL_EDGES, MAX_GOAL_ENTITIES};
 use super::inventory_objective::ObservedInventoryIncreaseObjective;
 use super::stock_target::StockTargetAssessment;
-use super::{Call, error};
+use super::{Call, InventoryQuantityPolicy, error};
 
 pub const INVENTORY_BASELINE_PROJECTION_BYTES: u64 = 128 * 1024 * 1024;
 pub const INVENTORY_BASELINE_QUALIFY_BYTES: u64 = 16 * 1024 * 1024;
@@ -37,12 +40,30 @@ pub struct InventoryBaselineProjection {
     operations: LiveOperationsObservation,
     snapshot: WorldSnapshot,
     source_digest: Digest32,
+    quantity_policy: InventoryQuantityPolicy,
 }
 
 impl InventoryBaselineProjection {
     pub fn new(
         original_anchor: StateAnchor,
         operations: LiveOperationsObservation,
+        context: &OperationContext,
+    ) -> Result<Self> {
+        Self::new_with_quantity_policy(
+            original_anchor,
+            operations,
+            InventoryQuantityPolicy::AllObservedTypeStackUnits,
+            context,
+        )
+    }
+
+    /// Select an explicit original count policy. Availability adds a certified
+    /// derived field to this local projection only; legacy snapshots and native
+    /// Operations encodings remain byte-identical.
+    pub fn new_with_quantity_policy(
+        original_anchor: StateAnchor,
+        operations: LiveOperationsObservation,
+        quantity_policy: InventoryQuantityPolicy,
         context: &OperationContext,
     ) -> Result<Self> {
         let call = Call::new(context)?;
@@ -108,15 +129,33 @@ impl InventoryBaselineProjection {
         let source_digest = operations.source_digest()?;
         let mut state = LiveOperationsState::default();
         state.publish(operations.clone())?;
-        let snapshot = state.into_snapshot().ok_or_else(|| {
-            error(ErrorCode::InternalInvariantViolation, "inventory baseline projection is absent")
+        let mut snapshot = state.into_snapshot().ok_or_else(|| {
+            error(
+                ErrorCode::InternalInvariantViolation,
+                "inventory baseline projection is absent",
+            )
         })?;
+        if quantity_policy == InventoryQuantityPolicy::AvailableFurniture {
+            super::inventory_quantity::project_available(
+                &operations,
+                &mut snapshot.graph,
+                &mut || authorize(original_anchor, &call.current()?),
+            )?;
+            snapshot = WorldSnapshot::new(
+                snapshot.fortress_id,
+                snapshot.tick,
+                snapshot.cursor,
+                snapshot.paused,
+                snapshot.graph,
+            );
+        }
         authorize(original_anchor, &call.current()?)?;
         Ok(Self {
             original_anchor,
             operations,
             snapshot,
             source_digest,
+            quantity_policy,
         })
     }
 
@@ -138,6 +177,16 @@ impl InventoryBaselineProjection {
         self.source_digest
     }
 
+    pub const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        self.quantity_policy
+    }
+
+    /// Inventory of the one explicitly selected derivation, not a trust grant.
+    /// The independent issuer must qualify the complete Operations source.
+    pub fn certified_sources(&self) -> BTreeSet<EvidenceSource> {
+        super::inventory_quantity::certified_sources(self.quantity_policy, self.source_digest)
+    }
+
     pub fn observed_sources(&self) -> BTreeSet<EvidenceSource> {
         self.snapshot
             .graph
@@ -147,7 +196,10 @@ impl InventoryBaselineProjection {
             .flat_map(|entity| entity.fields.values())
             .filter_map(|fact| match &fact.source {
                 FactSource::DfhackField(field)
-                    if matches!(field.as_str(), INVENTORY_TYPE_SOURCE | INVENTORY_QUANTITY_SOURCE) =>
+                    if matches!(
+                        field.as_str(),
+                        INVENTORY_TYPE_SOURCE | INVENTORY_QUANTITY_SOURCE
+                    ) =>
                 {
                     Some(EvidenceSource::Observed {
                         field: field.clone(),
@@ -160,17 +212,26 @@ impl InventoryBaselineProjection {
     }
 
     pub fn evidence(&self, policy: EvidencePolicy) -> Result<PredicateEvidence<'_>> {
-        let available = self.observed_sources();
+        let mut available = self.observed_sources();
+        let certified = self.certified_sources();
+        available.extend(certified.iter().cloned());
         if policy.all_entities != EvidenceCoverage::Unknown
+            || !certified.is_subset(&policy.sources)
             || policy.all_edges != EvidenceCoverage::Unknown
             || !policy.edge_kinds.is_empty()
             || !policy.terrain_regions.is_empty()
-            || policy.entity_kinds.keys().any(|kind| *kind != EntityKind::Item)
-            || policy.sources.iter().any(|source| !available.contains(source))
+            || policy
+                .entity_kinds
+                .keys()
+                .any(|kind| *kind != EntityKind::Item)
+            || policy
+                .sources
+                .iter()
+                .any(|source| !available.contains(source))
         {
             return Err(error(
                 ErrorCode::CapabilityDenied,
-                "inventory baseline policy exceeds the complete Item type and stack census",
+                "inventory baseline policy exceeds its selected complete Item census",
             ));
         }
         PredicateEvidence::scoped(&self.snapshot, policy)
@@ -215,7 +276,7 @@ impl InventoryBaselineProjection {
                 "inventory baseline qualification exceeds the current entity-work bound",
             ));
         }
-        if !matches!(item_type, "BED" | "DOOR" | "TABLE" | "CHAIR")
+        if !self.quantity_policy.supports_item_type(item_type)
             || !(1..=ObservedInventoryIncreaseObjective::MAX_INCREASE_STACK_UNITS)
                 .contains(&increase_stack_units)
         {
@@ -230,7 +291,7 @@ impl InventoryBaselineProjection {
                 &EntityKind::Item,
                 "type_key",
                 &Value::Text(item_type.to_owned()),
-                Some("stack_size"),
+                Some(self.quantity_policy.quantity_field()),
             )?
             .ok_or_else(|| {
                 error(
@@ -238,7 +299,8 @@ impl InventoryBaselineProjection {
                     "inventory increase requires a complete independently qualified starting count",
                 )
             })?;
-        let objective = ObservedInventoryIncreaseObjective::qualified(
+        let objective = ObservedInventoryIncreaseObjective::qualified_with_policy(
+            self.quantity_policy,
             item_type.to_owned(),
             baseline,
             increase_stack_units,

@@ -345,12 +345,18 @@ impl StockTargetWatch {
                 "no-work stock watch exceeds its complete census entity allowance",
             ));
         }
+        if projection.quantity_policy() != self.original.quantity_policy() {
+            return Err(error(
+                ErrorCode::CapabilityDenied,
+                "stock watch requires its original inventory quantity policy",
+            ));
+        }
         let evidence = projection.evidence(policy)?;
         let observed_stack_units = evidence.entity_quantity_total(
             &EntityKind::Item,
             "type_key",
             &Value::Text(self.original.item_type().to_owned()),
-            Some("stack_size"),
+            Some(self.original.quantity_policy().quantity_field()),
         )?;
         let current_truth = observed_stack_units.map_or(PredicateTruth::Unknown, |units| {
             if units >= self.original.target_stack_units() {

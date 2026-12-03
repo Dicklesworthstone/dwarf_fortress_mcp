@@ -34,6 +34,7 @@ impl ProductionLayout {
         plan: &PreparedPlan,
         archive: PlanArchiveSeal,
     ) -> Result<Self> {
+        crate::semantic_work_orders::InventoryQuantityPolicy::from_plan(plan)?;
         if plan
             .steps
             .iter()

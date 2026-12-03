@@ -9,7 +9,7 @@ use dfmcp_world::{CompareOp, EntityKind, Predicate, Value};
 
 use crate::live_operations::LiveOperationsObservation;
 
-use super::error;
+use super::{InventoryQuantityPolicy, error};
 
 /// Completion of the exact receipt-linked finite order, while its native row
 /// remains present. This is not an inventory or order-attributed output goal.
@@ -57,17 +57,23 @@ impl RetainedOrderObjective {
     }
 }
 
-/// An explicitly selected minimum of observed stack units of one furniture type.
-/// Material, usability, ownership and production attribution are not predicates.
+/// An explicitly selected furniture minimum. Legacy objectives count every
+/// observed stack unit; availability objectives retain the closed derived
+/// quantity field. Neither establishes slot fit or production attribution.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservedInventoryObjective {
     pub item_type: String,
     pub min_stack_units: u64,
+    quantity_policy: InventoryQuantityPolicy,
 }
 
 impl ObservedInventoryObjective {
     /// The closed request's scalar bound, independent of the finite order amount.
     pub const MAX_STACK_UNITS: u64 = 1_000_000;
+
+    pub const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        self.quantity_policy
+    }
 
     /// Recover the objective from the exact original plan rather than from a
     /// later request or an observation. Legacy goals and any broader predicate
@@ -100,9 +106,10 @@ impl ObservedInventoryObjective {
         else {
             return None;
         };
+        let quantity_policy = InventoryQuantityPolicy::from_quantity_field(quantity_field)?;
         if filter_field != "type_key"
             || item_type != expected_type
-            || quantity_field != "stack_size"
+            || !quantity_policy.supports_item_type(item_type)
             || !(1..=Self::MAX_STACK_UNITS).contains(value)
         {
             return None;
@@ -117,15 +124,19 @@ impl ObservedInventoryObjective {
         Some(Self {
             item_type: item_type.clone(),
             min_stack_units: *value,
+            quantity_policy,
         })
     }
 }
 
 /// A positive net increase over one independently qualified original census.
 /// The baseline is immutable goal data, not a claim that any particular order
-/// made the current items. Reopening does not recount or move the baseline.
+/// made the current items. Reopening does not recount, change its quantity
+/// policy, or move the baseline. Available stock may rise when old items become
+/// eligible without being newly produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservedInventoryIncreaseObjective {
+    quantity_policy: InventoryQuantityPolicy,
     item_type: String,
     baseline_stack_units: u64,
     increase_stack_units: u64,
@@ -139,7 +150,30 @@ pub struct ObservedInventoryIncreaseObjective {
 impl ObservedInventoryIncreaseObjective {
     pub const MAX_INCREASE_STACK_UNITS: u64 = 1_000_000;
 
+    #[cfg(test)]
     pub(super) fn qualified(
+        item_type: String,
+        baseline_stack_units: u64,
+        increase_stack_units: u64,
+        baseline_anchor: StateAnchor,
+        baseline_source_digest: Digest32,
+        source_generation: u64,
+        baseline_source_counters: [u64; 3],
+    ) -> Result<Self> {
+        Self::qualified_with_policy(
+            InventoryQuantityPolicy::AllObservedTypeStackUnits,
+            item_type,
+            baseline_stack_units,
+            increase_stack_units,
+            baseline_anchor,
+            baseline_source_digest,
+            source_generation,
+            baseline_source_counters,
+        )
+    }
+
+    pub(super) fn qualified_with_policy(
+        quantity_policy: InventoryQuantityPolicy,
         item_type: String,
         baseline_stack_units: u64,
         increase_stack_units: u64,
@@ -151,13 +185,18 @@ impl ObservedInventoryIncreaseObjective {
         let target_stack_units = baseline_stack_units
             .checked_add(increase_stack_units)
             .ok_or_else(|| {
-                error(ErrorCode::InvalidRequest, "inventory increase target overflows stack units")
+                error(
+                    ErrorCode::InvalidRequest,
+                    "inventory increase target overflows stack units",
+                )
             })?;
-        if !matches!(item_type.as_str(), "BED" | "DOOR" | "TABLE" | "CHAIR")
+        if !quantity_policy.supports_item_type(&item_type)
             || !(1..=Self::MAX_INCREASE_STACK_UNITS).contains(&increase_stack_units)
             || source_generation == 0
             || source_generation == u64::MAX
-            || baseline_source_counters.iter().any(|value| *value > i32::MAX as u64)
+            || baseline_source_counters
+                .iter()
+                .any(|value| *value > i32::MAX as u64)
         {
             return Err(error(
                 ErrorCode::InvalidRequest,
@@ -165,6 +204,7 @@ impl ObservedInventoryIncreaseObjective {
             ));
         }
         let value = Self {
+            quantity_policy,
             item_type,
             baseline_stack_units,
             increase_stack_units,
@@ -180,6 +220,9 @@ impl ObservedInventoryIncreaseObjective {
 
     pub fn item_type(&self) -> &str {
         &self.item_type
+    }
+    pub const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        self.quantity_policy
     }
     pub const fn baseline_stack_units(&self) -> u64 {
         self.baseline_stack_units
@@ -209,7 +252,7 @@ impl ObservedInventoryIncreaseObjective {
             kind: EntityKind::Item,
             filter_field: "type_key".into(),
             filter_value: Value::Text(self.item_type.clone()),
-            quantity_field: Some("stack_size".into()),
+            quantity_field: Some(self.quantity_policy.quantity_field().into()),
             baseline: self.baseline_stack_units,
             increase: self.increase_stack_units,
             baseline_anchor: self.baseline_anchor,
@@ -247,9 +290,10 @@ impl ObservedInventoryIncreaseObjective {
         else {
             return None;
         };
+        let quantity_policy = InventoryQuantityPolicy::from_quantity_field(quantity_field)?;
         if item_type != expected_type
             || filter_field != "type_key"
-            || quantity_field != "stack_size"
+            || !quantity_policy.supports_item_type(item_type)
             || *baseline_anchor != anchor
         {
             return None;
@@ -261,7 +305,8 @@ impl ObservedInventoryIncreaseObjective {
         {
             return None;
         }
-        Self::qualified(
+        Self::qualified_with_policy(
+            quantity_policy,
             item_type.clone(),
             *baseline,
             *increase,
@@ -287,7 +332,10 @@ impl ObservedInventoryIncreaseObjective {
             || capture.jobs.bridge_generation != self.source_generation
             || !capture.jobs.paused
             || capture.jobs.tick() < self.baseline_anchor.tick
-            || current.iter().zip(self.baseline_source_counters).any(|(now, before)| *now < before)
+            || current
+                .iter()
+                .zip(self.baseline_source_counters)
+                .any(|(now, before)| *now < before)
         {
             return Err(error(
                 ErrorCode::StaleAnchor,
@@ -339,13 +387,20 @@ impl ObservedInventoryGoal {
         }
     }
 
+    pub const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        match self {
+            Self::Minimum(value) => value.quantity_policy(),
+            Self::Increase(value) => value.quantity_policy(),
+        }
+    }
+
     pub fn predicate(&self) -> Predicate {
         match self {
             Self::Minimum(value) => Predicate::EntityQuantity {
                 kind: EntityKind::Item,
                 filter_field: "type_key".into(),
                 filter_value: Value::Text(value.item_type.clone()),
-                quantity_field: Some("stack_size".into()),
+                quantity_field: Some(value.quantity_policy().quantity_field().into()),
                 op: CompareOp::Ge,
                 value: value.min_stack_units,
             },

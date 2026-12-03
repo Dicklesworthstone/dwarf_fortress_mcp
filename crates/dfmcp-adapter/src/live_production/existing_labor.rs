@@ -14,7 +14,9 @@ use dfmcp_world::{
 };
 
 use crate::live_routing::LiveIdentitySchema;
-use crate::semantic_work_orders::{ObservedInventoryGoal, RetainedOrderObjective};
+use crate::semantic_work_orders::{
+    InventoryQuantityPolicy, ObservedInventoryGoal, RetainedOrderObjective,
+};
 use crate::semantic_workforce::projection::{
     ELIGIBILITY_SOURCE, HISTORICAL_ID_SOURCE, LABOR_SOURCE, UNIT_ID_SOURCE,
 };
@@ -129,6 +131,7 @@ impl ExistingLaborRequirement {
         // Archive encoding does not call the production policy, avoiding a
         // cycle when that policy asks us to recognize this closed shape.
         dfmcp_intent::plan_archive::encode(plan, archive_limits())?;
+        InventoryQuantityPolicy::from_plan(plan)?;
         if plan.steps.is_empty()
             || plan
                 .steps
@@ -273,8 +276,8 @@ pub(super) fn inventory_minimum_type(predicate: &Predicate) -> Option<&str> {
             op: CompareOp::Ge,
             value,
         } if filter_field == "type_key"
-            && quantity_field == "stack_size"
-            && matches!(item_type.as_str(), "BED" | "CHAIR" | "DOOR" | "TABLE")
+            && InventoryQuantityPolicy::from_quantity_field(quantity_field)
+                .is_some_and(|policy| policy.supports_item_type(item_type))
             && (1..=1_000_000).contains(value) =>
         {
             Some(item_type)

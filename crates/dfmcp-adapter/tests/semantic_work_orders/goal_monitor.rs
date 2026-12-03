@@ -75,11 +75,14 @@ fn observed_inventory_objective_recognizes_only_the_closed_original_sealed_goal(
             let original = reseal(original);
             original.validate_structure()?;
             assert_eq!(
-                ObservedInventoryObjective::from_plan(&original),
-                Some(ObservedInventoryObjective {
-                    item_type: item_type.into(),
-                    min_stack_units: minimum,
+                ObservedInventoryObjective::from_plan(&original).map(|value| {
+                    (value.quantity_policy(), value.item_type, value.min_stack_units)
                 }),
+                Some((
+                    dfmcp_adapter::semantic_work_orders::InventoryQuantityPolicy::AllObservedTypeStackUnits,
+                    item_type.into(),
+                    minimum,
+                )),
                 "{job} at {minimum}"
             );
         }
@@ -1639,15 +1642,29 @@ fn unknown_failure_never_proves_current_work_order_completion_or_stability() -> 
         (5, 40, false),
         (6, 50, true),
     ] {
-        let result = poll(&f, &mut session, &mut monitor, n, tick, 0, true, false, |p| {
-            let mut policy = grant(p);
-            policy.paused = clear;
-            Ok(policy)
-        })?;
+        let result = poll(
+            &f,
+            &mut session,
+            &mut monitor,
+            n,
+            tick,
+            0,
+            true,
+            false,
+            |p| {
+                let mut policy = grant(p);
+                policy.paused = clear;
+                Ok(policy)
+            },
+        )?;
         assert_eq!(result.progress().current_goal, PredicateTruth::True);
         assert_eq!(
             result.progress().failure_predicate,
-            Some(if clear { PredicateTruth::False } else { PredicateTruth::Unknown })
+            Some(if clear {
+                PredicateTruth::False
+            } else {
+                PredicateTruth::Unknown
+            })
         );
         assert_eq!(result.original_goal_proven(), matches!(n, 4 | 6));
         assert_eq!(result.semantic_completion_proven(), matches!(n, 4 | 6));

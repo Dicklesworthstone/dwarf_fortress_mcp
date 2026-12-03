@@ -15,17 +15,20 @@ use super::inventory_baseline::{
     INVENTORY_BASELINE_QUALIFY_BYTES, InventoryBaselineProjection, authorize,
 };
 use super::inventory_objective::ObservedInventoryIncreaseObjective;
-use super::{Call, error};
+use super::{Call, InventoryQuantityPolicy, error};
 
 const DOMAIN: &[u8] = b"dfmcp-native-stock-target-assessment-v1\0";
+const AVAILABLE_DOMAIN: &[u8] = b"dfmcp-native-stock-target-assessment-v2\0";
 
 /// Immutable, source-qualified sizing for one finite furniture order.
 ///
-/// Counts are observed stack units of the exact item type, regardless of
-/// material, usability or origin. An increase records a net inventory goal,
-/// not attribution of those goods to the proposed manager order.
+/// The default counts all observed stack units of the exact type. Explicit
+/// availability instead counts singleton ground items under the shared supply
+/// policy. Neither mode proves slot-specific material, route access or origin;
+/// an increase records a net inventory goal, not production attribution.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StockTargetAssessment {
+    quantity_policy: InventoryQuantityPolicy,
     recipe: WorkOrderRecipe,
     target_stack_units: u64,
     max_order_amount: u32,
@@ -71,6 +74,13 @@ impl StockTargetAssessment {
             ));
         }
         let (item_type, producer_type) = recipe_types(recipe);
+        let quantity_policy = projection.quantity_policy();
+        if !quantity_policy.supports_item_type(item_type) {
+            return Err(error(
+                ErrorCode::InvalidRequest,
+                "available furniture stock targets support beds, chairs and tables only",
+            ));
+        }
         let operations = projection.operations();
         let evidence = projection.evidence(policy)?;
         let baseline_stack_units = evidence
@@ -78,7 +88,7 @@ impl StockTargetAssessment {
                 &EntityKind::Item,
                 "type_key",
                 &Value::Text(item_type.to_owned()),
-                Some("stack_size"),
+                Some(quantity_policy.quantity_field()),
             )?
             .ok_or_else(|| {
                 error(
@@ -126,7 +136,8 @@ impl StockTargetAssessment {
         let objective = if deficit_stack_units == 0 {
             None
         } else {
-            Some(ObservedInventoryIncreaseObjective::qualified(
+            Some(ObservedInventoryIncreaseObjective::qualified_with_policy(
+                quantity_policy,
                 item_type.to_owned(),
                 baseline_stack_units,
                 deficit_stack_units,
@@ -136,7 +147,14 @@ impl StockTargetAssessment {
                 source_counters,
             )?)
         };
-        let mut canonical_bytes = DOMAIN.to_vec();
+        let mut canonical_bytes = match quantity_policy {
+            InventoryQuantityPolicy::AllObservedTypeStackUnits => DOMAIN.to_vec(),
+            InventoryQuantityPolicy::AvailableFurniture => {
+                let mut bytes = AVAILABLE_DOMAIN.to_vec();
+                bytes.push(1);
+                bytes
+            }
+        };
         canonical_bytes.push(recipe as u8);
         canonical_bytes.extend_from_slice(&target_stack_units.to_be_bytes());
         canonical_bytes.extend_from_slice(&max_order_amount.to_be_bytes());
@@ -156,6 +174,7 @@ impl StockTargetAssessment {
         let witness = Digest32::of_bytes(&canonical_bytes);
         authorize(original_anchor, &call.current()?)?;
         Ok(Self {
+            quantity_policy,
             recipe,
             target_stack_units,
             max_order_amount,
@@ -181,9 +200,18 @@ impl StockTargetAssessment {
             return Err(corrupt());
         }
         let mut reader = Reader::new(bytes);
-        if reader.take(DOMAIN.len())? != DOMAIN {
+        let quantity_policy = if bytes.starts_with(DOMAIN) {
+            reader.take(DOMAIN.len())?;
+            InventoryQuantityPolicy::AllObservedTypeStackUnits
+        } else if bytes.starts_with(AVAILABLE_DOMAIN) {
+            reader.take(AVAILABLE_DOMAIN.len())?;
+            if reader.byte()? != 1 {
+                return Err(corrupt());
+            }
+            InventoryQuantityPolicy::AvailableFurniture
+        } else {
             return Err(corrupt());
-        }
+        };
         let recipe = WorkOrderRecipe::from_code(u32::from(reader.byte()?))?;
         let target_stack_units = reader.u64()?;
         let max_order_amount = reader.u32()?;
@@ -201,6 +229,9 @@ impl StockTargetAssessment {
             || baseline_stack_units < target_stack_units
             || item_rows as usize > crate::live_operations::MAX_ITEMS
             || baseline_stack_units > u64::from(item_rows) * i32::MAX as u64
+            || !quantity_policy.supports_item_type(recipe_types(recipe).0)
+            || (quantity_policy == InventoryQuantityPolicy::AvailableFurniture
+                && baseline_stack_units > u64::from(item_rows))
             || source_counters
                 .iter()
                 .any(|counter| *counter > u64::from(u32::MAX))
@@ -211,6 +242,7 @@ impl StockTargetAssessment {
             return Err(corrupt());
         }
         Ok(Self {
+            quantity_policy,
             recipe,
             target_stack_units,
             max_order_amount,
@@ -229,6 +261,10 @@ impl StockTargetAssessment {
 
     pub const fn recipe(&self) -> WorkOrderRecipe {
         self.recipe
+    }
+
+    pub const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        self.quantity_policy
     }
 
     pub fn item_type(&self) -> &'static str {
@@ -308,6 +344,7 @@ impl StockTargetAssessment {
         call.admit(INVENTORY_BASELINE_QUALIFY_BYTES)?;
         authorize(self.original_anchor, &call.current()?)?;
         if fresh.original_anchor() != self.original_anchor
+            || fresh.quantity_policy() != self.quantity_policy
             || fresh.source_digest() != self.source_digest
             || fresh.operations().jobs.tick() != self.original_anchor.tick
             || !fresh.operations().jobs.paused

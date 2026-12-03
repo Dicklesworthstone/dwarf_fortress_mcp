@@ -3,7 +3,7 @@
 //! These bytes contain no current sample or unfinished stability streak. The
 //! embedding owner must authenticate them against its private journal before
 //! recovery; a digest or a caller-provided checkpoint is not source authority.
-use super::{StockTargetAssessment, error};
+use super::{InventoryQuantityPolicy, StockTargetAssessment, error};
 use dfmcp_core::{
     Digest32, ErrorCode, FortressId, GameTick, ObservationCursor, OperationContext, Result,
     StateAnchor,
@@ -17,6 +17,7 @@ pub(super) const MAX_BYTES: usize = 2048;
 /// primitive values are neither qualified current counts nor an active watch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StockWatchCheckpointTerms {
+    quantity_policy: InventoryQuantityPolicy,
     pub original_anchor: StateAnchor,
     pub high_tick: GameTick,
     pub goal_witness: Digest32,
@@ -28,6 +29,12 @@ pub struct StockWatchCheckpointTerms {
     pub achieved_at: Option<GameTick>,
     pub expired: bool,
     pub fenced: bool,
+}
+
+impl StockWatchCheckpointTerms {
+    pub const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        self.quantity_policy
+    }
 }
 
 pub(super) fn corrupt() -> dfmcp_core::DfmcpError {
@@ -136,6 +143,11 @@ pub(super) struct Checkpoint {
 impl Checkpoint {
     pub(super) fn terms(&self) -> Result<StockWatchCheckpointTerms> {
         Ok(StockWatchCheckpointTerms {
+            quantity_policy: self
+                .originals
+                .first()
+                .ok_or_else(corrupt)?
+                .quantity_policy(),
             original_anchor: self
                 .originals
                 .first()
@@ -272,6 +284,7 @@ impl Checkpoint {
                     || item.source_generation() != first.source_generation()
                     || item.source_counters() != first.source_counters()
                     || item.item_rows() != first.item_rows()
+                    || item.quantity_policy() != first.quantity_policy()
             })
             || self.high_tick < original.tick
             || self.high_tick.get() > crate::work_orders::MAX_NATIVE_TICK

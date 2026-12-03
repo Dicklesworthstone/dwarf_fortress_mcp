@@ -1,5 +1,13 @@
 # Implementation Status
 
+## Unreleased — Qualify available furniture stock
+
+An explicit source-qualified policy excludes unavailable furniture from finite
+stock goals and preserves that meaning in stable watches and complete-parent
+requirements. All 104 focused Rust cases pass, including 15 new availability
+regressions and independent legacy-byte checks. See
+[implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-02-available-furniture-stock-adapter.md).
+
 ## Unreleased — Route-qualify Workshop selection across MCP owners
 
 The standalone, staged production and native resource owners now use the

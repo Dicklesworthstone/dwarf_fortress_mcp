@@ -14,7 +14,7 @@ use crate::live_operations::{LiveOperationsObservation, LiveOperationsState};
 use crate::work_order_progress::{ProgressManifest, ProgressObservation};
 use crate::work_orders::WorkOrderObservation;
 
-use super::{NativeOrderCreation, SemanticWorkOrderReview, error};
+use super::{InventoryQuantityPolicy, NativeOrderCreation, SemanticWorkOrderReview, error};
 
 pub const WORK_ORDER_GOAL_PROJECTION_SCHEMA: &str = "dfmcp.work_order_goal_projection/1";
 pub const ORDER_ID_SOURCE: &str = "work-order-progress/1.12.manager_order.id";
@@ -62,6 +62,8 @@ pub struct WorkOrderGoalProjection {
     source_digest: Digest32,
     order_entity: EntityId,
     linked: bool,
+    quantity_policy: InventoryQuantityPolicy,
+    inventory_source_digest: Digest32,
 }
 impl WorkOrderGoalProjection {
     pub(super) fn new(
@@ -135,6 +137,11 @@ impl WorkOrderGoalProjection {
                 ErrorCode::BudgetExceeded,
                 "complete original-goal operations projection exceeds its bounded domain",
             ));
+        }
+        let quantity_policy = InventoryQuantityPolicy::from_plan(&review.original)?;
+        let inventory_source_digest = raw.source_digest()?;
+        if quantity_policy == InventoryQuantityPolicy::AvailableFurniture {
+            super::inventory_quantity::project_available(raw, &mut graph, &mut || Ok(()))?;
         }
         let order_entity = created_entity_id(&review.selected_step().idempotency_key, 0);
         if graph.entities.contains_key(&order_entity) {
@@ -230,6 +237,8 @@ impl WorkOrderGoalProjection {
             source_digest: Digest32::of_bytes(&identity),
             order_entity,
             linked,
+            quantity_policy,
+            inventory_source_digest,
         })
     }
     pub fn snapshot(&self) -> &WorldSnapshot {
@@ -237,6 +246,17 @@ impl WorkOrderGoalProjection {
     }
     pub fn operations(&self) -> &LiveOperationsObservation {
         &self.operations
+    }
+    pub const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        self.quantity_policy
+    }
+    /// The closed derivation carried by this original's explicit count policy.
+    /// A separate issuer must qualify the complete native source before granting it.
+    pub fn certified_sources(&self) -> BTreeSet<EvidenceSource> {
+        super::inventory_quantity::certified_sources(
+            self.quantity_policy,
+            self.inventory_source_digest,
+        )
     }
     pub fn progress_capture(&self) -> &ProgressObservation {
         &self.progress
@@ -299,7 +319,8 @@ impl WorkOrderGoalProjection {
             .collect()
     }
     pub fn evidence(&self, policy: EvidencePolicy) -> Result<PredicateEvidence<'_>> {
-        let sources = self.observed_sources();
+        let mut sources = self.observed_sources();
+        sources.extend(self.certified_sources());
         if policy.all_entities != EvidenceCoverage::Unknown
             || policy.all_edges != EvidenceCoverage::Unknown
             || !policy.edge_kinds.is_empty()
