@@ -189,11 +189,16 @@ def encode_result(result, budget):
     return output
 
 
-def locate(client, search, pins=None, expected_anchor=None, inventory=None):
+def locate(client, search, pins=None, expected_anchor=None, inventory=None, *, approach=None):
     """Read one bounded page, rechecking a ready candidate before returning its witness."""
     require(type(search) is Search, 'closed Workshop search policy required')
     search.__post_init__()
     validate_continuation(search.start, expected_anchor)
+    if approach is not None:
+        from workshop_site_approach import Approach
+        require(type(approach) is Approach, 'closed Workshop approach model required')
+        require((approach.scope, approach.protected) == (search.scope, search.protected),
+                'Workshop approach restrictions differ from the search')
     pins = pins or {}
     endpoint = '%s:%d' % client.authority.address
     result = {'schema': 'dfmcp.workshop-site-discovery/1', 'profile': 'workshop/1.20',
@@ -212,6 +217,10 @@ def locate(client, search, pins=None, expected_anchor=None, inventory=None):
               'scope': search.scope, 'protected': search.protected,
               'inventory_capture_sha256': None if inventory is None else inventory.summary['capture_sha256'],
               'inventory_generation': None if inventory is None else inventory.summary['native_generation']}
+    if approach is not None:
+        policy['material_approach'] = approach.source()
+        result['approach_pairs_checked'] = 0
+        result['approach_rejected_pair_counts'] = {}
     result['search'] = policy
     source = None
     end = min(search.count, search.start + search.max_pairs)
@@ -219,6 +228,8 @@ def locate(client, search, pins=None, expected_anchor=None, inventory=None):
         item_id, center = search.pair(index)
         observed = client.observe(item_id, center)
         result['observation_reads'] += 1
+        if approach is not None:
+            approach.verify(observed, client.manifest)
         if inventory is not None:
             inventory.check_source({**client.manifest, 'folder': observed['folder'],
                                     'site': observed['site'], 'tick': observed['tick']})
@@ -251,6 +262,13 @@ def locate(client, search, pins=None, expected_anchor=None, inventory=None):
                                                  for i, p in enumerate(w['position']))]
             if not workers:
                 reasons.append('no_eligible_carpenter_in_host_scope')
+        if approach is not None and not reasons:
+            result['approach_pairs_checked'] += 1
+            blocker = approach.blocker(observed)
+            if blocker is not None:
+                reasons.append(blocker)
+                counts = result['approach_rejected_pair_counts']
+                counts[blocker] = counts.get(blocker, 0) + 1
         result['pairs_examined'] += 1
         # Missing material can also mean an unallocated ground tile or an
         # unplaced item, so it is not a complete item-absence witness. Native
@@ -272,6 +290,8 @@ def locate(client, search, pins=None, expected_anchor=None, inventory=None):
         confirmed = client.observe(item_id, center)
         result['observation_reads'] += 1
         require(confirmed['witness'] == observed['witness'], 'workshop candidate changed before confirmation')
+        if approach is not None:
+            approach.verify(confirmed, client.manifest)
         if inventory is not None:
             inventory.check_source({**client.manifest, 'folder': confirmed['folder'],
                                     'site': confirmed['site'], 'tick': confirmed['tick']})
@@ -297,7 +317,7 @@ def locate(client, search, pins=None, expected_anchor=None, inventory=None):
     result['entire_domain_examined'] = search.start == 0 and result['pairs_examined'] == search.count
     result['page_eligibility_complete'] = result['unknown_eligibility_pairs'] == 0
     result['complete_negative'] = (result['selection'] is None and result['entire_domain_examined']
-                                   and result['page_eligibility_complete'])
+                                   and result['page_eligibility_complete'] and approach is None)
     result['negative_scope'] = (
         'only the inspected center/log pairs and configured host policy at the observed frontier; '
         'previous-page readiness and uninspected materials or sites are not inferred')

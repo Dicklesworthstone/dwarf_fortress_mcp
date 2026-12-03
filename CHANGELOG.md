@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Find Workshop materials with an observed construction approach
+
+A new bounded reader selects exact Carpenter log/site pairs with an observed
+route to the outside of the footprint, preserving native readiness, source
+continuity and exact winner rereads. It supports explicit and discovered logs.
+See [the approach workflow](CHANGELOG.d/2026-12-03-workshop-material-approach.md).
+
 ## Unreleased — Interrupt bounded route searches safely
 
 Observed-map reachability now accepts caller cancellation and authority checks

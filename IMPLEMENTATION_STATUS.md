@@ -1,5 +1,12 @@
 # Implementation Status
 
+## Unreleased — Qualify Workshop material approaches before selection
+
+The composed Map/Workshop reader now requires a complete modeled route for its
+exact selected log and site. All 75 focused Python tests pass: 20 new component
+and real TCP/child-CLI cases plus 55 existing regressions. Source and evidence
+limits are recorded in the [implementation report](IMPLEMENTATION_STATUS.d/2026-12-03-workshop-material-approach.md).
+
 ## Unreleased — Bound cancellation latency during observed route searches
 
 The shared reachability implementation now exposes checked flood and path APIs
