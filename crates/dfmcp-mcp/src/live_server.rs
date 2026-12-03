@@ -1443,7 +1443,7 @@ pub fn fortress_observe(session_id: Option<String>) -> String {
 }
 
 #[tool(
-    description = "Query the current protocol-1.0 snapshot without refreshing. mode is summary, citizens, or all. Optional limit is 1..256 (default 32 within the session budget). Copy continuation unchanged into the next call using the same session and mode; a fresh observation invalidates pages when the complete anchor changes. Whole rows and required Agent Turn context remain within output bounds."
+    description = "Query the current protocol-1.0 snapshot without refreshing. mode is summary, citizens, citizen_details, or all. citizen_details pages typed identity, profession, position and basic status with shared source provenance and explicit unavailable fields. Optional limit is 1..256 (default 32 within the session budget). Copy continuation unchanged into the next call using the same session and mode; a fresh observation invalidates pages when the complete anchor changes. Whole rows and required Agent Turn context remain within output bounds."
 )]
 pub fn fortress_query(
     session_id: Option<String>,

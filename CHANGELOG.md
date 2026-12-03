@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Query citizen positions, professions and basic status
+
+Add `fortress_query(mode: "citizen_details")` for bounded, source-bound pages
+of the basic facts already present in the published observation. Unavailable
+fields remain explicit, and existing query modes keep their formats. See
+[the query increment](CHANGELOG.d/2026-12-03-live-citizen-details.md).
+
 ## Unreleased — Analyze historical production chains and alternatives
 
 Expose `production_chain` and `production_chain_compare` through exact retained

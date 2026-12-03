@@ -270,8 +270,8 @@ plan.
 
 ## Page the published citizen roster
 
-The protocol-1.0 `fortress_query` tool accepts `mode: "summary"`, `"citizens"`
-or `"all"`, with optional `limit` and `continuation`. The default page limit is
+The protocol-1.0 `fortress_query` tool accepts `mode: "summary"`, `"citizens"`,
+`"citizen_details"` or `"all"`, with optional `limit` and `continuation`. The default page limit is
 32, bounded by the session entity allowance; an explicit limit is 1–256 within
 that allowance. Querying reads the current published capsule and does not take
 another native observation.
@@ -316,6 +316,45 @@ This is a Rust query/presentation capability over protocol 1.0. It changes no
 native method, bridge observation field, production runner or admission status.
 The scripted-source regression tests exercise the real canonical adapter and
 page renderer; they are not disposable-fort or native compatibility evidence.
+
+### Inspect basic citizen facts in bounded pages
+
+Use `citizen_details` to inspect the existing complete basic citizen projection
+in batches instead of issuing a separate forensic explanation for each dwarf:
+
+```json
+{"session_id":"<opened-session>","mode":"citizen_details","limit":20}
+```
+
+Each row retains its canonical identity, generation, revision, label/kind and
+evidence. `observed_fields` contains typed values for the native unit ID, name,
+race, numeric profession, position, and the nine basic flags: alive, sane,
+active, visible, citizen, resident, baby, child and adult. This view does not
+infer labor eligibility, detailed health, stress, skills or current jobs from
+those flags.
+
+The page's `projection` has schema `dfmcp.live-citizen-details/1` and binds all
+rows to the exact capsule digest, bridge generation and observation tick.
+`observed_fields_semantics` states that the included values have `known`
+presence and `observed` epistemic status. Their exact native source path is
+`source_field_prefix` plus the field name, except for entries in
+`source_field_overrides` (`raw_unit_id` maps to `unit_id`). The reader checks
+each canonical fact's source path, digest, tick and fixed type before publishing
+the page.
+
+Unavailable fields appear in `unavailable_fields` with their explicit presence,
+epistemic state and reason or stale anchor; their compatibility value is never
+rendered as an observation. In particular, a session opened without names
+returns `name` as `omitted` and `unknown`, with no observed name value. A complete
+roster page therefore does not establish an omitted name or any of the
+unobserved domains in the Agent Turn.
+
+The detailed view uses the same complete-row fitting, current authority checks,
+source fencing, deadlines, modern wire limits and exact continuation progress
+as the compact views. Its cursors bind the versioned detail projection and
+cannot be reused with `citizens` or another mode. No bridge refresh occurs;
+ordinary observe remains the explicit way to acquire a newer source anchor.
+The existing three modes retain their row shapes and cursor identities.
 
 ## Release a process session
 

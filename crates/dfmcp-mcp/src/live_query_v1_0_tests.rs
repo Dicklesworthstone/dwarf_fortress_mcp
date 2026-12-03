@@ -10,6 +10,7 @@ struct ScriptedSource {
     pages: VecDeque<ObservationPage>,
     reads: usize,
     poisoned: bool,
+    names: bool,
 }
 
 fn manifest() -> BridgeManifest {
@@ -37,7 +38,7 @@ impl LiveObservationSource for ScriptedSource {
     ) -> Result<ObservationPage> {
         assert_eq!(offset, 0);
         assert!(maximum >= 64);
-        assert!(names);
+        assert_eq!(names, self.names);
         self.reads += 1;
         self.pages
             .pop_front()
@@ -102,17 +103,30 @@ fn page(count: i32, tick: u32, escaped: bool) -> ObservationPage {
 }
 
 fn session(count: i32, escaped: bool) -> Result<LiveSession<LiveReadAdapter<ScriptedSource>>> {
+    session_from_pages(
+        page(count, 12_345, escaped),
+        page(count, 12_346, escaped),
+        true,
+    )
+}
+
+fn session_from_pages(
+    first: ObservationPage,
+    next: ObservationPage,
+    names: bool,
+) -> Result<LiveSession<LiveReadAdapter<ScriptedSource>>> {
     let mut adapter = LiveReadAdapter::new(
         ScriptedSource {
-            pages: VecDeque::from([page(count, 12_345, escaped), page(count, 12_346, escaped)]),
+            pages: VecDeque::from([first, next]),
             reads: 0,
             poisoned: false,
+            names,
         },
         LiveReadAdapterConfig {
             fortress_id: FortressId::new(9),
             page_size: 64,
             max_citizens: 64,
-            include_names: true,
+            include_names: names,
             initial_epoch: 3,
         },
     )?;
@@ -183,7 +197,7 @@ fn expected_ids(s: &LiveSession<LiveReadAdapter<ScriptedSource>>, mode: &str) ->
 
 #[test]
 fn every_citizen_and_combined_row_is_reachable_without_another_capture() -> Result<()> {
-    for mode in ["citizens", "all"] {
+    for mode in ["citizens", "citizen_details", "all"] {
         let mut s = session(40, false)?;
         let expected = expected_ids(&s, mode);
         let anchor = s.current_anchor()?;
@@ -240,7 +254,7 @@ fn every_citizen_and_combined_row_is_reachable_without_another_capture() -> Resu
 
 #[test]
 fn default_output_budget_keeps_whole_rows_and_required_context() -> Result<()> {
-    for mode in ["summary", "citizens", "all"] {
+    for mode in ["summary", "citizens", "citizen_details", "all"] {
         let mut s = session(40, false)?;
         s.budget.max_output_tokens = WorkBudget::CONSERVATIVE_DEFAULT.max_output_tokens;
         assert_eq!(s.budget.max_output_tokens, 1_500);
@@ -298,7 +312,7 @@ fn default_output_budget_keeps_whole_rows_and_required_context() -> Result<()> {
             returned,
             match mode {
                 "summary" => 1,
-                "citizens" => 40,
+                "citizens" | "citizen_details" => 40,
                 _ => 41,
             }
         );
@@ -552,7 +566,7 @@ fn closed_query_schema_preserves_the_eleven_tool_waist() -> Result<()> {
     assert_eq!(definition.input_schema["additionalProperties"], false);
     assert_eq!(
         definition.input_schema["properties"]["mode"]["enum"],
-        json!(["summary", "citizens", "all", null])
+        json!(["summary", "citizens", "citizen_details", "all", null])
     );
     let nullable = serde_json::from_value::<Arguments>(json!({
         "session_id": null, "mode": null, "limit": null, "continuation": null
@@ -604,6 +618,367 @@ fn closed_query_schema_preserves_the_eleven_tool_waist() -> Result<()> {
         query(&mut s, "unknown", 1, None)?["error"]["code"],
         "invalid_request"
     );
+    assert_eq!(s.adapter.source().reads, 1);
+    Ok(())
+}
+
+#[test]
+fn citizen_details_expose_typed_facts_with_one_exact_source_without_refreshing() -> Result<()> {
+    let mut first = page(3, 12_345, false);
+    first.citizens[0].profession = 37;
+    first.citizens[0].x = -12;
+    first.citizens[0].y = 42;
+    first.citizens[0].z = 7;
+    first.citizens[1].sane = false;
+    first.citizens[1].active = false;
+    first.citizens[2].adult = false;
+    first.citizens[2].child = true;
+    let mut s = session_from_pages(first, page(3, 12_346, false), true)?;
+    let anchor = s.current_anchor()?;
+    let source = s.adapter.last_capsule().expect("capsule").content_digest;
+    let result = query(&mut s, "citizen_details", 3, None)?;
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["matched"], 3);
+    assert_eq!(result["complete_domain"], true);
+    assert_eq!(result["projection"]["schema"], CITIZEN_DETAILS_SCHEMA);
+    assert_eq!(
+        result["projection"]["source_capsule_digest"],
+        source.to_string()
+    );
+    assert_eq!(result["projection"]["bridge_generation"], 42);
+    assert_eq!(
+        result["projection"]["observed_at_game_tick"],
+        anchor.tick.get()
+    );
+    assert_eq!(
+        result["projection"]["source_field_prefix"],
+        CITIZEN_FIELD_SOURCE
+    );
+    assert_eq!(
+        result["projection"]["source_field_overrides"],
+        json!({"raw_unit_id":"unit_id"})
+    );
+    assert_eq!(
+        result["projection"]["observed_fields_semantics"],
+        json!({"presence":"known","epistemic_state":"observed"})
+    );
+    let rows = result["rows"].as_array().expect("whole rows");
+    assert_eq!(
+        rows[0]["observed_fields"],
+        json!({
+            "raw_unit_id":0,"name":"Urist 0","race":"dwarf","profession":37,
+            "position":{"x":-12,"y":42,"z":7},"alive":true,"sane":true,
+            "active":true,"visible":true,"citizen":true,"resident":false,
+            "baby":false,"child":false,"adult":true
+        })
+    );
+    assert_eq!(rows[1]["observed_fields"]["sane"], false);
+    assert_eq!(rows[1]["observed_fields"]["active"], false);
+    assert_eq!(rows[2]["observed_fields"]["child"], true);
+    assert_eq!(rows[2]["observed_fields"]["adult"], false);
+    for row in rows {
+        assert_eq!(row["unavailable_fields"], json!({}));
+        assert_eq!(
+            row["observed_fields"].as_object().expect("fields").len(),
+            14
+        );
+        assert!(!row["evidence"].as_array().expect("evidence").is_empty());
+    }
+    assert_eq!(s.adapter.source().reads, 1);
+    assert_eq!(s.current_anchor()?, anchor);
+    assert_eq!(
+        s.adapter.last_capsule().expect("capsule").content_digest,
+        source
+    );
+    Ok(())
+}
+
+#[test]
+fn citizen_details_preserve_omitted_names_and_do_not_invent_name_absence() -> Result<()> {
+    let mut first = page(3, 12_345, false);
+    let mut next_page = page(3, 12_346, false);
+    for page in [&mut first, &mut next_page] {
+        for citizen in &mut page.citizens {
+            citizen.name.clear();
+        }
+    }
+    let mut s = session_from_pages(first, next_page, false)?;
+    let result = query(&mut s, "citizen_details", 3, None)?;
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["complete_domain"], true);
+    for row in result["rows"].as_array().expect("rows") {
+        assert!(row["observed_fields"].get("name").is_none());
+        assert_eq!(row["unavailable_fields"]["name"]["presence"], "omitted");
+        assert_eq!(
+            row["unavailable_fields"]["name"]["epistemic_state"],
+            "unknown"
+        );
+        assert!(
+            row["unavailable_fields"]["name"]["reason"]
+                .as_str()
+                .is_some_and(|reason| reason.contains("not requested"))
+        );
+        assert!(row["unavailable_fields"]["name"].get("value").is_none());
+        assert_eq!(
+            row["observed_fields"]
+                .as_object()
+                .expect("known fields")
+                .len(),
+            13
+        );
+    }
+    assert!(
+        result["agent_turn"]["coverage"]["omitted_domains"]
+            .as_array()
+            .expect("coverage")
+            .iter()
+            .any(|domain| domain["domain"] == "fortress.citizens.names")
+    );
+    assert_eq!(s.adapter.source().reads, 1);
+    Ok(())
+}
+
+#[test]
+fn citizen_detail_projection_refuses_unbound_or_inconsistent_facts() -> Result<()> {
+    let s = session(2, false)?;
+    let projection = s.adapter.current_projection().expect("projection");
+    let original = projection
+        .snapshot
+        .graph
+        .entities
+        .get(&EntityId::new(1))
+        .expect("citizen");
+    let source = projection.receipt.source_capsule_digest();
+    let anchor = projection.snapshot.anchor();
+    for fault in [
+        "missing",
+        "source",
+        "digest",
+        "tick",
+        "type",
+        "identity",
+        "known_mismatch",
+    ] {
+        let mut entity = original.clone();
+        match fault {
+            "missing" => {
+                entity.fields.remove("profession");
+            }
+            "source" => {
+                entity.fields.get_mut("profession").expect("fact").source =
+                    FactSource::Derived("untrusted".to_owned());
+            }
+            "digest" => {
+                entity
+                    .fields
+                    .get_mut("profession")
+                    .expect("fact")
+                    .source_digest = Digest32::of_bytes(b"other capsule");
+            }
+            "tick" => {
+                entity
+                    .fields
+                    .get_mut("profession")
+                    .expect("fact")
+                    .observed_at = dfmcp_core::GameTick::new(anchor.tick.get() + 1);
+            }
+            "type" => {
+                entity.fields.get_mut("profession").expect("fact").value =
+                    WorldValue::Text("37".to_owned());
+            }
+            "identity" => {
+                entity.fields.get_mut("raw_unit_id").expect("fact").value = WorldValue::I64(99);
+            }
+            _ => {
+                entity.fields.get_mut("profession").expect("fact").presence =
+                    Some(FactPresence::Known(WorldValue::I64(99)));
+            }
+        }
+        assert!(
+            matches!(citizen_details(&entity, anchor, source), Err(failure) if failure.code == ErrorCode::CorruptLedger),
+            "{fault}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn unavailable_detail_values_are_never_leaked_as_observed() -> Result<()> {
+    let s = session(1, false)?;
+    let projection = s.adapter.current_projection().expect("projection");
+    let original = projection
+        .snapshot
+        .graph
+        .entities
+        .get(&EntityId::new(1))
+        .expect("citizen");
+    let source = projection.receipt.source_capsule_digest();
+    let anchor = projection.snapshot.anchor();
+    for (presence, expected, epistemic) in [
+        (FactPresence::Absent, "absent", "observed"),
+        (
+            FactPresence::Unknown("not established".into()),
+            "unknown",
+            "unknown",
+        ),
+        (
+            FactPresence::Unsupported("unsupported field".into()),
+            "unsupported",
+            "unknown",
+        ),
+        (
+            FactPresence::Omitted("not requested".into()),
+            "omitted",
+            "unknown",
+        ),
+        (
+            FactPresence::Redacted("policy".into()),
+            "redacted",
+            "unknown",
+        ),
+        (FactPresence::Stale(anchor), "stale", "stale"),
+    ] {
+        let mut entity = original.clone();
+        let name = entity.fields.get_mut("name").expect("name");
+        name.presence = Some(presence);
+        name.value = WorldValue::Text("hidden compatibility value".to_owned());
+        let (observed, unavailable) = citizen_details(&entity, anchor, source)?;
+        assert!(!observed.contains_key("name"));
+        assert_eq!(unavailable["name"]["presence"], expected);
+        assert_eq!(unavailable["name"]["epistemic_state"], epistemic);
+        assert!(
+            !JsonValue::Object(unavailable)
+                .to_string()
+                .contains("hidden compatibility value")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn citizen_detail_pages_preserve_wire_bounds_and_exact_progress_with_escaped_names() -> Result<()> {
+    let mut s = session(16, true)?;
+    s.budget.max_output_tokens = 4_096;
+    let expected = expected_ids(&s, "citizens");
+    let mut seen = Vec::new();
+    let mut continuation = None;
+    for _ in 0..16 {
+        let result = query(&mut s, "citizen_details", 16, continuation)?;
+        assert_eq!(result["ok"], true, "{result}");
+        assert!(fits(&result.to_string(), s.budget));
+        assert_eq!(result["offset"], seen.len());
+        let rows = result["rows"].as_array().expect("rows");
+        assert!(!rows.is_empty());
+        assert!(rows.len() < 16);
+        for row in rows {
+            assert_eq!(row["observed_fields"]["name"], row["fields"][0][1]);
+            seen.push(row["entity_id"].as_str().expect("ID").to_owned());
+        }
+        continuation = next(&result);
+        if continuation.is_none() {
+            break;
+        }
+        assert_eq!(result["next_query"]["arguments"]["mode"], "citizen_details");
+    }
+    assert_eq!(seen, expected);
+    assert_eq!(s.adapter.source().reads, 1);
+    Ok(())
+}
+
+#[test]
+fn citizen_detail_continuations_cannot_alias_legacy_rows_and_preserve_old_modes() -> Result<()> {
+    let mut s = session(8, false)?;
+    let details = query(&mut s, "citizen_details", 2, None)?;
+    let detail_token = next(&details).expect("detail continuation");
+    for mode in ["summary", "citizens", "all"] {
+        assert_eq!(
+            query(&mut s, mode, 2, Some(detail_token.clone()))?["error"]["code"],
+            "cursor_gap"
+        );
+        let legacy = query(&mut s, mode, 2, None)?;
+        assert_eq!(legacy["ok"], true);
+        assert!(legacy.get("projection").is_none());
+        for row in legacy["rows"].as_array().expect("legacy rows") {
+            assert!(row.get("observed_fields").is_none());
+            assert!(row.get("unavailable_fields").is_none());
+            assert_eq!(
+                row["fields"].as_array().expect("legacy string pairs").len(),
+                2
+            );
+        }
+        if let Some(token) = next(&legacy) {
+            assert_eq!(
+                query(&mut s, "citizen_details", 2, Some(token))?["error"]["code"],
+                "cursor_gap"
+            );
+        }
+    }
+    let (_, context) = s.next_context()?;
+    s.adapter.observe(
+        &ObservationRequest {
+            since: Some(context.anchor.cursor),
+            projection: Projection::Full,
+            interest: InterestSet::default(),
+            max_entities: context.budget.max_entities,
+            max_bytes: context.budget.max_bytes,
+            max_output_tokens: context.budget.max_output_tokens,
+            continuation: None,
+        },
+        &context,
+    )?;
+    assert_eq!(
+        query(&mut s, "citizen_details", 2, Some(detail_token))?["error"]["code"],
+        "cursor_gap"
+    );
+    Ok(())
+}
+
+#[test]
+fn citizen_details_require_current_authority_and_a_usable_source() -> Result<()> {
+    for fault in ["revoked", "expired", "scoped", "poisoned"] {
+        let mut s = session(8, false)?;
+        let first = query(&mut s, "citizen_details", 2, None)?;
+        let token = next(&first).expect("continuation");
+        match fault {
+            "revoked" => s
+                .grants
+                .retain(|grant| grant.capability != Capability::Query),
+            "expired" => s.grants[0].expires_at_tick = Some(dfmcp_core::GameTick::new(0)),
+            "scoped" => {
+                s.grants[0].scope.entity_ids.insert(EntityId::new(1));
+            }
+            _ => s.adapter.source_mut().poisoned = true,
+        }
+        let result = query(&mut s, "citizen_details", 2, Some(token))?;
+        assert_eq!(result["ok"], false);
+        assert_eq!(
+            result["error"]["code"],
+            if fault == "poisoned" {
+                "adapter_failure"
+            } else {
+                "capability_denied"
+            }
+        );
+        assert!(result.get("rows").is_none());
+        assert_eq!(s.adapter.source().reads, 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn citizen_detail_empty_domain_and_unpublishable_rows_terminate_honestly() -> Result<()> {
+    let mut empty = session(0, false)?;
+    let result = query(&mut empty, "citizen_details", 1, None)?;
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["complete_domain"], true);
+    assert_eq!(result["rows"], json!([]));
+    assert!(result["continuation"].is_null());
+    let mut s = session(1, false)?;
+    s.budget.max_output_tokens = 1;
+    let result = query(&mut s, "citizen_details", 1, None)?;
+    assert_eq!(result["ok"], false);
+    assert_eq!(result["error"]["code"], "budget_exceeded");
+    assert!(result.get("rows").is_none());
     assert_eq!(s.adapter.source().reads, 1);
     Ok(())
 }

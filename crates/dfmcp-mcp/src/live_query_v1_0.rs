@@ -2,7 +2,7 @@
 //! Querying never reads the bridge or changes the canonical observation.
 
 use super::*;
-use dfmcp_world::ContinuationToken;
+use dfmcp_world::{ContinuationToken, EntityRecord, FactSource};
 use fastmcp_rust::{
     CompleteResult, Content, ContentBlock, CoreResult, FinalCallToolResult, FinalCoreResult,
     McpContext, McpResult, ResultMeta, Tool, ToolHandler,
@@ -17,6 +17,24 @@ const MAX_CURSOR_BYTES: usize = 96;
 // metadata allowance also covers promotion of the generated String result.
 const WIRE_OVERHEAD: usize = 4096 + 512;
 const MAX_TEXT_BYTES: usize = 60_000;
+const CITIZEN_DETAILS_SCHEMA: &str = "dfmcp.live-citizen-details/1";
+const CITIZEN_FIELD_SOURCE: &str = "dfmcp_bridge.ReadObservation.citizen.";
+const CITIZEN_DETAIL_FIELDS: [(&str, &str); 14] = [
+    ("raw_unit_id", "unit_id"),
+    ("name", "name"),
+    ("race", "race"),
+    ("profession", "profession"),
+    ("position", "position"),
+    ("alive", "alive"),
+    ("sane", "sane"),
+    ("active", "active"),
+    ("visible", "visible"),
+    ("citizen", "citizen"),
+    ("resident", "resident"),
+    ("baby", "baby"),
+    ("child", "child"),
+    ("adult", "adult"),
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,7 +54,7 @@ impl ToolHandler for FortressPagedQuery {
         let mut definition = FortressQuery.definition();
         definition.input_schema["additionalProperties"] = json!(false);
         definition.input_schema["properties"]["mode"]["enum"] =
-            json!(["summary", "citizens", "all", null]);
+            json!(["summary", "citizens", "citizen_details", "all", null]);
         definition.input_schema["properties"]["limit"]["minimum"] = json!(1);
         definition.input_schema["properties"]["limit"]["maximum"] = json!(MAX_PAGE_ROWS);
         definition.input_schema["properties"]["continuation"]["maxLength"] =
@@ -78,7 +96,13 @@ fn deadline(context: &OperationContext, started: Instant) -> Result<()> {
 
 fn cursor(context: &OperationContext, mode: &str, offset: u32) -> String {
     let anchor = context.anchor;
-    let mut bytes = b"dfmcp.live-query-page/1\0protocol-1.0\0entity-id-ascending\0label-kind-generation-evidence\0".to_vec();
+    // Keep the historical modes' cursor bytes unchanged. Detailed rows have a
+    // separately versioned projection as well as a distinct selection name.
+    let mut bytes = if mode == "citizen_details" {
+        b"dfmcp.live-query-page/1\0protocol-1.0\0entity-id-ascending\0dfmcp.live-citizen-details/1\0".to_vec()
+    } else {
+        b"dfmcp.live-query-page/1\0protocol-1.0\0entity-id-ascending\0label-kind-generation-evidence\0".to_vec()
+    };
     bytes.extend_from_slice(&context.session_id.get().to_le_bytes());
     bytes.extend_from_slice(&anchor.fortress_id.get().to_le_bytes());
     bytes.extend_from_slice(&anchor.cursor.epoch.to_le_bytes());
@@ -235,12 +259,12 @@ fn query_page(
     }
     let kinds = match mode.as_str() {
         "summary" => vec![EntityKind::Fortress],
-        "citizens" => vec![EntityKind::Unit],
+        "citizens" | "citizen_details" => vec![EntityKind::Unit],
         "all" => Vec::new(),
         _ => {
             return Err(error(
                 ErrorCode::InvalidRequest,
-                "query mode must be summary, citizens, or all",
+                "query mode must be summary, citizens, citizen_details, or all",
             ));
         }
     };
@@ -286,13 +310,40 @@ fn query_page(
             "live query lost its canonical projection",
         )
     })?;
+    let detail_source = if mode == "citizen_details" {
+        let capsule = session.adapter.query_capsule().ok_or_else(|| {
+            error(
+                ErrorCode::CorruptLedger,
+                "citizen details lost their source capsule",
+            )
+        })?;
+        if projection.receipt.snapshot_anchor() != context.anchor
+            || projection.receipt.source_capsule_digest() != capsule.content_digest
+            || projection.receipt.source_bridge_generation() != capsule.bridge.bridge_generation
+        {
+            return Err(error(
+                ErrorCode::CorruptLedger,
+                "citizen details source receipt does not match the published observation",
+            ));
+        }
+        Some(capsule.content_digest)
+    } else {
+        None
+    };
     let rows = response.rows.iter().map(|row| {
+        deadline(context, started)?;
         let entity = projection.snapshot.graph.entities.get(&row.entity_id).ok_or_else(|| {
             error(ErrorCode::InternalInvariantViolation, "live query row has no canonical entity")
         })?;
-        Ok(json!({"entity_id":row.entity_id.to_string(), "generation":entity.generation,
+        let mut value = json!({"entity_id":row.entity_id.to_string(), "generation":entity.generation,
             "revision":row.revision, "fields":row.fields,
-            "evidence":row.evidence.iter().map(|value| value.digest.to_string()).collect::<Vec<_>>()}))
+            "evidence":row.evidence.iter().map(|value| value.digest.to_string()).collect::<Vec<_>>()});
+        if let Some(source) = detail_source {
+            let (observed, unavailable) = citizen_details(entity, context.anchor, source)?;
+            value["observed_fields"] = JsonValue::Object(observed);
+            value["unavailable_fields"] = JsonValue::Object(unavailable);
+        }
+        Ok(value)
     }).collect::<Result<Vec<_>>>()?;
     if rows.is_empty() && response.matched > u64::from(offset) {
         return Err(error(
@@ -332,6 +383,103 @@ fn query_page(
     }
 }
 
+/// The fixed read view shares exact source metadata across all fields in a page.
+/// Unavailable compatibility values are never exposed as observations, even if
+/// their value slot contains bytes. This is inspection, not new native evidence.
+fn citizen_details(
+    entity: &EntityRecord,
+    anchor: StateAnchor,
+    source_digest: Digest32,
+) -> Result<(JsonMap<String, JsonValue>, JsonMap<String, JsonValue>)> {
+    if entity.kind != EntityKind::Unit {
+        return Err(error(
+            ErrorCode::CorruptLedger,
+            "citizen detail row is not a unit",
+        ));
+    }
+    let mut observed = JsonMap::new();
+    let mut unavailable = JsonMap::new();
+    for (field, source_field) in CITIZEN_DETAIL_FIELDS {
+        let fact = entity.fields.get(field).ok_or_else(|| {
+            error(
+                ErrorCode::CorruptLedger,
+                format!("citizen detail is missing {field}"),
+            )
+        })?;
+        if fact.source_digest != source_digest
+            || fact.observed_at != anchor.tick
+            || !matches!(&fact.source, FactSource::DfhackField(path)
+                if path == &format!("{CITIZEN_FIELD_SOURCE}{source_field}"))
+        {
+            return Err(error(
+                ErrorCode::CorruptLedger,
+                format!("citizen detail {field} is not bound to the published source"),
+            ));
+        }
+        if let Some(value) = fact.known_value() {
+            let valid = match (field, value) {
+                ("raw_unit_id", WorldValue::I64(raw)) => {
+                    dfmcp_adapter::entity_id_to_raw_unit_id(entity.id).map(i64::from) == Some(*raw)
+                }
+                ("name", WorldValue::Text(text)) => {
+                    text.len() <= dfmcp_adapter::MAX_UNIT_NAME_BYTES
+                }
+                ("race", WorldValue::Text(text)) => {
+                    !text.is_empty() && text.len() <= dfmcp_adapter::MAX_RACE_NAME_BYTES
+                }
+                ("profession", WorldValue::I64(value)) => i32::try_from(*value).is_ok(),
+                ("position", WorldValue::Coord(_)) => true,
+                (
+                    "alive" | "sane" | "active" | "visible" | "citizen" | "resident" | "baby"
+                    | "child" | "adult",
+                    WorldValue::Bool(_),
+                ) => true,
+                _ => false,
+            };
+            if !valid {
+                return Err(error(
+                    ErrorCode::CorruptLedger,
+                    format!("citizen detail {field} violates its fixed field contract"),
+                ));
+            }
+            observed.insert(field.to_owned(), world_value_json(value));
+        } else {
+            let (presence, epistemic, reason, stale_anchor) = match fact.presence.as_ref() {
+                Some(FactPresence::Absent) => ("absent", "observed", None, None),
+                Some(FactPresence::Unknown(reason)) => ("unknown", "unknown", Some(reason), None),
+                Some(FactPresence::Unsupported(reason)) => {
+                    ("unsupported", "unknown", Some(reason), None)
+                }
+                Some(FactPresence::Omitted(reason)) => ("omitted", "unknown", Some(reason), None),
+                Some(FactPresence::Redacted(reason)) => ("redacted", "unknown", Some(reason), None),
+                Some(FactPresence::Stale(source_anchor)) => {
+                    ("stale", "stale", None, Some(*source_anchor))
+                }
+                _ => {
+                    return Err(error(
+                        ErrorCode::CorruptLedger,
+                        format!("citizen detail {field} has inconsistent known-value evidence"),
+                    ));
+                }
+            };
+            if reason.is_some_and(|reason| reason.len() > 512) {
+                return Err(error(
+                    ErrorCode::BudgetExceeded,
+                    "citizen field presence reason exceeds its bound",
+                ));
+            }
+            unavailable.insert(
+                field.to_owned(),
+                json!({
+                    "presence":presence, "epistemic_state":epistemic, "reason":reason,
+                    "stale_anchor":stale_anchor.map(anchor_json)
+                }),
+            );
+        }
+    }
+    Ok((observed, unavailable))
+}
+
 struct Page<'a> {
     mode: &'a str,
     offset: u32,
@@ -369,6 +517,23 @@ fn render_page(
         "matched":matched, "returned":rows.len(), "offset":offset,
         "truncated":truncated, "continuation":next, "complete_domain":complete,
         "rows":rows, "score_ledger":scores});
+    if mode == "citizen_details" {
+        let projection = session.adapter.query_projection().ok_or_else(|| {
+            error(
+                ErrorCode::CorruptLedger,
+                "citizen detail page lost its source projection",
+            )
+        })?;
+        payload["projection"] = json!({
+            "schema":CITIZEN_DETAILS_SCHEMA,
+            "source_capsule_digest":projection.receipt.source_capsule_digest().to_string(),
+            "bridge_generation":projection.receipt.source_bridge_generation(),
+            "observed_at_game_tick":context.anchor.tick.get(),
+            "source_field_prefix":CITIZEN_FIELD_SOURCE,
+            "source_field_overrides":{"raw_unit_id":"unit_id"},
+            "observed_fields_semantics":{"presence":"known","epistemic_state":"observed"}
+        });
+    }
     payload["next_query"] = next.as_ref().map_or(JsonValue::Null, |token| {
         json!({"tool":"fortress_query", "arguments":{"session_id":context.session_id.to_string(),
             "mode":mode,"limit":limit,"continuation":token}})

@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Inspect detailed citizen observations in pages
+
+The existing protocol-1.0 query now pages fourteen typed basic citizen fields
+with exact shared provenance and explicit unavailable values. Projection-bound
+continuations and whole-row output fitting preserve bounded inspection without
+another native read. Static live-interface checks and scoped formatting pass;
+Rust test execution remains pending. See
+[implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-03-live-citizen-details.md).
+
 ## Unreleased — Replay production chains from exact historical stock
 
 The existing `production_chain` and `production_chain_compare` engines now run
