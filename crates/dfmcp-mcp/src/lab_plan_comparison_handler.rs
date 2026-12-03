@@ -174,6 +174,9 @@ pub(super) fn execute_room_site(
     raw: &str,
     started: Instant,
 ) -> Result<String> {
+    if room_provisioning::siting::is_connected_request(raw) {
+        return execute_connected_room_site(session_id, summary, raw, started);
+    }
     let request = room_provisioning::siting::Request::parse(raw)?;
     let summary = summary.unwrap_or_default();
     if summary.len() > MAX_SUMMARY_BYTES {
@@ -213,6 +216,60 @@ pub(super) fn execute_room_site(
     })
 }
 
+fn execute_connected_room_site(
+    session_id: Option<String>,
+    summary: Option<String>,
+    raw: &str,
+    started: Instant,
+) -> Result<String> {
+    let request = room_provisioning::siting::ConnectedRequest::parse(raw)?;
+    let summary = summary.unwrap_or_default();
+    if summary.len() > MAX_SUMMARY_BYTES {
+        return Err(DfmcpError::new(
+            ErrorCode::BudgetExceeded,
+            "connected room site summary exceeds its byte bound",
+        ));
+    }
+    execute_source_selection(
+        session_id,
+        started,
+        |session, rid, current, _source_work| {
+            // Prepay every possible candidate's complete source scan plus the
+            // ordinary selection admission. Failed candidates never renew limits.
+            let sources = vec![session.adapter.snapshot(); request.candidate_count() + 1];
+            let mut source_work =
+                query_budget::admit_sources(&sources, &remaining(current, started)?)?;
+            source_work["candidate_source_scans"] = json!(request.candidate_count());
+            source_work["prepaid_complete_domain"] = json!(true);
+            let ((mut payload, pending), site) = request.select(
+                || check(current, started),
+                |room| {
+                    prepare_source(
+                        session,
+                        PlanSource::ConnectedRoom {
+                            summary: summary.clone(),
+                            raw: room.canonical_json(),
+                        },
+                        rid,
+                        current,
+                        source_work.clone(),
+                        "site_connected_room",
+                        started,
+                    )
+                },
+            )?;
+            if !pending.source.is_resource_aware_room() {
+                payload["room"] = payload["production"].take();
+                crate::sealed_plan_review::apply(&mut payload, &pending.plan)?;
+            }
+            payload["schema"] = json!("dfmcp.connected-room-site/1");
+            payload["version"] = json!(1);
+            payload["room_site"] = site;
+            Ok((payload, pending))
+        },
+    )
+}
+
 fn execute_source_selection(
     session_id: Option<String>,
     started: Instant,
@@ -245,8 +302,7 @@ fn execute_source_selection(
             let snapshot = session.adapter.snapshot();
             let source_work =
                 query_budget::admit_sources(&[snapshot], &remaining(&current, started)?)?;
-            let (mut payload, pending) =
-                select(session, rid, &current, source_work)?;
+            let (mut payload, pending) = select(session, rid, &current, source_work)?;
             let forecast = pending.source.forecast(
                 &session.adapter,
                 &pending.plan,
@@ -516,7 +572,10 @@ fn publish_owned(
             &pending.plan,
             session.session_id,
             pending.source.requires_complete_source_review()
-                || payload["kind"] == "site_provisioned_room",
+                || matches!(
+                    payload["kind"].as_str(),
+                    Some("site_provisioned_room" | "site_connected_room")
+                ),
         )
     });
     let output =

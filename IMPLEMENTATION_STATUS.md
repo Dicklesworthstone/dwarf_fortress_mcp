@@ -1,5 +1,23 @@
 # Implementation Status
 
+## Unreleased — Find complete entrance-connected room sites
+
+The existing Plan tool accepts `site_connected_room/1` to choose a complete
+feasible room from one to sixteen origins in canonical y/x order. Entrance,
+routing domain, Workshop sites and resource/staffing policies retain their
+absolute meaning. The ordinary connected-room compiler and preparation must
+accept a candidate before its exact source is retained for Commit, goal
+continuation and durable recovery. Complete-domain source scans are prepaid;
+work/time/authority failures stop the search. Publication remains atomic with
+pending-plan replacement.
+
+Five component and two public workflow/recovery regression functions are added.
+Three Python schema tests pass, including all 324 bounded grid combinations;
+latest-nightly scoped formatting and whitespace checks pass. Rust compilation
+and test execution remain pending. No native, live, full-workspace or admission
+qualification is claimed. The existing `df-lab-connected-room-access-7c2` bead
+remains in progress. See [the connected-room workflow](docs/LAB_CONNECTED_ROOM_ACCESS.md).
+
 ## Unreleased — Inspect detailed citizen observations in pages
 
 The existing protocol-1.0 query now pages fourteen typed basic citizen fields

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Select entrance-connected room sites
+
+Add `site_connected_room/1` through the existing Plan tool. A bounded search
+selects the first room origin whose complete furnishing, provisioning and
+entrance-access plan can be prepared, retaining the exact chosen source for
+later Commit, continuation and recovery. Failed trials publish no pending plan;
+absolute route, Workshop and resource choices stay fixed. Source scans and
+compiler attempts are bounded across the full domain. Five component and two
+public workflow/recovery regressions accompany the closed schema. Python schema
+validation and scoped latest-nightly formatting pass; Rust execution is pending.
+
 ## Unreleased — Query citizen positions, professions and basic status
 
 Add `fortress_query(mode: "citizen_details")` for bounded, source-bound pages

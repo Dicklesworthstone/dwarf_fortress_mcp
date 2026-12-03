@@ -11,6 +11,9 @@ use dfmcp_world::{PredicateEvidence, PredicateTruth, Value, laboratory_fact_valu
 #[path = "connected_room_workforce_tests.rs"]
 mod workforce;
 
+#[path = "connected_room_siting_tests.rs"]
+mod siting;
+
 #[path = "connected_room_setup_staffing_tests.rs"]
 mod setup_staffing;
 
@@ -157,7 +160,10 @@ fn connect_external_entrance_to_every_bed_in_a_shared_dormitory() -> Result<()> 
     assert_eq!(route(&analysis)?.first(), Some(&request.entry));
     assert_eq!(route(&analysis)?.last(), Some(&MapCoord::new(2, 6, 10)));
     let (completed, _) = execute(source, &intent)?;
-    assert_eq!(request.semantic_goal_truth(&completed)?, PredicateTruth::True);
+    assert_eq!(
+        request.semantic_goal_truth(&completed)?,
+        PredicateTruth::True
+    );
     Ok(())
 }
 

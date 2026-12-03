@@ -31,6 +31,86 @@ the necessary workers to be already enabled. See
 [LAB_SHARED_WORKFORCE.md](LAB_SHARED_WORKFORCE.md#staff-a-complete-project) for
 the complete setup policy. The request below keeps the original default policy.
 
+## Find a feasible connected room site
+
+Use the additive `site_connected_room` version 1 blueprint when the room origin
+can move within a small bounded search. The nested `room` is a complete ordinary
+`connected_room` request; `origin_grid` gives the width and height of possible
+origins, with a product from one through sixteen:
+
+```json
+{
+  "template": "site_connected_room",
+  "version": 1,
+  "origin_grid": [3, 2],
+  "room": {
+    "template": "connected_room",
+    "room": {
+      "template": "provisioned_room",
+      "layout": {
+        "template": "dormitory",
+        "origin": [2, 6, 10],
+        "bed_count": 2,
+        "columns": 2
+      }
+    },
+    "access": {
+      "entry": [0, 2, 10],
+      "region": {"min": [0, 0, 10], "max": [12, 12, 10]}
+    }
+  }
+}
+```
+
+Pass the object as the existing Plan tool's `blueprint` JSON string. The
+decoded grammar is published in
+[`lab_connected_room_site.schema.json`](../schemas/lab_connected_room_site.schema.json).
+All current room layouts, paired-stair generations, resource-acquisition
+permissions and staged-room generations retain their ordinary interpretation.
+
+The first origin must satisfy the nested request's geometry contract. Search
+then tries `origin + [dx, dy, 0]` with increasing `dy`, then increasing `dx`.
+Only the layout moves. The entrance, routing region, explicitly selected
+workshop locations, setup permissions and resource policy remain absolute.
+Later origins outside that same routing region are skipped. A room candidate
+must pass ordinary complete connected-room compilation and plan preparation:
+inventory, staffing, excavation, hazards, occupancy, current authority and its
+modeled entrance route all still matter. Resource and staged sources retain
+their downstream room/access preflight before a harvest or production stage
+can qualify.
+
+Selection uses `first_feasible_y_x_v1`. It does not compare every candidate's
+cost or claim a global optimum. The ordinary connector solver still applies its
+declared minimum-mining policy inside each candidate. The response uses
+`dfmcp.connected-room-site/1` and reports the selected offset and origin,
+candidate count, examined prefix, whether the full domain was exhausted, and
+the complete canonical `room_site.selected_room`. Unexamined alternatives
+remain outside the result.
+
+Before trying any candidate, the owner reserves full source record, byte and
+structural work for every possible candidate plus ordinary source admission.
+All attempts share one request wall deadline, with cancellation and authority
+checks at candidate boundaries. At most sixteen ordinary compiler attempts
+can occur. Their connected-access work is bounded by sixteen times the
+existing 12,000,000-unit per-attempt bound, or 192,000,000 units at the maximum
+domain. The response names this limit
+`maximum_connected_access_structural_work`; it covers the connected-access
+accounting domain. Nested room/production compilation, plan preparation,
+forecasting and complete response publication retain their own bounds.
+A budget, cancellation, capability or internal failure stops the whole search;
+it cannot be treated as an ordinary unsuitable site.
+
+Success seals only the chosen ordinary `connected_room` source. Review the
+complete returned steps and separately Commit its plan digest. Later stale
+review, durable recovery and `continue_goal` retain that chosen layout,
+entrance, region and permissions; they never run this search again or silently
+move the original room. Search and rejected candidates create no effects.
+No pending plan is replaced until the complete winning review and Agent Turn
+fit the response budget. A failed search or publication preserves prior work.
+
+The existing `site_provisioned_room` request keeps its original behavior and
+minimum-excavation ranking for rooms without an entrance requirement.
+
 ## Connect rooms across levels
 
 Open `scenario: "starter_fortress_multilevel"` for a built-in world with the finite

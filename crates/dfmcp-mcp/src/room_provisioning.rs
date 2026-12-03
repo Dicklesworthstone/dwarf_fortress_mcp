@@ -309,6 +309,31 @@ pub(crate) fn is_provisioned_room(raw: &str) -> bool {
 }
 
 impl ProvisionedRoomRequest {
+    /// Move only the layout for an explicit bounded site search. Absolute
+    /// workshop sites and the retained resource and staffing policies stay fixed.
+    pub(crate) fn shifted_for_siting(&self, dx: u8, dy: u8) -> Result<Self> {
+        let mut room = self.clone();
+        let origin = match &mut room.layout {
+            RoomLayout::BedroomCluster { origin, .. }
+            | RoomLayout::OfficeCluster { origin, .. }
+            | RoomLayout::Dormitory { origin, .. }
+            | RoomLayout::DiningPairs { origin, .. }
+            | RoomLayout::DiningHall { origin, .. } => origin,
+        };
+        origin[0] = origin[0]
+            .checked_add(i32::from(dx))
+            .ok_or_else(|| bounds("site x overflow"))?;
+        origin[1] = origin[1]
+            .checked_add(i32::from(dy))
+            .ok_or_else(|| bounds("site y overflow"))?;
+        Ok(room)
+    }
+
+    pub(crate) fn siting_origin(&self) -> [i32; 3] {
+        let (origin, _) = self.layout.geometry();
+        [origin.x, origin.y, origin.z]
+    }
+
     /// New intake installs the compiler identity before retaining the source.
     pub(crate) fn parse_current(raw: &str) -> Result<Self> {
         Self::parse_inner(raw, true)

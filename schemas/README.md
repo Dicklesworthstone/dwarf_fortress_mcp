@@ -40,3 +40,12 @@ discovery and complete precommit publication are documented in
 [`LAB_CONDITION_WATCHES.md`](../docs/LAB_CONDITION_WATCHES.md). These operations
 add no native protocol, detached work, implicit clock control or durable watch
 claim.
+
+
+`lab_connected_room_site.schema.json` describes the decoded laboratory Plan
+blueprint `site_connected_room` version 1. It bounds the origin grid to sixteen
+candidates and retains the complete ordinary connected-room source. Selection,
+current authority, source and output budgets, separately reviewed effects and
+fixed-source continuation are described in
+[`LAB_CONNECTED_ROOM_ACCESS.md`](../docs/LAB_CONNECTED_ROOM_ACCESS.md#find-a-feasible-connected-room-site).
+The request adds no tool, native protocol or live compatibility claim.

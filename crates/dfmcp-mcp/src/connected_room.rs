@@ -107,6 +107,50 @@ pub(crate) fn is_connected_room(raw: &str) -> bool {
 }
 
 impl ConnectedRoomRequest {
+    /// Decode nested current request bytes without a Value round trip that
+    /// could erase duplicate permissions or planner markers.
+    pub(crate) fn deserialize_current<'de, D>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let Input {
+            template,
+            planner,
+            room: CurrentRoom(room),
+            access,
+        } = Input::<CurrentRoom>::deserialize(deserializer)?;
+        Self::from_input(
+            Input {
+                template,
+                planner,
+                room,
+                access,
+            },
+            true,
+        )
+        .map_err(serde::de::Error::custom)
+    }
+
+    /// Keep the exact entrance, routing domain and compiler generation while
+    /// moving only the original room layout within a bounded site search.
+    pub(crate) fn shifted_for_siting(&self, dx: u8, dy: u8) -> Result<Self> {
+        let mut candidate = self.clone();
+        candidate.room = self.room.shifted_for_siting(dx, dy)?;
+        let (layout, targets) = candidate.room.access_geometry()?;
+        candidate.validate_geometry(&layout, &targets)?;
+        Ok(candidate)
+    }
+
+    pub(crate) fn siting_origin(&self) -> [i32; 3] {
+        self.room.siting_origin()
+    }
+
+    pub(crate) const fn compiler_work_limit() -> u64 {
+        MAX_WORK
+    }
+
     pub(crate) fn parse_current(raw: &str) -> Result<Self> {
         Self::parse_inner(raw, true)
     }

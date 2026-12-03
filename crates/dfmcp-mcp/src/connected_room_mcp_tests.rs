@@ -756,3 +756,178 @@ fn excavation_only_connected_continuation_still_requires_review_after_anchor_cha
     assert_eq!(effects_before(&session)?, before);
     Ok(())
 }
+
+fn connected_site_request() -> Json {
+    let mut room = request();
+    room["room"]["layout"] = json!({
+        "template":"dormitory", "origin":[2,6,10], "bed_count":1, "columns":1
+    });
+    json!({
+        "template":"site_connected_room", "version":1,
+        "origin_grid":[3,1], "room":room
+    })
+}
+
+fn plan_connected_site(session: &str, request: &Json) -> TestResult<Json> {
+    parsed(&facade::fortress_plan(
+        Some(session.to_owned()),
+        None,
+        None,
+        None,
+        Some(request.to_string()),
+    ))
+}
+
+#[test]
+fn connected_room_siting_publishes_one_fixed_source_and_preserves_it_on_all_refusals() -> TestResult
+{
+    let _serial = serialized_durable_tests();
+    let session = open("964401", false, false)?;
+    let request = connected_site_request();
+    let before = effects_before(&session)?;
+    let selected = plan_connected_site(&session, &request)?;
+    assert_eq!(selected["ok"], true, "{selected}");
+    assert_eq!(selected["kind"], "site_connected_room");
+    assert_eq!(selected["schema"], "dfmcp.connected-room-site/1");
+    assert_eq!(selected["source_work"]["candidate_source_scans"], 3);
+    assert_eq!(selected["room_site"]["selected_origin"], json!([2, 6, 10]));
+    assert_eq!(selected["room_site"]["policy"], "first_feasible_y_x_v1");
+    assert_eq!(selected["next_step"]["tool"], "fortress.commit");
+    crate::sealed_plan_review::validate(&selected)?;
+    assert_eq!(effects_before(&session)?, before);
+    let chosen = selected["room_site"]["selected_room"].clone();
+    let digest = identity(&selected, "plan_digest")?;
+    let original_budget = in_session(&session, |guard| Ok(guard.budget))?;
+    let records = in_session(&session, |guard| {
+        let graph = &guard.adapter.snapshot().graph;
+        Ok(graph.entities.len() + graph.edges.len() + graph.chunks.len() + graph.events.len())
+    })?;
+    for refusal in 0..3 {
+        let mut attempted = request.clone();
+        match refusal {
+            0 => attempted["room"]["access"]["entry"] = json!([12, 12, 10]),
+            1 => in_session(&session, |guard| {
+                // One source fits, but the prepaid three-candidate domain does not.
+                guard.budget.max_entities = u32::try_from(records)
+                    .map_err(|_| fixture_error("fixture record count overflow"))?;
+                Ok(())
+            })?,
+            _ => in_session(&session, |guard| {
+                guard.budget.max_output_tokens = 128;
+                Ok(())
+            })?,
+        }
+        let refused = plan_connected_site(&session, &attempted)?;
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(
+            refused["error"]["code"],
+            if refusal == 0 {
+                "preconditions_failed"
+            } else {
+                "budget_exceeded"
+            },
+            "{refused}"
+        );
+        in_session(&session, |guard| {
+            let pending = guard
+                .pending
+                .as_ref()
+                .ok_or_else(|| fixture_error("refused room search lost the pending plan"))?;
+            assert_eq!(pending.digest, digest);
+            let PlanSource::ConnectedRoom { raw, .. } = &pending.source else {
+                return Err(fixture_error(
+                    "room site did not retain connected source custody",
+                ));
+            };
+            assert_eq!(*raw, chosen.to_string());
+            let durable = pending.source.durable();
+            assert_eq!(
+                PlanSource::from_durable(&durable)
+                    .compile(IntentId::new(994), guard.adapter.snapshot())?,
+                pending
+                    .source
+                    .compile(IntentId::new(994), guard.adapter.snapshot())?
+            );
+            guard.budget = original_budget;
+            Ok(())
+        })?;
+        assert_eq!(effects_before(&session)?, before);
+    }
+    commit_ok(&session, &selected)?;
+    wait(&session, 1_000)?;
+    let finished = goal(&session, &digest)?;
+    assert_eq!(finished["predicate_truth"], "true", "{finished}");
+    assert_eq!(finished["physical_quiescent"], true);
+    assert_eq!(finished["original_source"]["request"], chosen);
+    Ok(())
+}
+
+#[test]
+fn connected_room_siting_retains_the_chosen_site_through_durable_access_repair() -> TestResult {
+    let _serial = serialized_durable_tests();
+    let directory = StateDir::new();
+    let session = open("964402", false, true)?;
+    let selected = plan_connected_site(&session, &connected_site_request())?;
+    assert_eq!(selected["ok"], true, "{selected}");
+    let chosen = selected["room_site"]["selected_room"].clone();
+    let root = identity(&selected, "plan_digest")?;
+    commit_ok(&session, &selected)?;
+    wait(&session, 1_000)?;
+    let history = goal(&session, &root)?;
+    assert_eq!(history["predicate_truth"], "true", "{history}");
+    in_session(&session, |guard| {
+        let mut snapshot = guard.adapter.snapshot().clone();
+        for x in 0..=12 {
+            snapshot.set_tile_code(
+                dfmcp_core::MapCoord::new(x, 3, 10),
+                dfmcp_world::tile_codes::SOLID_WALL,
+            )?;
+        }
+        snapshot.cursor = snapshot
+            .cursor
+            .checked_next()
+            .ok_or_else(|| fixture_error("cursor exhausted"))?;
+        snapshot.refresh_hash();
+        guard.adapter.inject_snapshot(snapshot)?;
+        persist_durable_head(guard);
+        durability_gate(guard)
+    })?;
+    simulate_durable_restart(Some(directory.0.clone()));
+    let session = open("964402", false, true)?;
+    let recovered = goal(&session, &root)?;
+    assert_eq!(recovered["predicate_truth"], "false", "{recovered}");
+    assert_history_unchanged(&history, &recovered);
+    let repair = continuation(&session, &root)?;
+    assert_eq!(repair["ok"], true, "{repair}");
+    in_session(&session, |guard| {
+        let pending = guard
+            .pending
+            .as_ref()
+            .ok_or_else(|| fixture_error("selected room lost its repair"))?;
+        let PlanSource::ConnectedRoomContinuation { raw, .. } = &pending.source else {
+            return Err(fixture_error("selected room lost continuation custody"));
+        };
+        let envelope: Json = serde_json::from_str(raw)
+            .map_err(|_| fixture_error("bad connected continuation source"))?;
+        assert_eq!(envelope["connected_room"], chosen);
+        assert!(
+            pending
+                .plan
+                .steps
+                .iter()
+                .all(|step| { matches!(step.action, Action::DesignateDig { .. }) })
+        );
+        Ok(())
+    })?;
+    let child = identity(&repair, "plan_digest")?;
+    commit_ok(&session, &repair)?;
+    wait(&session, 1_000)?;
+    let completed = goal(&session, &child)?;
+    assert_eq!(completed["predicate_truth"], "true", "{completed}");
+    assert_eq!(
+        completed["original_source"]["request"]["connected_room"],
+        chosen
+    );
+    assert_history_unchanged(&history, &goal(&session, &root)?);
+    Ok(())
+}
