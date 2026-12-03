@@ -54,15 +54,18 @@ flush, sync and truncate paths explicitly refuse use.
 ## Inspect retained facts
 
 The usual `summary`, `citizens`, `jobs`, `buildings`, `items`, and `tiles` query modes inspect the
-latest retained observation. The `schema` mode exposes the archive-only query contract: ten stateless
-analysis variants plus `history` and `historical_query`. Watch and baseline operations are not
-advertised or routed.
+latest retained observation. The `schema` mode exposes the archive-only query contract, including
+nineteen stateless analysis variants and the exact history selectors. Watch and baseline
+operations are not advertised or routed.
 
 Structured archived queries support:
 
 - entity selection/inspection, graph traversal/dependencies, aggregates and search;
 - bounded terrain routes and route-aware inventory allocation;
-- workforce candidates and simultaneous capacity planning.
+- workforce candidates and simultaneous capacity planning;
+- production diagnosis, conservative inventory quantities, portfolios and conditions;
+- multi-stage `production_chain` models and `production_chain_compare` alternatives;
+- observed map connectivity and citizen welfare.
 
 These are the existing query/analysis engines, not a second implementation of their algorithms.
 Workforce plans remain model-only: no labor assignments, reservations or native eligibility proof
@@ -126,6 +129,15 @@ Returned inventory/workforce `route_query` drill-downs are rewritten as exact-re
 queries. Following one cannot silently switch to the newest archived terrain. The runtime checks
 that the replacement wrapper fits the already reserved row space. Ordinary query continuations
 retain the underlying engine's snapshot/query binding.
+
+Production chains and comparisons use the entire selected capture's conservative
+stock and generation history. The response separates observed eligible quantities
+from caller-declared transformations and modeled future balances. A shortage or
+feasible alternative remains conditional on that archived basis; it never grants
+planning, reservation or mutation authority. The same models can be inspected
+against another record in a separate query to explain why material feasibility
+changed. Retain the selected record and digest when continuing `pc1` pages or
+drilling into a comparison candidate through `production_chain`.
 
 ## Boundaries that remain closed
 

@@ -105,9 +105,35 @@ do not. Single-chain and comparison cursors cannot substitute for one another.
 Current Query authority, source fencing and optional observation-journal custody
 are checked by the existing spatial production wrapper. No extra native capture,
 watch registration, watch sample, checkpoint or game effect is performed. The
-comparison is currently exposed in live spatial/1.8 sessions, not the fixed
-archive-only or historical-query whitelists. No top-level tool, native protocol,
-dependency, compatibility registry or production runner is widened.
+comparison is exposed in current spatial/1.8 sessions, exact historical queries
+and archive-only sessions. Every alternative uses the same selected complete
+record. No top-level tool, native protocol, dependency, compatibility registry
+or production runner is widened.
+
+## Compare alternatives against an exact retained capture
+
+Use `history` to choose a record and digest, then put the complete
+`production_chain_compare` query inside `historical_query.query`. The response
+retains the old stock and its exact source-bound candidate models even when
+current inventory has changed or the live bridge is fenced. Archive-only recovery
+can compare at the latest retained record directly or select an older record with
+the same wrapper.
+
+The result's feasible candidates and deficit frontier describe that historical
+stock and the declared models. Historical feasibility does not establish current
+stock, native readiness or permission to execute. Current Query authority and
+private journal custody are checked independently of the chosen record; older
+observations cannot revive expired or exhausted grants. Live sessions retain their
+current watch evidence without sampling watches against old stock.
+
+Pagination preserves the outer record and digest and places the `pc1`
+continuation inside the comparison query. All alternatives, including off-page
+ones, remain bound to the selected source and shared budget. Another record,
+changed recipe or different session invalidates that token. A later live
+observation does not alter an unchanged historical comparison. For detailed
+steps of one candidate, place its equivalent `production_chain` query in a
+historical wrapper with the same record and digest; its model identity is
+preserved.
 
 ## Validation evidence
 

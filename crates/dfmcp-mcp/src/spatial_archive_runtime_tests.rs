@@ -490,6 +490,8 @@ fn archive_schema_advertises_read_variants_including_job_progress() -> Result<()
         "inventory_plan",
         "item_quantity",
         "production_portfolio",
+        "production_chain",
+        "production_chain_compare",
         "condition_evaluation",
         "citizen_welfare",
     ] {
@@ -503,7 +505,7 @@ fn archive_schema_advertises_read_variants_including_job_progress() -> Result<()
         result["query_schema"]["$defs"]["archive_stateless"]["oneOf"]
             .as_array()
             .map(Vec::len),
-        Some(17)
+        Some(19)
     );
     for variant in variants {
         assert_ne!(variant["properties"]["kind"]["const"], "watch");

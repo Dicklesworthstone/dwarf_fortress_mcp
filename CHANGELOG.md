@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — Analyze historical production chains and alternatives
+
+Expose `production_chain` and `production_chain_compare` through exact retained
+spatial/1.8 observations and archive-only recovery. Agents can reconstruct a
+material shortage or compare declared recipes against the stock that actually
+existed at a selected capture, including after restart, without a native read,
+watch sample, prepared plan or game effect. Current Query authority, journal
+custody, conservative supply semantics and source-bound pagination remain in
+force. Four public-handler/private-journal regressions and expanded archive
+schema checks are added; their Rust execution remains unverified after loss of
+the execution host.
+
 ## Unreleased — Plan available furniture stock
 
 The Rust production adapter now sizes and proves explicit furniture availability

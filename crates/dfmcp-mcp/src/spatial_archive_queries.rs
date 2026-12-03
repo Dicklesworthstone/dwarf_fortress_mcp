@@ -3,7 +3,7 @@
 //! Historical monitor replay is request-owned analysis, not a live watch sample.
 use super::*;
 
-const READ_KINDS: [&str; 17] = [
+const READ_KINDS: [&str; 19] = [
     "entities",
     "inspect",
     "traverse",
@@ -18,6 +18,8 @@ const READ_KINDS: [&str; 17] = [
     "inventory_plan",
     "item_quantity",
     "production_portfolio",
+    "production_chain",
+    "production_chain_compare",
     "condition_evaluation",
     "map_connectivity",
     "citizen_welfare",

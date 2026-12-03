@@ -1,7 +1,7 @@
 //! End-to-end subquery dispatch, using the parent harness's injected source.
 use super::*;
 
-fn comparison() -> Value {
+pub(super) fn comparison() -> Value {
     let recipe = |yield_units| {
         json!({"output":"product","output_batch_size":yield_units,
         "inputs":[{"resource":"raw","units":1}],"job_token":"DeclaredProduct",

@@ -93,12 +93,42 @@ section, query policy and work allowance. Page width may change, but changed
 captures or model semantics require restarting. Equivalent normalized declarations
 retain model identity. An optional `expected_anchor` rejects stale requests.
 
-This initial dispatcher increment supports current coherent spatial/1.8 sessions.
-It does not widen archive whitelists. A fenced live source is refused. Querying
-neither acquires another native capture nor registers, evaluates or checkpoints a
-watch. Existing current-authority and optional observation-journal custody checks
-remain in the wrapper. No top-level MCP tool, dependency, bridge wire format,
-production runner or compatibility entry is added.
+The query supports current coherent spatial/1.8 sessions, exact retained
+observations through `historical_query`, and archive-only recovery sessions.
+Current-source queries refuse a fenced live source; historical queries may still
+use an independently verified retained record. Querying neither acquires another
+native capture nor registers, evaluates or checkpoints a watch. Current authority,
+journal custody, source limits and complete output bounds remain enforced. No
+top-level MCP tool, dependency, bridge wire format, production runner or
+compatibility entry is added.
+
+## Reconstruct a past production decision
+
+List `history` and choose a returned `record` and `record_digest`. Place the
+complete `production_chain` query object inside `historical_query.query`. The
+selected record supplies the entire stock, item identities, generation history
+and source digest; later live inventory cannot enter the calculation. The response
+carries the selected anchor and journal identity, historical coverage and no claim
+of current freshness. A live session separately identifies its current anchor and
+retains its current watch evidence without sampling those watches.
+
+The outer optional `expected_anchor` still names the current session anchor.
+The record and digest select the older analysis basis. Query permission is checked
+at the current anchor before replay, so an old capture cannot revive an expired
+or exhausted grant. Replay does not replace the session's latest world.
+
+Continue a historical page by retaining the same record and digest and placing
+the returned `pc1` token in the inner production query. The token remains bound
+to that session, selected capture, normalized model, section and work allowance.
+A later current observation does not invalidate an unchanged historical page.
+Switching records, changing the model or reopening a new session requires starting
+its pagination again.
+
+An [archive-only session](SPATIAL_ARCHIVE_RECOVERY.md) accepts the same query
+directly against its latest retained record or inside `historical_query` for an
+older one. Both paths use the same compiler and conservative stock rules. They
+keep `plan_created`, `reservation_created`, `commit_compatible`,
+`mutation_dispatched` and `completion_proven` false.
 
 ## Evidence
 

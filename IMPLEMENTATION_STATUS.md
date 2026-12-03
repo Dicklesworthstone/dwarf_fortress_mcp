@@ -1,5 +1,23 @@
 # Implementation Status
 
+## Unreleased — Replay production chains from exact historical stock
+
+The existing `production_chain` and `production_chain_compare` engines now run
+through spatial/1.8 historical queries and offline archive sessions. Selected
+record stock and generation history remain separate from current session
+authority and current watch evidence. The archive schema advertises both query
+kinds among its nineteen stateless variants.
+
+Four actual-handler/private-journal regression scenarios cover changed stock,
+reopening, source/model/session-bound pages, authority expiry and refusal paths.
+They are authored and independently source-reviewed; Rust compilation, execution
+and formatting remain unverified because the execution host became unavailable.
+Uploaded source was read back byte-for-byte. No native, live, full-workspace or
+admission qualification is claimed. Owning bead:
+`df-production-chain-history-r8p`. See
+[production-chain queries](docs/PRODUCTION_CHAIN_QUERY.md) and
+[comparison queries](docs/PRODUCTION_CHAIN_COMPARISON.md).
+
 ## Unreleased — Qualify available furniture stock
 
 An explicit source-qualified policy excludes unavailable furniture from finite

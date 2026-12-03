@@ -11,7 +11,7 @@ use dfmcp_core::Digest32;
 use std::path::{Path, PathBuf};
 
 pub(super) type Journal = SpatialCitizenJournal<PrivateJournalFile>;
-const STATELESS: [&str; 15] = [
+const STATELESS: [&str; 17] = [
     "entities",
     "inspect",
     "traverse",
@@ -24,6 +24,8 @@ const STATELESS: [&str; 15] = [
     "inventory_plan",
     "item_quantity",
     "production_portfolio",
+    "production_chain",
+    "production_chain_compare",
     "condition_evaluation",
     "map_connectivity",
     "citizen_welfare",
