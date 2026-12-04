@@ -9,5 +9,6 @@ after budget or authority failure. Version one preserves first-feasible
 selection. Both connected-site versions retain pending-plan orientation.
 
 The closed schema, discovery text, workflow documentation and regression source
-cover both versions, same-level access and stairs. Four schema tests pass;
-Rust execution remains unverified after host failures.
+cover both versions, same-level access and stairs. Four schema tests and all eleven focused Rust cases pass. The corrected route
+regression explicitly checks the detour around reserved room floor. Full MCP
+facade, native and live-game qualification remains open.

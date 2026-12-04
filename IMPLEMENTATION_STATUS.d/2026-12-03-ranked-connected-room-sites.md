@@ -21,13 +21,27 @@ now retain their pending-plan orientation through the agent facade.
 
 ## Validation scope
 
-Four Python schema tests pass, including 648 bounded grid/version combinations.
-Scoped latest-nightly Rust formatting and whitespace checks pass for all
-modified feature files. Regression source covers ordinary execution, version-one parity,
-route/y/x ties, overlapping excavation, paired stairs, resource-stage complete
-costs, late hard/budget failures, corrupted cost inputs and public recovery.
+The final focused Rust component passes **11/11 tests**, with zero ignored or
+filtered cases, against the current repository's production source bodies.
+It uses the real core/world/intent/laboratory crates, complete unchanged
+adapter API, and actual room/compiler/helper bodies. The wrapper disables unrelated test
+registrations and excludes native adapter families. Production source hashes were
+compared with `8db9f53` after the concurrent upstream changes were incorporated.
 
-Rust compilation/test execution remains unverified: repeated execution-host
-disconnections interrupted the bounded component while compiling dependencies.
-No full workspace, native SDK, live-game or production-admission result is
-claimed. The facade regression is authored and formatted but unexecuted. See `docs/LAB_CONNECTED_ROOM_ACCESS.md`.
+An initial run passed ten cases and exposed a mistaken straight-line route
+expectation in the eleventh. The legal entrance approach must detour around
+reserved room floor. The corrected regression asserts all three candidate
+route lengths (12, 11 and 10 edges), exact endpoints and no reserved-floor
+crossing before the entrance; the complete suite then passed.
+
+The executed cases cover ordinary selected-goal execution, version-one parity,
+route/y/x ties, overlapping excavation, paired stairs, resource-stage complete
+costs, late hard/budget failures and corrupted cost inputs. Four Python schema
+tests also pass, including 648 bounded grid/version combinations. Scoped
+latest-nightly formatting and whitespace checks pass.
+
+The two public lifecycle/recovery regressions and facade orientation regression
+are authored and formatted but unexecuted. This focused component excludes full
+MCP transport/presentation and native runtime/SDK behavior; no full workspace,
+live-game or production-admission result is claimed. See
+`docs/LAB_CONNECTED_ROOM_ACCESS.md`.

@@ -355,13 +355,30 @@ fn ranked_connected_room_siting_breaks_ties_by_route_then_y_then_x() -> Result<(
     let mut raw = ranked_value();
     raw["room"]["access"]["entry"] = json!([12, 6, 10]);
     let request = ConnectedRequest::parse(&raw.to_string())?;
-    let (_, report) = request.select_ranked(
+    let ((_, analysis, _), report) = request.select_ranked(
         &snapshot,
         || Ok(()),
         |candidate| ranked_prepare(candidate, &snapshot),
     )?;
     assert_eq!(report["selected_origin"], json!([4, 6, 10]));
-    assert_eq!(report["selected_cost"]["route_edges"], 8);
+    // Only the room entrance may join the external access route. The direct
+    // eight-edge approach from the east crosses reserved room floor [5,6,10],
+    // so the shortest eligible path goes one row north and back: ten edges.
+    // Every candidate has this detour; the later x origin still wins on length.
+    for (index, edges) in [12, 11, 10].into_iter().enumerate() {
+        assert_eq!(report["candidate_costs"][index]["route_edges"], edges);
+    }
+    let path = route(&analysis)?;
+    let reserved = MapCuboid::new(MapCoord::new(4, 6, 10), MapCoord::new(5, 7, 10))?;
+    assert_eq!(path.len(), 11);
+    assert_eq!(path.first(), Some(&MapCoord::new(12, 6, 10)));
+    assert_eq!(path.last(), Some(&MapCoord::new(4, 6, 10)));
+    assert!(
+        path[..path.len() - 1]
+            .iter()
+            .all(|at| !reserved.contains(*at))
+    );
+    assert_eq!(report["selected_cost"]["route_edges"], 10);
     assert_eq!(report["selected_cost"]["new_excavation_tiles"], 0);
     raw = ranked_value();
     raw["origin_grid"] = json!([2, 2]);

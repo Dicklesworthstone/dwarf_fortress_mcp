@@ -11,4 +11,6 @@ Available portfolio archives use separate `Inventory targets/3` and `/4`
 identities. Reject unsupported doors, mixed-policy assessments, substituted
 checkpoint semantics and missing independent source qualification, including
 empty censuses. Add regression source and public request/contract documentation;
-new Rust execution remains unverified after host failures.
+the focused compiler/archive/watch component and its 51 test functions pass
+type-checking. Stock test execution and full native/MCP qualification remain
+open.

@@ -24,11 +24,27 @@ meaning. Fixed native-resource project goals retain and check the policy;
 recommended child requests, compact summaries and current proof preserve
 `inventory_semantics`. Mixed-policy or unsupported door requests refuse.
 
-Regression source exercises closed parsing, legacy serialization, mismatched
-assessment rejection, both labor paths, archive markers, complete-parent
-minima, independent source grants, no-work checkpoint recovery and presentation
-proof withdrawal. All modified request, runtime, binding, presentation and test sources pass
-latest-nightly formatting; independent source review found no blocking defect. Rust execution remains unverified after repeated execution-host
-failures; this is not full MCP/workspace, native SDK, live-game or production
-admission. Final evidence will be recorded if focused execution completes.
+## Validation scope
+
+The focused stock compiler/archive/watch component passes **cargo check
+--tests**, including all **51 registered test functions**. Nine new cases cover
+closed request parsing, immutable policy matching, exact source grants,
+both labor paths, original archive identities, complete-parent minima and
+no-work checkpoint recovery. These tests are type-checked, not executed.
+
+The final check uses real core/world/intent and the full actual adapter.
+Dependency production files were refreshed after the concurrent upstream
+capacity changes; the final check passed in 36 seconds. Included production
+bodies match `8db9f53`; the two new test-source copies differ only by later
+formatting and trailing commas, with unchanged assertions and fixtures.
+
+The component includes request compilers, scalar/portfolio bindings,
+source acceptance, fixed project goals and no-work checkpoint owners. It
+excludes full runtime transport/acquisition/dispatch, MCP server registration
+and public presentation. The three added presentation regressions are authored
+and formatted but unexecuted. This is not a full MCP/workspace build, native
+SDK execution, a live-game campaign or production admission.
+
+All modified source and regression files pass scoped latest-nightly formatting
+and whitespace checks. Independent source review found no blocking defect.
 See `docs/AVAILABLE_FURNITURE_STOCK.md`.
