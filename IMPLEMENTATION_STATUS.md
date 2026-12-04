@@ -1,5 +1,24 @@
 # Implementation Status
 
+## Unreleased — Respect declared production capacity
+
+Production portfolios can now constrain complete task sets by up to eight
+declared shared-capacity groups, including overlapping groups and unavailable
+capacity. Worker, material, site and protected-reserve feasibility still apply
+jointly. Canonical requests and continuations retain every constraint, and
+higher-ranked rejected alternatives carry exact capacity or allocation
+evidence. Empty groups preserve the legacy model.
+
+All 21 actual-source selector tests passed on latest nightly, including
+1,792 new independent capacity/resource oracle cases. The portfolio schema
+passes 135 cases and the existing site schema passes 60 cases with 120
+direct/enveloped checks. Adapter and MCP regression tests are authored;
+their execution remains pending after the full MCP dependency build was
+killed and the execution host disconnected. No full-workspace, native,
+live or admission qualification is claimed. Owning bead:
+`df-production-preplan-inspection-7hd`. See
+[declared capacity groups](docs/PRODUCTION_CAPACITY_GROUPS.md).
+
 ## Unreleased — Find complete entrance-connected room sites
 
 The existing Plan tool accepts `site_connected_room/1` to choose a complete

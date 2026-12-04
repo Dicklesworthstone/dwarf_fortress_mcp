@@ -13,7 +13,23 @@ pub use sites::{MULTISITE_POLICY, ProductionSites};
 
 pub const PORTFOLIO_POLICY: &str = "joint-complete-tasks-common-origin/1";
 pub const RESERVE_POLICY: &str = "joint-complete-tasks-distinct-protected-reserves/1";
+pub const CAPACITY_POLICY: &str = "joint-complete-tasks-declared-capacity-groups/1";
 pub const MAX_RESERVE_POOLS: usize = 8;
+
+/// Declared simultaneous-task capacity. The key is a model label, not a native
+/// workshop handle. It cannot prove readiness, reserve capacity or authorize work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskCapacityGroup {
+    pub key: String,
+    pub capacity: u8,
+    pub tasks: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+pub struct PortfolioConstraints<'a> {
+    pub task_sites: &'a BTreeMap<String, [u32; 3]>,
+    pub capacity_groups: &'a [TaskCapacityGroup],
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProductionTask {
@@ -31,6 +47,8 @@ pub struct ProductionTask {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProductionPortfolio {
     pub tasks: Vec<ProductionTask>,
+    /// Canonical groups, in key order, each with distinct sorted member keys.
+    pub capacity_groups: Vec<TaskCapacityGroup>,
     /// Required, distinct stock pools. Support assignments do not consume them
     /// and do not establish actual reservations or global inventory thresholds.
     pub reserves: Vec<MaterialDemand>,
@@ -162,6 +180,49 @@ fn normalize_tasks(input: &[ProductionTask]) -> Result<Vec<ProductionTask>> {
     Ok(tasks)
 }
 
+fn normalize_capacity_groups(
+    input: &[TaskCapacityGroup],
+    tasks: &[ProductionTask],
+) -> Result<Vec<TaskCapacityGroup>> {
+    if input.len() > selection::MAX_CAPACITY_GROUPS {
+        return Err(exhausted(
+            "production permits at most eight capacity groups",
+        ));
+    }
+    for group in input {
+        if group.key.is_empty()
+            || group.key.len() > 32
+            || !group
+                .key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            || usize::from(group.capacity) > selection::MAX_TASKS
+            || group.tasks.is_empty()
+            || group.tasks.len() > selection::MAX_TASKS
+            || group
+                .tasks
+                .iter()
+                .any(|key| !tasks.iter().any(|task| &task.key == key))
+        {
+            return Err(invalid(
+                "invalid capacity group key, capacity or task membership",
+            ));
+        }
+    }
+    let mut groups = input.to_vec();
+    groups.sort_by(|a, b| a.key.cmp(&b.key));
+    if groups.windows(2).any(|pair| pair[0].key == pair[1].key) {
+        return Err(invalid("duplicate capacity group key"));
+    }
+    for group in &mut groups {
+        group.tasks.sort();
+        if group.tasks.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(invalid("duplicate task membership in capacity group"));
+        }
+    }
+    Ok(groups)
+}
+
 /// Preserve the original no-reserve API and allocation semantics.
 pub fn plan(
     state: &LiveSpatialCitizenState,
@@ -208,14 +269,43 @@ pub fn plan_at_sites(
     task_sites: &BTreeMap<String, [u32; 3]>,
     maximum_work: u64,
 ) -> Result<ProductionPortfolio> {
+    plan_with_constraints(
+        state,
+        context,
+        origin,
+        requested,
+        requested_reserves,
+        PortfolioConstraints {
+            task_sites,
+            capacity_groups: &[],
+        },
+        maximum_work,
+    )
+}
+
+/// Jointly respect declared capacity groups, site-qualified resource eligibility
+/// and hard reserves. Existing entry points preserve their exact empty-group model.
+pub fn plan_with_constraints(
+    state: &LiveSpatialCitizenState,
+    context: &OperationContext,
+    origin: [u32; 3],
+    requested: &[ProductionTask],
+    requested_reserves: &[MaterialDemand],
+    constraints: PortfolioConstraints<'_>,
+    maximum_work: u64,
+) -> Result<ProductionPortfolio> {
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     let mut work = Work::new(context, maximum_work)?;
     if requested_reserves.len() > MAX_RESERVE_POOLS {
         return Err(exhausted("production permits at most eight reserve pools"));
     }
     let tasks = normalize_tasks(requested)?;
+    let capacity_groups = normalize_capacity_groups(constraints.capacity_groups, &tasks)?;
+    for group in &capacity_groups {
+        work.charge(1 + group.tasks.len() as u64)?;
+    }
     let reserves = normalize_materials(requested_reserves)?;
-    let task_origins = sites::normalize(origin, &tasks, task_sites)?;
+    let task_origins = sites::normalize(origin, &tasks, constraints.task_sites)?;
     let total_materials = tasks.iter().map(|t| t.materials.len()).sum::<usize>() + reserves.len();
     if total_materials > flow::MAX_DEMANDS {
         return Err(exhausted(
@@ -326,10 +416,24 @@ pub fn plan_at_sites(
         })
         .collect();
     let timed = remaining_context(context, &mut work)?;
-    let selected = selection::select(&scores,
+    let groups: Vec<_> = capacity_groups
+        .iter()
+        .map(|group| selection::CapacityGroup {
+            key: group.key.clone(),
+            capacity: group.capacity,
+            task_mask: tasks.iter().enumerate().fold(0u16, |mask, (i, task)| {
+                if group.tasks.binary_search(&task.key).is_ok() {
+                    mask | (1u16 << i)
+                } else {
+                    mask
+                }
+            }),
+        })
+        .collect();
+    let selected = selection::select_with_capacity(&scores,
         selection::Model { supplies: &workers, demands: &worker_model, owners: &worker_owners },
         selection::Model { supplies: &sites.supplies, demands: &material_model, owners: &material_owners },
-        work.remaining(), Duration::from_millis(timed.budget.max_wall_millis)).map_err(|e| match e {
+        &groups, work.remaining(), Duration::from_millis(timed.budget.max_wall_millis)).map_err(|e| match e {
             flow::AllocationError::InvalidInput | flow::AllocationError::InvariantViolation => invariant("joint production model or certificate is inconsistent"),
             _ => exhausted("joint production planning exceeded work, time or arithmetic bounds; no partial optimum returned"),
         })?;
@@ -337,6 +441,7 @@ pub fn plan_at_sites(
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     Ok(ProductionPortfolio {
         tasks,
+        capacity_groups,
         reserves,
         workforce,
         inventory,

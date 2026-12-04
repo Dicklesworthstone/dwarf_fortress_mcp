@@ -22,10 +22,13 @@ then requires both resource domains to satisfy that same set completely. Workers
 have capacity one across the set, and each observed stack's units are shared
 across every selected task and material input without double-counting.
 
-The two resource universes are otherwise independent in this model. There is no
-worker-to-item carrying constraint, task dependency, workshop-capacity constraint,
-future output credit, duration or resource reservation. Those omissions are why
-this is a production allocation analysis, not native job readiness or a schedule.
+Optional [capacity groups](PRODUCTION_CAPACITY_GROUPS.md) add explicit hard limits
+on the number of selected tasks sharing a declared workshop, team or work area.
+These limits are assumptions supplied with the model, not observed native
+workshop capacities. The worker and material universes are otherwise independent.
+There is no worker-to-item carrying constraint, task dependency, future output
+credit, duration or resource reservation. Those omissions are why this is a
+production allocation analysis, not native job readiness or a schedule.
 
 ## Request
 
@@ -93,10 +96,11 @@ can beat one priority-3 task. With all priorities equal to one, the objective is
 the greatest number of complete tasks, not the greatest number of assigned units.
 No global skill-quality, travel-distance or completion-time optimum is claimed.
 
-For each ranked task set, the existing integral allocator checks workers and
-materials. The first set with both domains fully satisfied is selected. Every
-higher-ranked rejected set retains a checked Hall-deficient demand subset in at
-least one resource domain. If no nonempty set fits, all resources remain
+For each ranked task set, declared capacity groups are checked first and the
+existing integral allocator then checks workers and materials. The first set
+satisfying every group and both resource domains is selected. Every higher-ranked
+rejected set retains either an exact exceeded-group witness or a checked
+Hall-deficient demand subset in at least one resource domain. If no nonempty set fits, all resources remain
 unassigned and the empty selected set is reported explicitly.
 
 The response contains selected task keys/mask, selected priority, per-task worker

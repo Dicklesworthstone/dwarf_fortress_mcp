@@ -10,6 +10,9 @@ use dfmcp_core::{
 };
 use std::collections::BTreeSet;
 
+#[path = "support/production_capacity_integration.rs"]
+mod capacity_tests;
+
 fn setup(
     workers: u32,
     units: u32,

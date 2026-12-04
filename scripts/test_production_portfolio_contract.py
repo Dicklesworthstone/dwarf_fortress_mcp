@@ -83,6 +83,26 @@ def main() -> None:
     paired = copy.deepcopy(seed)
     paired['tasks'][0]['materials'][0].update(material_type=0, material_index=1)
     cases.append(('paired material identity', paired, True))
+    group = {'key': 'workshop', 'capacity': 1, 'tasks': ['wood']}
+    for value in [None, [], [group], [dict(group, capacity=0)],
+                  [dict(group, capacity=8)],
+                  [dict(group, key=f'g{i}') for i in range(8)]]:
+        changed(('capacity_groups',), value, True)
+    for value in [True, {}, [group] * 9]:
+        changed(('capacity_groups',), value, False)
+    for name, values in {
+        'key': ['', 'bad/key', 'a' * 33, None],
+        'capacity': [-1, 9, 1.5, None, True, '1'],
+        'tasks': [[], ['wood', 'wood'], ['wood'] * 9, [''], ['bad/key'],
+                  ['a' * 33], None, 'wood'],
+        'unknown': [True],
+    }.items():
+        for value in values:
+            changed(('capacity_groups',), [dict(group, **{name: value})], False)
+    for key in ['key', 'capacity', 'tasks']:
+        incomplete = dict(group)
+        del incomplete[key]
+        changed(('capacity_groups',), [incomplete], False)
     for label, query, expected in cases:
         actual = validator.is_valid(query)
         if actual != expected:

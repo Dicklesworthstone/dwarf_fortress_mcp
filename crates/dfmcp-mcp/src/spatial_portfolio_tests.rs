@@ -469,3 +469,6 @@ fn current_production_queries_refuse_changed_observation_journal_custody() -> Re
 
 #[path = "spatial_portfolio_reserve_tests.rs"]
 mod reserve_tests;
+
+#[path = "spatial_portfolio_capacity_tests.rs"]
+mod capacity_tests;

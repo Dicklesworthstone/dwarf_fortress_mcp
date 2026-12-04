@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "production_capacity_tests.rs"]
+mod capacity_tests;
+
 fn tasks(priorities: &[u32]) -> Vec<Task> {
     priorities
         .iter()

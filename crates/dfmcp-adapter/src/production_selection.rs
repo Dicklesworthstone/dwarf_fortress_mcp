@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, AllocationError>;
 pub const MAX_TASKS: usize = 8;
+pub const MAX_CAPACITY_GROUPS: usize = 8;
 /// Material-only owner marker. These demands are never optional task inputs.
 /// Each reserve pool requires distinct units, even when its selectors overlap.
 pub const RESERVE_OWNER: usize = usize::MAX;
@@ -17,6 +18,23 @@ pub const RESERVE_OWNER: usize = usize::MAX;
 pub struct Task {
     pub key: String,
     pub priority: u32,
+}
+/// A caller-declared simultaneous-task limit, not observed workshop capacity.
+/// Each selected member contributes one slot to every group containing it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapacityGroup {
+    pub key: String,
+    pub capacity: u8,
+    pub task_mask: u16,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapacityRejection {
+    /// Zero-based position among ALL higher-ranked rejected combinations.
+    pub rank: usize,
+    pub task_mask: u16,
+    /// First violated group in canonical key order.
+    pub group_index: usize,
+    pub required_slots: u8,
 }
 #[derive(Clone, Copy)]
 pub struct Model<'a> {
@@ -33,6 +51,8 @@ pub enum Domain {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rejection {
+    /// Zero-based position among ALL higher-ranked rejected combinations.
+    pub rank: usize,
     pub task_mask: u16,
     pub domain: Domain,
     /// Demand indices refer to the ORIGINAL model, not a remapped subset.
@@ -48,10 +68,13 @@ pub struct Selection {
     /// here means the hard reserves alone are infeasible: NO task set, including
     /// the empty one, is admissible. Partial reserve flow is diagnostic only.
     pub materials: Allocation,
-    /// One checked cut for EVERY combination ranked ahead of the selected set.
+    /// One checked cut for each resource-rejected combination ranked ahead of
+    /// the selected set. Together with capacity_rejected, ranks cover EVERY
+    /// higher-ranked set exactly once.
     /// If reserves alone fail, materials.shortage excludes all sets directly;
     /// rejected is empty and there is no feasible optimum to claim.
     pub rejected: Vec<Rejection>,
+    pub capacity_rejected: Vec<CapacityRejection>,
     pub flow_calls: u32,
     pub work_units: u64,
 }
@@ -179,7 +202,7 @@ fn subset(model: Model<'_>, mask: u16, budget: &mut Budget) -> Result<Allocation
     }
     Ok(out)
 }
-fn rejection(mask: u16, domain: Domain, allocation: &Allocation) -> Result<Rejection> {
+fn rejection(rank: usize, mask: u16, domain: Domain, allocation: &Allocation) -> Result<Rejection> {
     let shortage = allocation
         .shortage
         .clone()
@@ -188,6 +211,7 @@ fn rejection(mask: u16, domain: Domain, allocation: &Allocation) -> Result<Rejec
         return Err(AllocationError::InvariantViolation);
     }
     Ok(Rejection {
+        rank,
         task_mask: mask,
         domain,
         shortage,
@@ -207,6 +231,20 @@ pub fn select(
     maximum_work: u64,
     wall: Duration,
 ) -> Result<Selection> {
+    select_with_capacity(tasks, workers, materials, &[], maximum_work, wall)
+}
+
+/// Apply hard declared task-capacity groups before each subset's flow checks.
+/// Resource models are still fully validated before ANY subset is discarded.
+/// Empty groups preserve the original selection, operation counts and evidence.
+pub fn select_with_capacity(
+    tasks: &[Task],
+    workers: Model<'_>,
+    materials: Model<'_>,
+    groups: &[CapacityGroup],
+    maximum_work: u64,
+    wall: Duration,
+) -> Result<Selection> {
     if tasks.is_empty()
         || tasks.len() > MAX_TASKS
         || maximum_work == 0
@@ -219,6 +257,21 @@ pub fn select(
         if !valid_key(&task.key)
             || !(1..=1_000_000).contains(&task.priority)
             || (i > 0 && tasks[i - 1].key >= task.key)
+        {
+            return Err(AllocationError::InvalidInput);
+        }
+    }
+    if groups.len() > MAX_CAPACITY_GROUPS {
+        return Err(AllocationError::BudgetExceeded);
+    }
+    let all = (1u16 << tasks.len()) - 1;
+    for (i, group) in groups.iter().enumerate() {
+        if !valid_key(&group.key)
+            || group.key.len() > 32
+            || usize::from(group.capacity) > MAX_TASKS
+            || group.task_mask == 0
+            || group.task_mask & !all != 0
+            || (i > 0 && groups[i - 1].key >= group.key)
         {
             return Err(AllocationError::InvalidInput);
         }
@@ -252,11 +305,11 @@ pub fn select(
             workers: empty(workers.demands.len()),
             materials: reserve_only,
             rejected: Vec::new(),
+            capacity_rejected: Vec::new(),
             flow_calls: budget.calls,
             work_units: budget.used,
         });
     }
-    let all = (1u16 << tasks.len()) - 1;
     let mut ranked = Vec::with_capacity(usize::from(all));
     for mask in 1..=all {
         budget.charge(tasks.len() as u64 + 8)?;
@@ -272,8 +325,27 @@ pub fn select(
             .then_with(|| a.2.cmp(&b.2))
     });
     let mut rejected = Vec::new();
-    for (mask, priority, _) in ranked {
+    let mut capacity_rejected = Vec::new();
+    for (rank, (mask, priority, _)) in ranked.into_iter().enumerate() {
         budget.charge(1)?;
+        let mut exceeded = None;
+        for (group_index, group) in groups.iter().enumerate() {
+            budget.charge(1)?;
+            let required_slots = (mask & group.task_mask).count_ones() as u8;
+            if required_slots > group.capacity {
+                exceeded = Some(CapacityRejection {
+                    rank,
+                    task_mask: mask,
+                    group_index,
+                    required_slots,
+                });
+                break;
+            }
+        }
+        if let Some(reason) = exceeded {
+            capacity_rejected.push(reason);
+            continue;
+        }
         let worker_allocation = if mask == all {
             all_workers
                 .take()
@@ -282,7 +354,7 @@ pub fn select(
             subset(workers, mask, &mut budget)?
         };
         if worker_allocation.shortage.is_some() {
-            rejected.push(rejection(mask, Domain::Workers, &worker_allocation)?);
+            rejected.push(rejection(rank, mask, Domain::Workers, &worker_allocation)?);
             continue;
         }
         let material_allocation = if mask == all {
@@ -293,7 +365,12 @@ pub fn select(
             subset(materials, mask, &mut budget)?
         };
         if material_allocation.shortage.is_some() {
-            rejected.push(rejection(mask, Domain::Materials, &material_allocation)?);
+            rejected.push(rejection(
+                rank,
+                mask,
+                Domain::Materials,
+                &material_allocation,
+            )?);
             continue;
         }
         budget.charge(0)?;
@@ -303,6 +380,7 @@ pub fn select(
             workers: worker_allocation,
             materials: material_allocation,
             rejected,
+            capacity_rejected,
             flow_calls: budget.calls,
             work_units: budget.used,
         });
@@ -314,6 +392,7 @@ pub fn select(
         workers: empty(workers.demands.len()),
         materials: reserve_only,
         rejected,
+        capacity_rejected,
         flow_calls: budget.calls,
         work_units: budget.used,
     })

@@ -3,7 +3,7 @@
 use super::*;
 use dfmcp_adapter::operations_analysis::MaterialDemand;
 use dfmcp_adapter::workforce_analysis::portfolio::{
-    self as joint, ProductionPortfolio, ProductionTask,
+    self as joint, PortfolioConstraints, ProductionPortfolio, ProductionTask, TaskCapacityGroup,
 };
 use joint::selection::{Domain, RESERVE_OWNER};
 use std::collections::BTreeMap;
@@ -49,6 +49,22 @@ struct TaskInput {
     materials: Vec<MaterialInput>,
     origin: Option<[u32; 3]>,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CapacityInput {
+    key: String,
+    capacity: u8,
+    tasks: Vec<String>,
+}
+impl CapacityInput {
+    fn normalized(self) -> TaskCapacityGroup {
+        TaskCapacityGroup {
+            key: self.key,
+            capacity: self.capacity,
+            tasks: self.tasks,
+        }
+    }
+}
 impl TaskInput {
     fn normalized(self) -> ProductionTask {
         ProductionTask {
@@ -75,6 +91,7 @@ enum Request {
         quantity_unit: QuantityUnit,
         tasks: Vec<TaskInput>,
         reserves: Option<Vec<MaterialInput>>,
+        capacity_groups: Option<Vec<CapacityInput>>,
         limit: Option<u32>,
         continuation: Option<String>,
         max_work: Option<u64>,
@@ -102,6 +119,9 @@ fn material_json(d: &MaterialDemand) -> Value {
     json!({"key":d.key,"units":d.units,"item_types":d.item_types,"subtype":d.subtype,
         "material_type":d.material_type,"material_index":d.material_index})
 }
+fn capacity_json(group: &TaskCapacityGroup) -> Value {
+    json!({"key":group.key,"capacity":group.capacity,"tasks":group.tasks})
+}
 fn request_json(report: &ProductionPortfolio) -> Value {
     let tasks:Vec<_>=report.tasks.iter().enumerate().map(|(i,t)| {
         let mut task=json!({"key":t.key,"priority":t.priority,"workers":t.workers,"skill_key":t.skill_key,
@@ -121,6 +141,15 @@ fn request_json(report: &ProductionPortfolio) -> Value {
                 .reserves
                 .iter()
                 .map(material_json)
+                .collect::<Vec<_>>()
+        );
+    }
+    if !report.capacity_groups.is_empty() {
+        value["capacity_groups"] = json!(
+            report
+                .capacity_groups
+                .iter()
+                .map(capacity_json)
                 .collect::<Vec<_>>()
         );
     }
@@ -202,6 +231,54 @@ fn cut_json(report: &ProductionPortfolio, index: usize) -> Result<Value> {
     }
     Ok(value)
 }
+fn rejection_rows(report: &ProductionPortfolio) -> Result<Vec<Value>> {
+    let mut rows = report
+        .selection
+        .rejected
+        .iter()
+        .enumerate()
+        .map(|(index, rejection)| Ok((rejection.rank, cut_json(report, index)?)))
+        .collect::<Result<Vec<_>>>()?;
+    for rejection in &report.selection.capacity_rejected {
+        let group = report
+            .capacity_groups
+            .get(rejection.group_index)
+            .ok_or_else(|| invariant("capacity rejection lost its declared group"))?;
+        let selected = task_keys(report, rejection.task_mask);
+        let members: Vec<_> = selected
+            .iter()
+            .copied()
+            .filter(|key| group.tasks.iter().any(|member| member == key))
+            .collect();
+        if members.len() != usize::from(rejection.required_slots)
+            || rejection.required_slots <= group.capacity
+        {
+            return Err(invariant(
+                "capacity rejection does not prove an exceeded group",
+            ));
+        }
+        rows.push((rejection.rank, json!({
+            "row_kind":"rejected_combination", "task_mask":rejection.task_mask,
+            "task_keys":selected, "domain":"declared_capacity",
+            "group_key":group.key, "group_task_keys":group.tasks,
+            "selected_group_task_keys":members, "required_slots":rejection.required_slots,
+            "capacity":group.capacity, "excess_slots":rejection.required_slots - group.capacity,
+            "capacity_epistemic_state":"assumed", "native_capacity_proven":false,
+            "interpretation":"This combination exceeds an explicit modeled simultaneous-task limit. It does not prove native workshop capacity or reserve a slot."
+        })));
+    }
+    rows.sort_by_key(|(rank, _)| *rank);
+    if rows
+        .iter()
+        .enumerate()
+        .any(|(index, (rank, _))| index != *rank)
+    {
+        return Err(invariant(
+            "portfolio exclusions do not cover every higher-ranked set",
+        ));
+    }
+    Ok(rows.into_iter().map(|(_, row)| row).collect())
+}
 fn reserve_shortfall(report: &ProductionPortfolio) -> Result<Option<Value>> {
     let Some(cut) = &report.selection.materials.shortage else {
         return Ok(None);
@@ -227,6 +304,7 @@ fn reserve_shortfall(report: &ProductionPortfolio) -> Result<Option<Value>> {
 fn row(
     state: &LiveSpatialCitizenState,
     report: &ProductionPortfolio,
+    cuts: &[Value],
     index: usize,
 ) -> Result<Value> {
     if let Some(shortfall) = reserve_shortfall(report)? {
@@ -297,7 +375,9 @@ fn row(
         }
         return Ok(value);
     }
-    cut_json(report, index - m.len())
+    cuts.get(index - m.len())
+        .cloned()
+        .ok_or_else(|| invariant("portfolio exclusion row absent"))
 }
 
 pub(in super::super) fn execute(
@@ -329,6 +409,7 @@ pub(in super::super) fn execute(
         quantity_unit: QuantityUnit::StackUnits,
         tasks,
         reserves,
+        capacity_groups,
         limit,
         continuation,
         max_work,
@@ -348,22 +429,32 @@ pub(in super::super) fn execute(
         .into_iter()
         .map(MaterialInput::normalized)
         .collect();
+    let capacity_groups: Vec<_> = capacity_groups
+        .unwrap_or_default()
+        .into_iter()
+        .map(CapacityInput::normalized)
+        .collect();
     let elapsed = started.elapsed().as_millis();
     if elapsed >= u128::from(context.budget.max_wall_millis) {
         return Err(budget("portfolio parsing exhausted its deadline"));
     }
     let mut timed = context.clone();
     timed.budget.max_wall_millis -= elapsed as u64;
-    let report = joint::plan_at_sites(
+    let report = joint::plan_with_constraints(
         state,
         &timed,
         origin,
         &requested,
         &reserves,
-        &task_sites,
+        PortfolioConstraints {
+            task_sites: &task_sites,
+            capacity_groups: &capacity_groups,
+        },
         maximum,
     )?;
-    let policy = if multisite(&report) {
+    let policy = if !report.capacity_groups.is_empty() {
+        joint::CAPACITY_POLICY
+    } else if multisite(&report) {
         joint::MULTISITE_POLICY
     } else if report.reserves.is_empty() {
         joint::PORTFOLIO_POLICY
@@ -377,9 +468,7 @@ pub(in super::super) fn execute(
         "anchor":anchor_json(context.anchor),"source_digest":report.workforce.source_digest.to_string(),
         "request":request_json(&report)}).to_string().as_bytes());
     let identity = page_identity(context, model, maximum);
-    let cuts = (0..report.selection.rejected.len())
-        .map(|i| cut_json(&report, i))
-        .collect::<Result<Vec<_>>>()?;
+    let cuts = rejection_rows(&report)?;
     let mut proof = json!({"domain":"dfmcp-production-portfolio-exclusions/1",
         "model":model.to_string(),"selected_mask":report.selection.task_mask,"rejections":cuts});
     if let Some(shortfall) = &shortfall {
@@ -401,7 +490,7 @@ pub(in super::super) fn execute(
     out["production_schedule_proven"] = json!(false);
     out["optimization"] = json!({"status":if feasible {"exact_for_declared_model"}else{"infeasible_hard_reserves"},
         "objective":"priority_sum_desc_task_count_desc_selected_key_list_asc",
-        "higher_ranked_sets_rejected":report.selection.rejected.len(),"exclusion_evidence_digest":proof_digest.to_string(),
+        "higher_ranked_sets_rejected":cuts.len(),"exclusion_evidence_digest":proof_digest.to_string(),
         "proof_rows_included_in_pagination":true,"candidate_sets_bound":(1usize<<report.tasks.len())-1,
         "flow_calls":report.selection.flow_calls,"work_units":report.work_units});
     out["tasks"] = json!(report.tasks.iter().enumerate().map(|(i,t)| {
@@ -454,6 +543,20 @@ pub(in super::super) fn execute(
     }
     out["assigned_workers"] = json!(report.selection.workers.allocated_units);
     out["assigned_stack_units"] = json!(consumed);
+    if !report.capacity_groups.is_empty() {
+        let selected = task_keys(&report, report.selection.task_mask);
+        out["capacity_constraints"] = json!({
+            "epistemic_state":"assumed", "native_capacity_proven":false,
+            "reservations_created":false, "slots_per_selected_member":1,
+            "satisfied":true,
+            "groups":report.capacity_groups.iter().map(|group| {
+                let members: Vec<_> = selected.iter().copied()
+                    .filter(|key| group.tasks.iter().any(|member| member == key)).collect();
+                json!({"request":capacity_json(group), "selected_task_keys":members,
+                    "used_slots":members.len(), "remaining_slots":usize::from(group.capacity) - members.len()})
+            }).collect::<Vec<_>>()
+        });
+    }
     if !report.reserves.is_empty() {
         out["reserve_constraints"] = json!({"satisfied":feasible,"pools":pools,
             "scope":if multisite(&report) {"eligible_supply_at_default_origin"}else{"eligible_supply_at_common_origin"},
@@ -463,10 +566,15 @@ pub(in super::super) fn execute(
     out["interpretation"] = json!(
         "Complete tasks share worker capacity one and finite conservative stack capacity across declared sites. Each assignment needs a candidate route at its own site. Reserves remain distinct unconsumed units accessible from the default origin. This is not inferred native requirements, a reservation, a carrying assignment, a timed schedule, or authorization to execute."
     );
+    if !report.capacity_groups.is_empty() {
+        out["interpretation"] = json!(
+            "Complete tasks jointly share observed worker and material candidates plus every declared simultaneous-task capacity group. Group capacities are assumptions, not observed native workshop limits. Distinct reserves and site-qualified routes remain required. No reservation, native readiness, timed schedule or execution authority is established."
+        );
+    }
     let count = if feasible {
         report.selection.workers.assignments.len()
             + report.selection.materials.assignments.len()
-            + report.selection.rejected.len()
+            + cuts.len()
     } else {
         1
     };
@@ -480,7 +588,7 @@ pub(in super::super) fn execute(
             prefix: "pp1",
             identity,
         },
-        |i| row(state, &report, i),
+        |i| row(state, &report, &cuts, i),
     )?;
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     if started.elapsed().as_millis() >= u128::from(context.budget.max_wall_millis) {

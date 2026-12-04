@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Respect declared production capacity
+
+Add explicit shared-capacity groups to production portfolio queries.
+Agents can model a workshop, team or site limit while choosing whole tasks
+against the same finite workers, materials and reserves. Results explain
+capacity exclusions and bind the complete model into current, historical
+and offline continuations. Capacities remain declared assumptions and
+create no native reservation or effect. Legacy requests remain unchanged.
+See [the request and evidence contract](docs/PRODUCTION_CAPACITY_GROUPS.md).
+
 ## Unreleased — Select entrance-connected room sites
 
 Add `site_connected_room/1` through the existing Plan tool. A bounded search
