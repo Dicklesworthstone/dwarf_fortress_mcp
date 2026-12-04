@@ -6,7 +6,8 @@
 //! fortress thoughts, combat reports, announcements, and runbooks. It is not an
 //! integration with FrankenSearch.
 
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use dfmcp_core::{DfmcpError, Digest32, EntityId, ErrorCode, EventId, Result, SessionId};
 
@@ -150,6 +151,77 @@ pub fn search_snapshot_corpus_page(
     continuation: Option<&str>,
     corpus: SearchCorpus<'_>,
 ) -> Result<SnapshotSearchPage> {
+    evaluate_snapshot_search(
+        snapshot,
+        session,
+        query,
+        limit,
+        continuation,
+        corpus,
+        &mut || Ok(()),
+    )?
+    .page(limit)
+}
+
+/// One request-owned ranking window. Output fitting may select any complete
+/// prefix without reindexing, reranking, or changing the source commitment.
+/// This value grants no authority and retains no mutable cache or world state.
+#[derive(Clone, Debug)]
+pub struct SnapshotSearchEvaluation {
+    identity: Digest32,
+    hits: Vec<SearchHit>,
+    matched: usize,
+    indexed_documents: usize,
+    offset: usize,
+}
+
+impl SnapshotSearchEvaluation {
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.hits.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.hits.is_empty()
+    }
+
+    /// Return a whole prefix. The cursor always follows exactly those hits,
+    /// even when the full requested window would have been the terminal page.
+    pub fn page(&self, maximum: usize) -> Result<SnapshotSearchPage> {
+        if maximum == 0 || maximum > MAX_SEARCH_RESULTS {
+            return Err(DfmcpError::new(
+                ErrorCode::BudgetExceeded,
+                "invalid search prefix width",
+            ));
+        }
+        let hits: Vec<_> = self.hits.iter().take(maximum).cloned().collect();
+        let end = self.offset + hits.len();
+        Ok(SnapshotSearchPage {
+            hits,
+            matched: self.matched,
+            indexed_documents: self.indexed_documents,
+            offset: self.offset,
+            continuation: (end < self.matched)
+                .then(|| crate::query_page::encode_cursor(end as u32, self.identity)),
+        })
+    }
+}
+
+/// Evaluate the exact lexical selection once, with cooperative caller control
+/// during indexing, tokenization, scoring, ordering and hit materialization.
+/// A failed check returns no ranking or continuation. Canonical encoding and
+/// individual bounded value formatting remain synchronous, not hard-preemptible.
+pub fn evaluate_snapshot_search(
+    snapshot: &WorldSnapshot,
+    session: SessionId,
+    query: &str,
+    limit: usize,
+    continuation: Option<&str>,
+    corpus: SearchCorpus<'_>,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<SnapshotSearchEvaluation> {
+    check()?;
     if limit == 0 || limit > MAX_SEARCH_RESULTS || query.len() > MAX_SEARCH_QUERY_BYTES {
         return Err(DfmcpError::new(
             ErrorCode::BudgetExceeded,
@@ -163,7 +235,6 @@ pub fn search_snapshot_corpus_page(
     crate::canonical::put_str(&mut identity, query);
     corpus.bind(&mut identity, snapshot.tick.0)?;
     let identity = Digest32::of_bytes(&identity);
-    // q1:<u32 offset>:<SHA-256 hex>; reject oversized input before parsing.
     if continuation.is_some_and(|token| token.len() > 78) {
         return Err(DfmcpError::new(
             ErrorCode::BudgetExceeded,
@@ -175,33 +246,34 @@ pub fn search_snapshot_corpus_page(
         .transpose()?
         .unwrap_or(0) as usize;
     let mut engine = FrankenSearchEngine::new();
-    engine.index_snapshot_corpus(snapshot, corpus)?;
-    let (matched, hits) = engine.ranked_page(query, offset, limit)?;
+    engine.index_snapshot_corpus(snapshot, corpus, check)?;
+    let (matched, hits) = engine.ranked_page(query, offset, limit, check)?;
     if offset > 0 && offset >= matched {
         return Err(DfmcpError::new(
             ErrorCode::CursorGap,
             "search continuation points beyond the ranked matches",
         ));
     }
-    // The entire admitted index has at most MAX_SEARCH_DOCUMENTS entries.
-    let end = offset + hits.len();
-    let continuation =
-        (end < matched).then(|| crate::query_page::encode_cursor(end as u32, identity));
-    Ok(SnapshotSearchPage {
+    check()?;
+    Ok(SnapshotSearchEvaluation {
+        identity,
         hits,
         matched,
         indexed_documents: engine.documents_count,
         offset,
-        continuation,
     })
 }
 
-/// Tokenizes text into lowercase alphanumeric keywords.
-fn tokenize(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty() && w.len() > 1)
-        .map(|w| w.to_lowercase())
-        .collect()
+/// Tokenize with a cooperative boundary at every bounded input word.
+fn tokenize(text: &str, check: &mut dyn FnMut() -> Result<()>) -> Result<Vec<String>> {
+    let mut tokens = Vec::new();
+    for word in text.split(|c: char| !c.is_alphanumeric()) {
+        check()?;
+        if word.len() > 1 {
+            tokens.push(word.to_lowercase());
+        }
+    }
+    Ok(tokens)
 }
 
 /// Titles are bounded display labels, not the searchable event payload.
@@ -249,6 +321,18 @@ impl FrankenSearchEngine {
         title: String,
         body: String,
     ) -> Result<()> {
+        self.index_document_checked(entity_id, event_id, title, body, &mut || Ok(()))
+    }
+
+    fn index_document_checked(
+        &mut self,
+        entity_id: Option<EntityId>,
+        event_id: Option<EventId>,
+        title: String,
+        body: String,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
+        check()?;
         if self.documents_count >= MAX_SEARCH_DOCUMENTS
             || title.len() > MAX_SEARCH_TITLE_BYTES
             || body.len() > MAX_SEARCH_BODY_BYTES
@@ -280,8 +364,8 @@ impl FrankenSearchEngine {
             ));
         }
         let doc_idx = self.documents_count;
-        let mut terms = tokenize(&title);
-        terms.extend(tokenize(&body));
+        let mut terms = tokenize(&title, check)?;
+        terms.extend(tokenize(&body, check)?);
         let len = terms.len();
         let next_total_length = self.total_length.checked_add(len).ok_or_else(|| {
             DfmcpError::new(ErrorCode::BudgetExceeded, "search token count overflowed")
@@ -301,10 +385,13 @@ impl FrankenSearchEngine {
 
         let mut term_freqs: BTreeMap<String, usize> = BTreeMap::new();
         for t in terms {
+            check()?;
             *term_freqs.entry(t).or_insert(0) += 1;
         }
 
+        check()?;
         for (term, freq) in term_freqs {
+            check()?;
             self.inverted_index
                 .entry(term)
                 .or_default()
@@ -321,15 +408,28 @@ impl FrankenSearchEngine {
 
     /// Index eligible entity facts and retained events through the source tick.
     pub fn index_snapshot(&mut self, snapshot: &WorldSnapshot) -> Result<()> {
-        self.index_snapshot_corpus(snapshot, SearchCorpus::All)
+        self.index_snapshot_with_control(snapshot, &mut || Ok(()))
+    }
+
+    /// Build a complete replacement or leave the prior index unchanged.
+    pub fn index_snapshot_with_control(
+        &mut self,
+        snapshot: &WorldSnapshot,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
+        self.index_snapshot_corpus(snapshot, SearchCorpus::All, check)
     }
 
     fn index_snapshot_corpus(
         &mut self,
         snapshot: &WorldSnapshot,
         corpus: SearchCorpus<'_>,
+        check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<()> {
-        if !snapshot.hash_is_valid() {
+        check()?;
+        let canonical = snapshot.canonical_bytes();
+        check()?;
+        if Digest32::of_bytes(&canonical) != snapshot.state_hash {
             return Err(DfmcpError::new(
                 ErrorCode::InternalInvariantViolation,
                 "cannot index a snapshot with an invalid canonical state hash",
@@ -341,56 +441,71 @@ impl FrankenSearchEngine {
             .len()
             .checked_add(snapshot.graph.events.len())
             .is_none_or(|count| count > MAX_SEARCH_DOCUMENTS)
-            || snapshot.canonical_bytes().len() > MAX_SEARCH_INDEX_BYTES
+            || canonical.len() > MAX_SEARCH_INDEX_BYTES
         {
             return Err(DfmcpError::new(
                 ErrorCode::BudgetExceeded,
                 "snapshot exceeds the in-memory search indexing bounds or has an invalid hash",
             ));
         }
+        drop(canonical);
+        check()?;
         let mut replacement = Self::new();
-        for (id, entity) in snapshot
-            .graph
-            .entities
-            .iter()
-            .filter(|(_, entity)| corpus.includes_entity(entity.kind.as_str()))
-        {
+        for (id, entity) in &snapshot.graph.entities {
+            check()?;
+            if !corpus.includes_entity(entity.kind.as_str()) {
+                continue;
+            }
             // Compatibility values may survive redaction, omission or expiry.
             // Apply the same presence and source-time boundaries as canonical
             // query selection before these bytes can affect ranking or snippets.
-            let facts_text: Vec<String> = entity
-                .fields
-                .iter()
-                .filter(|(_, fact)| fact.observed_at <= snapshot.tick)
-                .filter_map(|(name, fact)| {
-                    fact.known_value().map(|value| format!("{name}: {value:?}"))
-                })
-                .collect();
+            check()?;
+            let mut facts_text = Vec::new();
+            for (name, fact) in &entity.fields {
+                check()?;
+                if fact.observed_at <= snapshot.tick
+                    && let Some(value) = fact.known_value()
+                {
+                    facts_text.push(format!("{name}: {value:?}"));
+                }
+            }
             let body = format!(
                 "{} {} {}",
                 entity.label,
                 entity.kind.as_str(),
                 facts_text.join(" ")
             );
-            replacement.index_document(Some(*id), None, format!("Entity {:?}", id), body)?;
+            replacement.index_document_checked(
+                Some(*id),
+                None,
+                format!("Entity {:?}", id),
+                body,
+                check,
+            )?;
         }
 
         // Future reports must not enter the corpus at all: even a nonmatching
         // document changes IDF and length normalization for visible hits.
-        for event in snapshot
-            .graph
-            .events
-            .values()
-            .filter(|event| event.tick <= snapshot.tick && corpus.includes_event(event))
-        {
-            let fields_text: Vec<String> = event
-                .fields
-                .iter()
-                .map(|(name, val)| format!("{}: {:?}", name, val))
-                .collect();
+        for event in snapshot.graph.events.values() {
+            check()?;
+            if event.tick > snapshot.tick || !corpus.includes_event(event) {
+                continue;
+            }
+            let mut fields_text = Vec::new();
+            for (name, val) in &event.fields {
+                check()?;
+                fields_text.push(format!("{name}: {val:?}"));
+            }
             let body = format!("{} {}", event.summary, fields_text.join(" "));
-            replacement.index_document(None, Some(event.id), event_title(&event.summary), body)?;
+            replacement.index_document_checked(
+                None,
+                Some(event.id),
+                event_title(&event.summary),
+                body,
+                check,
+            )?;
         }
+        check()?;
         *self = replacement;
         Ok(())
     }
@@ -407,7 +522,8 @@ impl FrankenSearchEngine {
 
     /// Query the index using deterministic fixed-point lexical scoring.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
-        self.ranked_page(query, 0, limit).map(|(_, hits)| hits)
+        self.ranked_page(query, 0, limit, &mut || Ok(()))
+            .map(|(_, hits)| hits)
     }
 
     fn ranked_page(
@@ -415,14 +531,16 @@ impl FrankenSearchEngine {
         query: &str,
         offset: usize,
         limit: usize,
+        check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<(usize, Vec<SearchHit>)> {
+        check()?;
         if query.len() > MAX_SEARCH_QUERY_BYTES || limit > MAX_SEARCH_RESULTS {
             return Err(DfmcpError::new(
                 ErrorCode::BudgetExceeded,
                 "search query or result limit exceeds its explicit bound",
             ));
         }
-        let query_terms = tokenize(query);
+        let query_terms = tokenize(query, check)?;
         if query_terms.is_empty() || self.documents_count == 0 {
             return Ok((0, Vec::new()));
         }
@@ -436,6 +554,7 @@ impl FrankenSearchEngine {
         // posting list once. Keep term strings for the returned page only.
         let mut weights = BTreeMap::new();
         for term in query_terms {
+            check()?;
             *weights.entry(term).or_insert(0_u64) += 1;
         }
         let terms: Vec<_> = weights
@@ -453,6 +572,7 @@ impl FrankenSearchEngine {
             let idf_micros = (document_count + 1).saturating_mul(SCALE) / (document_frequency + 1);
 
             for &(doc_idx, freq) in postings.iter() {
+                check()?;
                 let Some(document_length) = self.doc_lengths.get(doc_idx).copied() else {
                     continue;
                 };
@@ -481,48 +601,57 @@ impl FrankenSearchEngine {
             }
         }
 
-        let mut ranked: Vec<_> = doc_scores.into_iter().collect();
-
-        // Sort by score desc, then doc_idx asc for deterministic tie-breaking
-        ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-
-        let matched = ranked.len();
-        let hits = ranked
-            .into_iter()
-            .skip(offset)
-            .take(limit)
-            .filter_map(|(doc_idx, score)| {
-                // Posting lists are appended in increasing document index order.
-                let matched_terms = terms
-                    .iter()
-                    .filter(|(_, _, postings)| {
-                        postings
-                            .binary_search_by_key(&doc_idx, |&(id, _)| id)
-                            .is_ok()
-                    })
-                    .map(|(term, _, _)| term.clone())
-                    .collect();
-                let (entity_id, event_id, title, body) = self.doc_metadata.get(doc_idx)?;
-                let snippet = if body.len() > 120 {
-                    let boundary = body
-                        .char_indices()
-                        .map(|(index, _)| index)
-                        .take_while(|index| *index <= 120)
-                        .fold(0, |_, index| index);
-                    format!("{}...", &body[..boundary])
-                } else {
-                    body.clone()
-                };
-                Some(SearchHit {
-                    entity_id: *entity_id,
-                    event_id: *event_id,
-                    title: title.clone(),
-                    snippet,
-                    score_micros: score,
-                    matched_terms,
-                })
-            })
-            .collect();
+        // A checked heap replaces the uninterruptible full-population sort.
+        // Highest score wins, with ascending document identity on equal scores.
+        let matched = doc_scores.len();
+        let mut ranked = BinaryHeap::new();
+        for (doc_idx, score) in doc_scores {
+            check()?;
+            ranked.push((score, Reverse(doc_idx)));
+        }
+        for _ in 0..offset.min(matched) {
+            check()?;
+            ranked.pop();
+        }
+        let mut hits = Vec::new();
+        for _ in 0..limit {
+            check()?;
+            let Some((score, Reverse(doc_idx))) = ranked.pop() else {
+                break;
+            };
+            let mut matched_terms = Vec::new();
+            for (term, _, postings) in &terms {
+                check()?;
+                if postings
+                    .binary_search_by_key(&doc_idx, |&(id, _)| id)
+                    .is_ok()
+                {
+                    matched_terms.push(term.clone());
+                }
+            }
+            let Some((entity_id, event_id, title, body)) = self.doc_metadata.get(doc_idx) else {
+                continue;
+            };
+            let snippet = if body.len() > 120 {
+                let boundary = body
+                    .char_indices()
+                    .map(|(index, _)| index)
+                    .take_while(|index| *index <= 120)
+                    .fold(0, |_, index| index);
+                format!("{}...", &body[..boundary])
+            } else {
+                body.clone()
+            };
+            hits.push(SearchHit {
+                entity_id: *entity_id,
+                event_id: *event_id,
+                title: title.clone(),
+                snippet,
+                score_micros: score,
+                matched_terms,
+            });
+        }
+        check()?;
         Ok((matched, hits))
     }
 }

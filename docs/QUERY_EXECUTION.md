@@ -108,9 +108,38 @@ The response includes the total number of matches, the page offset and the
 number returned. When more hits remain, pass the returned `continuation`
 object as the next `fortress_query` query. It includes the original text, the
 exact retained state hash and a cursor bound to that session. The page size
-can change between calls. If the whole page cannot fit the output budget,
-lower the limit and retry the same cursor. A collected snapshot requires a new
-search on an available source.
+can change between calls. The ordinary laboratory search now fits a complete
+ordered prefix together with the Agent Turn and retained work, so a large
+requested limit can return a smaller resumable page. The cursor follows exactly
+the published hits. An oversized first hit or empty-result envelope refuses
+without an advancing cursor; a collected snapshot requires a new search on an
+available source.
+
+Indexing and ranking run once per request. The request-owned
+`SnapshotSearchEvaluation` retains only the bounded requested hit window and
+its source/session/selection commitment. Trying a smaller output prefix does
+not rescan source facts, rebuild the index or change scores. The complete
+terminal page is considered first because removing its continuation may make
+it fit when an earlier nonterminal prefix would not. Publisher failures abort
+the request rather than silently narrowing its result.
+
+The owning laboratory session rechecks current authority, the complete current anchor,
+budget, grants and exact retained source after capturing the immutable Agent
+Turn presentation. Retained watch and baseline catalogs are captured under
+that owner and remain present during each size check. Historical text retains
+its selected source anchor while current grants and the current Agent Turn
+remain authoritative. No search page creates a native read, watch sample,
+world mutation or index daemon.
+
+The lexical engine exposes cooperative control checkpoints through source
+iteration, tokenization, scoring, ordering and hit materialization. The MCP
+owner applies its original wall deadline and an additional 4,000,000-check
+indexing/ranking work ceiling; its existing complete-source record, structure
+and byte limits remain separate and mandatory. Interrupted reindexing leaves
+the previous complete index untouched. Canonical encoding, hashing and one
+bounded value-formatting step remain synchronous; these checks do not promise
+hard real-time preemption. Existing query identities, q1 cursors, scoring,
+corpus filters, source-time masking and deterministic ties remain unchanged.
 
 The public laboratory route rechecks current Query authority and names the
 source anchor in its normal Agent Turn. Search results are advisory retrieval

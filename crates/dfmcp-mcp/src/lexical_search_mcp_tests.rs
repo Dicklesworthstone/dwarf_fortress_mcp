@@ -370,8 +370,7 @@ fn public_lexical_search_uses_selected_source_time_and_preserves_current_authori
     // A later current world must not make a retained earlier source eligible
     // for facts or reports that were still in that source's future.
     let historical_mode = |text| {
-        json!({"mode":"search","text":text,"limit":5,"at":earlier.state_hash.to_hex()})
-            .to_string()
+        json!({"mode":"search","text":text,"limit":5,"at":earlier.state_hash.to_hex()}).to_string()
     };
     for marker in future_markers {
         let result = parsed(&fortress_query(
@@ -409,7 +408,6 @@ fn public_lexical_search_uses_selected_source_time_and_preserves_current_authori
     assert!(denied.get("hits").is_none());
     Ok(())
 }
-
 
 #[test]
 fn public_lexical_pages_bind_ranked_results_to_the_original_authorized_source() -> TestResult {
@@ -553,5 +551,174 @@ fn public_search_retains_event_corpus_and_rejects_cross_corpus_cursors() -> Test
         &json!({"mode":"search","text":"needle","corpus":{"domain":"entities","from_tick":0}}),
     )?;
     assert_eq!(invalid["error"]["code"], "invalid_request");
+    Ok(())
+}
+
+#[test]
+fn public_ranked_corpus_pages_fit_complete_turns_and_resume_exact_history() -> TestResult {
+    let _serial = crate::test_serial();
+    let (session_id, _) = open_fixture()?;
+    let owner = crate::server::resolve_session(Some(session_id.clone()))?;
+    let original = {
+        let mut guard = owner.lock().map_err(|_| "session poisoned")?;
+        let mut source = guard.adapter.snapshot().clone();
+        for id in 1..=32 {
+            let id = EntityId::new(id);
+            source.graph.entities.insert(
+                id,
+                EntityRecord {
+                    id,
+                    kind: EntityKind::Unit,
+                    generation: 1,
+                    revision: 1,
+                    label: format!(
+                        "Needle citizen {id} with recorded context {}",
+                        "careful ".repeat(12)
+                    ),
+                    fields: BTreeMap::new(),
+                },
+            );
+        }
+        source.refresh_hash();
+        guard.adapter.inject_snapshot(source.clone())?;
+        source
+    };
+    let base = json!({"mode":"search","text":"needle","corpus":{"domain":"entities","kind":"unit"},"limit":1});
+    // Publish initial orientation before measuring a steady one-hit packet.
+    let warmup = parsed(&fortress_query(Some(session_id.clone()), Some(base.to_string())))?;
+    assert_eq!(warmup["ok"], true, "{warmup}");
+    let first_raw = fortress_query(Some(session_id.clone()), Some(base.to_string()));
+    let first = parsed(&first_raw)?;
+    assert_eq!(first["ok"], true, "{first}");
+    assert_eq!(first["returned"], 1);
+    let tokens = u32::try_from((first_raw.len() + 256).div_ceil(4))?;
+    owner
+        .lock()
+        .map_err(|_| "session poisoned")?
+        .budget
+        .max_output_tokens = tokens;
+    let mut selected = base;
+    selected["limit"] = json!(32);
+    let mut hits = Vec::new();
+    let mut pages = 0;
+    loop {
+        let raw = fortress_query(Some(session_id.clone()), Some(selected.to_string()));
+        let result = parsed(&raw)?;
+        assert_eq!(result["ok"], true, "{result}");
+        assert!(raw.len() <= tokens as usize * 4);
+        assert_eq!(result["matched"], 32);
+        let rows = result["hits"].as_array().ok_or("hits missing")?;
+        assert!(!rows.is_empty());
+        if pages == 0 {
+            assert!(
+                rows.len() < 32,
+                "large requested pages must shrink before publication"
+            );
+        } else {
+            assert_eq!(result["historical"], true);
+            assert_eq!(result["agent_turn"]["continuity"]["status"], "stale");
+        }
+        assert_eq!(
+            result["anchor"],
+            crate::observation_projection::anchor_json(&original.anchor())
+        );
+        hits.extend(
+            rows.iter()
+                .map(|row| {
+                    row["entity_id"]
+                        .as_str()
+                        .ok_or("id missing")
+                        .and_then(|id| id.parse::<u64>().map_err(|_| "invalid id"))
+                })
+                .collect::<std::result::Result<Vec<_>, _>>()?,
+        );
+        pages += 1;
+        assert!(pages <= 32);
+        if result["continuation"].is_null() {
+            break;
+        }
+        selected = result["continuation"].clone();
+        assert_eq!(selected["at"], original.state_hash.to_hex());
+        assert_eq!(
+            selected["corpus"],
+            json!({"domain":"entities","kind":"unit"})
+        );
+        if pages == 1 {
+            let mut guard = owner.lock().map_err(|_| "session poisoned")?;
+            let mut newer = guard.adapter.snapshot().clone();
+            newer.tick = GameTick(newer.tick.0 + 5);
+            newer.cursor = newer.cursor.checked_next().ok_or("cursor exhausted")?;
+            newer
+                .graph
+                .entities
+                .get_mut(&EntityId::new(1))
+                .ok_or("entity missing")?
+                .label = "changed after retained source".into();
+            newer.refresh_hash();
+            guard.adapter.inject_snapshot(newer)?;
+        }
+    }
+    let expected = dfmcp_world::search::search_snapshot_corpus_page(
+        &original,
+        dfmcp_core::SessionId::NIL,
+        "needle",
+        32,
+        None,
+        dfmcp_world::search::SearchCorpus::Entities { kind: Some("unit") },
+    )?
+    .hits
+    .into_iter()
+    .filter_map(|hit| hit.entity_id.map(|id| id.get()))
+    .collect::<Vec<_>>();
+    assert_eq!(hits, expected);
+    {
+        let mut guard = owner.lock().map_err(|_| "session poisoned")?;
+        let grant = guard
+            .grants
+            .iter_mut()
+            .find(|grant| grant.capability == Capability::Query)
+            .ok_or("query grant missing")?;
+        grant.expires_at_tick = Some(original.tick);
+    }
+    let refused = parsed(&fortress_query(
+        Some(session_id),
+        Some(selected.to_string()),
+    ))?;
+    assert_eq!(refused["ok"], false);
+    assert_eq!(refused["error"]["code"], "capability_denied");
+    assert!(refused.get("hits").is_none());
+    Ok(())
+}
+
+#[test]
+fn deferred_legacy_search_rechecks_changed_authority_before_any_ranked_page() -> TestResult {
+    let _serial = crate::test_serial();
+    let (session_id, _) = open_fixture()?;
+    let started = std::time::Instant::now();
+    let crate::server::QueryPublication::Projected { query, .. } =
+        crate::server::fortress_query_publication(
+            Some(session_id.clone()),
+            Some(json!({"mode":"search","text":"needle","limit":5}).to_string()),
+            started,
+        )
+    else {
+        return Err("legacy search did not defer complete-packet fitting".into());
+    };
+    let owner = crate::server::resolve_session(Some(session_id))?;
+    owner
+        .lock()
+        .map_err(|_| "session poisoned")?
+        .grants
+        .retain(|grant| grant.capability != Capability::Query);
+    let calls = std::cell::Cell::new(0);
+    let result = query.execute(started, &|_| {
+        calls.set(calls.get() + 1);
+        Ok(true)
+    });
+    assert_eq!(result["ok"], false);
+    assert_eq!(result["mode"], "search");
+    assert_eq!(result["error"]["code"], "capability_denied");
+    assert!(result.get("hits").is_none());
+    assert_eq!(calls.get(), 0);
     Ok(())
 }

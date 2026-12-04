@@ -228,7 +228,11 @@ fn snapshot_search_excludes_future_events_from_matches_and_corpus_statistics()
         snapshot.refresh_hash();
         engine.index_snapshot(&snapshot)?;
 
-        for query in ["futurereportmarker", "futureeventfield", "futureeventpayload"] {
+        for query in [
+            "futurereportmarker",
+            "futureeventfield",
+            "futureeventpayload",
+        ] {
             assert!(engine.search(query, 5)?.is_empty(), "{query}");
         }
         assert_eq!(engine.search("Urist", 5)?, baseline_hits);
@@ -542,7 +546,6 @@ fn direct_document_title_and_body_limits_remain_atomic() -> Result<(), Box<dyn s
     Ok(())
 }
 
-
 #[test]
 fn paged_snapshot_search_keeps_baseline_order_and_reads_beyond_one_result_limit()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -709,5 +712,157 @@ fn scoped_search_ranks_only_the_selected_documents_and_binds_the_page_to_them()
             ErrorCode::InvalidRequest
         );
     }
+    Ok(())
+}
+
+fn controlled_search_fixture() -> WorldSnapshot {
+    let mut snapshot = snapshot_with_fields(BTreeMap::new());
+    snapshot.graph.entities.clear();
+    for id in 1..=8 {
+        let entity = EntityRecord {
+            id: EntityId::new(id),
+            kind: EntityKind::Unit,
+            generation: 1,
+            revision: 1,
+            label: format!("Urist {}", "needle ".repeat((id % 3 + 1) as usize)),
+            fields: BTreeMap::new(),
+        };
+        snapshot.graph.entities.insert(entity.id, entity);
+    }
+    snapshot.refresh_hash();
+    snapshot
+}
+
+#[test]
+fn evaluated_prefixes_keep_exact_ranking_and_cursors_without_revisiting_source()
+-> Result<(), Box<dyn std::error::Error>> {
+    use dfmcp_core::SessionId;
+    use dfmcp_world::search::{SearchCorpus, evaluate_snapshot_search, search_snapshot_page};
+    let snapshot = controlled_search_fixture();
+    let session = SessionId::new(71);
+    let mut checks = 0;
+    let evaluated = evaluate_snapshot_search(
+        &snapshot,
+        session,
+        "needle needle",
+        8,
+        None,
+        SearchCorpus::All,
+        &mut || {
+            checks += 1;
+            Ok(())
+        },
+    )?;
+    let completed_checks = checks;
+    let all = evaluated.page(8)?;
+    assert_eq!(all.matched, 8);
+    assert!(all.continuation.is_none());
+    for width in 1..=8 {
+        let prefix = evaluated.page(width)?;
+        let ordinary = search_snapshot_page(&snapshot, session, "needle needle", width, None)?;
+        assert_eq!(prefix, ordinary);
+        assert_eq!(prefix.hits, all.hits[..width]);
+        if let Some(cursor) = prefix.continuation {
+            let rest = search_snapshot_page(&snapshot, session, "needle needle", 8, Some(&cursor))?;
+            assert_eq!(rest.offset, width);
+            assert_eq!(rest.hits, all.hits[width..]);
+        }
+    }
+    assert_eq!(
+        checks, completed_checks,
+        "prefix projection must not perform search work"
+    );
+    assert!(evaluated.page(0).is_err());
+    // Equal scores still use ascending canonical document identity.
+    for pair in all.hits.windows(2) {
+        if pair[0].score_micros == pair[1].score_micros {
+            assert!(pair[0].entity_id < pair[1].entity_id);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn cancellation_at_every_search_checkpoint_returns_no_partial_ranking()
+-> Result<(), Box<dyn std::error::Error>> {
+    use dfmcp_core::{DfmcpError, ErrorCode, SessionId};
+    use dfmcp_world::search::{SearchCorpus, evaluate_snapshot_search};
+    let snapshot = controlled_search_fixture();
+    let bytes = snapshot.canonical_bytes();
+    let mut count = 0;
+    evaluate_snapshot_search(
+        &snapshot,
+        SessionId::new(72),
+        "needle Urist",
+        4,
+        None,
+        SearchCorpus::All,
+        &mut || {
+            count += 1;
+            Ok(())
+        },
+    )?;
+    assert!(
+        count > 40,
+        "indexing and ranking must remain cooperatively bounded"
+    );
+    for stop in 1..=count {
+        let mut visited = 0;
+        let error = evaluate_snapshot_search(
+            &snapshot,
+            SessionId::new(72),
+            "needle Urist",
+            4,
+            None,
+            SearchCorpus::All,
+            &mut || {
+                visited += 1;
+                if visited == stop {
+                    Err(DfmcpError::new(
+                        ErrorCode::CancellationRequested,
+                        "caller cancelled",
+                    ))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .expect_err("a failing control checkpoint must abort the complete evaluation");
+        assert_eq!(error.code, ErrorCode::CancellationRequested);
+        assert_eq!(visited, stop);
+    }
+    assert_eq!(snapshot.canonical_bytes(), bytes);
+    Ok(())
+}
+
+#[test]
+fn cancelled_reindex_keeps_the_original_complete_index() -> Result<(), Box<dyn std::error::Error>> {
+    use dfmcp_core::{DfmcpError, ErrorCode};
+    let mut engine = FrankenSearchEngine::new();
+    engine.index_document(
+        Some(EntityId::new(90)),
+        None,
+        "retained".into(),
+        "originalmarker".into(),
+    )?;
+    let prior = engine.search("originalmarker", 8)?;
+    let snapshot = controlled_search_fixture();
+    let mut visited = 0;
+    let error = engine
+        .index_snapshot_with_control(&snapshot, &mut || {
+            visited += 1;
+            if visited == 40 {
+                Err(DfmcpError::new(
+                    ErrorCode::BudgetExceeded,
+                    "caller work limit",
+                ))
+            } else {
+                Ok(())
+            }
+        })
+        .expect_err("replacement interrupted after indexing began");
+    assert_eq!(error.code, ErrorCode::BudgetExceeded);
+    assert_eq!(engine.search("originalmarker", 8)?, prior);
+    assert!(engine.search("needle", 8)?.is_empty());
     Ok(())
 }

@@ -3538,7 +3538,7 @@ impl ObservationSection {
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "domain", rename_all = "snake_case", deny_unknown_fields)]
-enum LexicalCorpus {
+pub(crate) enum LexicalCorpus {
     Entities {
         #[serde(skip_serializing_if = "Option::is_none")]
         kind: Option<String>,
@@ -3554,7 +3554,7 @@ enum LexicalCorpus {
 }
 
 impl LexicalCorpus {
-    fn selection(&self) -> dfmcp_world::search::SearchCorpus<'_> {
+    pub(crate) fn selection(&self) -> dfmcp_world::search::SearchCorpus<'_> {
         use dfmcp_world::search::SearchCorpus;
         match self {
             Self::Entities { kind } => SearchCorpus::Entities {
@@ -3940,6 +3940,17 @@ fn search(
     use dfmcp_world::search::{SearchCorpus, search_snapshot_corpus_page};
     let selection = corpus.map_or(SearchCorpus::All, LexicalCorpus::selection);
     let page = search_snapshot_corpus_page(snapshot, session, text, limit, continuation, selection)?;
+    Ok(search_page_json(snapshot, text, limit, corpus, &page))
+}
+
+/// Render only a selected complete prefix of an already evaluated ranking.
+pub(crate) fn search_page_json(
+    snapshot: &WorldSnapshot,
+    text: &str,
+    limit: usize,
+    corpus: Option<&LexicalCorpus>,
+    page: &dfmcp_world::search::SnapshotSearchPage,
+) -> Json {
     let next = page.continuation.as_ref().map(|token| {
         let mut request = json!({
             "mode":"search", "text":text, "limit":limit,
@@ -3951,7 +3962,7 @@ fn search(
         request
     });
     let complete_page = page.offset == 0 && next.is_none();
-    Ok(json!({
+    json!({
         "mode": "search",
         "text": text,
         "corpus": corpus,
@@ -3983,7 +3994,7 @@ fn search(
             "snippet": hit.snippet,
             "score_micros": hit.score_micros,
         })).collect::<Vec<_>>(),
-    }))
+    })
 }
 
 fn entities_page(

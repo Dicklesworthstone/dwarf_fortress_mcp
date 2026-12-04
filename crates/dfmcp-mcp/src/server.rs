@@ -103,6 +103,9 @@ mod resource_acquisition_mcp_tests;
 #[path = "lab_structured_query.rs"]
 pub(crate) mod structured_query;
 
+#[path = "lab_lexical_query.rs"]
+mod lexical_query;
+
 #[path = "lab_query_condition.rs"]
 mod query_condition;
 
@@ -3425,11 +3428,16 @@ pub(crate) enum QueryPublication {
     },
 }
 
+enum ProjectedQueryRequest {
+    Structured(structured_query::Request),
+    Lexical(lexical_query::Request),
+}
+
 pub(crate) struct PreparedProjectedQuery {
     session: Arc<Mutex<LabSession>>,
     current: OperationContext,
     source: StateAnchor,
-    request: structured_query::Request,
+    request: ProjectedQueryRequest,
 }
 
 impl PreparedProjectedQuery {
@@ -3438,9 +3446,16 @@ impl PreparedProjectedQuery {
         started: std::time::Instant,
         fits: &dyn Fn(&serde_json::Value) -> Result<bool>,
     ) -> serde_json::Value {
+        let structured = matches!(&self.request, ProjectedQueryRequest::Structured(_));
         with_session_read(
             &self.session,
-            |error| query_budget::response_payload(Err(error), &self.current, true),
+            |error| {
+                let mut payload = query_budget::response_payload(Err(error), &self.current, structured);
+                if !structured {
+                    payload["mode"] = json!("search");
+                }
+                payload
+            },
             |guard| {
                 let current = context_for(guard, self.current.request_id.get());
                 let mut query_work = None;
@@ -3478,21 +3493,26 @@ impl PreparedProjectedQuery {
                         // fit and the final payload. Renderers must not reenter
                         // either retained-state store while this lock is held.
                         let work = query_work_json(&current);
-                        let result = structured_query::execute_projected(
-                            source,
-                            &current,
-                            &self.request,
-                            started,
-                            &|page| {
-                                let mut complete = page.clone();
-                                complete["query_work"] = work.clone();
-                                fits(&complete)
-                            },
-                        );
+                        let complete_fits = |page: &serde_json::Value| {
+                            let mut complete = page.clone();
+                            complete["query_work"] = work.clone();
+                            fits(&complete)
+                        };
+                        let result = match &self.request {
+                            ProjectedQueryRequest::Structured(request) => structured_query::execute_projected(
+                                source, &current, request, started, &complete_fits,
+                            ),
+                            ProjectedQueryRequest::Lexical(request) => lexical_query::execute_projected(
+                                source, &current, request, started, &complete_fits,
+                            ),
+                        };
                         query_work = Some(work);
                         result
                     });
-                let mut payload = query_budget::response_payload(result, &current, true);
+                let mut payload = query_budget::response_payload(result, &current, structured);
+                if !structured {
+                    payload["mode"] = json!("search");
+                }
                 if let Some(work) = query_work {
                     payload["query_work"] = work;
                 }
@@ -3540,6 +3560,7 @@ fn query_publication(
 ) -> QueryPublication {
     let mode = mode.map_or_else(|| "summary".to_owned(), |value| value);
     let structured = structured_query::parse(&mode);
+    let lexical = lexical_query::parse(&mode);
     let comparison = query_comparison::parse(&mode);
     let replay = condition_replay::parse(&mode);
     let history = history_catalog::parse(&mode);
@@ -3551,6 +3572,7 @@ fn query_publication(
     let is_history = matches!(&history, Ok(Some(_)));
     let is_original_forecast = matches!(&originals, Ok(Some(_)));
     let invalid_query = structured.is_err()
+        || lexical.is_err()
         || comparison.is_err()
         || replay.is_err()
         || history.is_err()
@@ -3579,12 +3601,14 @@ fn query_publication(
             let result =
                 authorize_entry(&ctx, Capability::Query, RiskTier::ReadOnly).and_then(|()| {
                     let structured = structured?;
+                    let lexical = lexical?;
                     let comparison = comparison?;
                     let replay = replay?;
                     let history = history?;
                     let originals = originals?;
                     let temporal = temporal?;
                     if structured.is_none()
+                        && lexical.is_none()
                         && comparison.is_none()
                         && replay.is_none()
                         && history.is_none()
@@ -3679,7 +3703,25 @@ fn query_publication(
                     }
                     // Select historical state only after authorizing at the current
                     // game tick. Neither an old source nor its cursor renews a grant.
-                    let payload = if let Some(request) = &comparison {
+                    let payload = if let Some(request) = lexical {
+                        let source = retained_resource_snapshot(guard, request.at.as_deref())?;
+                        if defer_pages {
+                            query_budget::admit_sources(&[source], &ctx)?;
+                            let orientation = lexical_query::orientation(source, &ctx);
+                            return Ok(QueryPublication::Projected {
+                                orientation: query_budget::response(Ok(orientation), &ctx, false),
+                                query: Box::new(PreparedProjectedQuery {
+                                    session: Arc::clone(&session),
+                                    current: ctx.clone(),
+                                    source: source.anchor(),
+                                    request: ProjectedQueryRequest::Lexical(request),
+                                }),
+                            });
+                        }
+                        lexical_query::execute_projected(source, &ctx, &request, started, &|page| {
+                            query_budget::lossless_page_fits(&page.to_string(), &page["query_budget"])
+                        })?
+                    } else if let Some(request) = &comparison {
                         let before = retained_resource_snapshot(guard, Some(&request.before))?;
                         let after = retained_resource_snapshot(guard, request.after.as_deref())?;
                         query_comparison::execute(before, after, &ctx, request)?
@@ -3698,7 +3740,7 @@ fn query_publication(
                                     session: Arc::clone(&session),
                                     current: ctx.clone(),
                                     source: source.anchor(),
-                                    request,
+                                    request: ProjectedQueryRequest::Structured(request),
                                 }),
                             });
                         }

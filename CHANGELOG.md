@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Fit complete lexical result pages automatically
+
+Rank a selected laboratory corpus once per request and return the largest
+whole prefix fitting the complete Agent Turn. Continuations follow exactly
+the published hits, including retained history. Cooperative work, authority
+and deadline checks cover search evaluation and final publication; interrupted
+replacement leaves the previous complete index usable. See
+[the query increment](CHANGELOG.d/2026-12-03-lexical-query-prefix.md).
+
 ## Unreleased — Qualify complete production consumption sources
 
 Require one complete qualified population and one unambiguous stock ledger

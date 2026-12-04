@@ -1,5 +1,20 @@
 # Implementation Status
 
+## Unreleased — Fit lexical search into complete agent turns
+
+Laboratory search now evaluates one immutable ranked window and publishes the
+largest complete result prefix that fits the Agent Turn. Historical cursors
+retain exact source identity; current authority, deadline, cancellation and
+work checks cover indexing, ranking, projection and deferred publication.
+Interrupted index replacement preserves the previous complete index.
+
+Three world, five focused MCP helper and two public-facade regression functions
+are authored. Scoped formatting and whitespace checks pass; Rust execution
+remains pending after host failure. The eleven-tool protocol and existing
+lexical grammar remain unchanged. Full MCP, native, live and admission
+qualification are not claimed. See
+[implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-03-lexical-query-prefix.md).
+
 ## Unreleased — Qualify complete production consumption sources
 
 Ordinary quotas, future reserves, resource-aware production and original-goal
