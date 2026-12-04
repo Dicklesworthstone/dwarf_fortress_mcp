@@ -1,5 +1,16 @@
 # Implementation Status
 
+## Unreleased — Qualify complete production consumption sources
+
+Ordinary quotas, future reserves, resource-aware production and original-goal
+custody now share a bounded qualified population and stock-ledger census.
+Same-hash physical-kind aliases, ambiguous inventories, mismatched or zero
+identities and invalid generations refuse before they can understate demand
+or select an incidental metabolism clock. Valid source programs and seals
+remain unchanged. Eight adversarial regression groups are authored; runtime
+execution remains pending after host failure. See
+[implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-03-production-consumption-census.md).
+
 ## Unreleased — Respect declared production capacity
 
 Production portfolios can now constrain complete task sets by up to eight

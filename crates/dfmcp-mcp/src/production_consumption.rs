@@ -23,13 +23,73 @@ fn exhausted(message: impl Into<String>) -> DfmcpError {
     DfmcpError::new(ErrorCode::BudgetExceeded, message)
 }
 
-impl ConsumptionModel {
-    pub(super) fn capture(snapshot: &WorldSnapshot) -> Result<Self> {
-        if snapshot.graph.entities.len() > MAX_PRODUCTION_SETUP_ENTITIES {
-            return Err(exhausted(
-                "consumption planning exceeds the 65,536-entity observation bound",
+/// All production consumers inspect the same bounded source universe, including
+/// goal custody and remaining-reserve discovery. Check cardinalities before
+/// canonical hashing or complete-domain scans can consume work.
+pub(super) fn inspect_bound(snapshot: &WorldSnapshot) -> Result<()> {
+    if snapshot.graph.entities.len() > MAX_PRODUCTION_SETUP_ENTITIES
+        || snapshot.graph.edges.len() > MAX_PRODUCTION_SETUP_ENTITIES
+        || snapshot.graph.chunks.len() > MAX_PRODUCTION_SETUP_ENTITIES
+        || snapshot.graph.events.len() > MAX_PRODUCTION_SETUP_ENTITIES
+    {
+        return Err(exhausted(
+            "production planning exceeds its bounded complete-source inspection",
+        ));
+    }
+    Ok(())
+}
+
+/// Qualify the inventory identity and the complete physical population domain
+/// before choosing any stock or consumption clock. Canonical v1 bytes encode
+/// record IDs and kind names, not lookup keys or the named-kind discriminant;
+/// a hash alone therefore cannot prevent one consumer from disappearing or
+/// another inventory from becoming the first ledger in iteration order.
+///
+/// This shares the reference timeline's structural admission. It intentionally
+/// does not demand `alive` or metabolism facts: current output truth needs only
+/// qualified output fields, while consumption predictions additionally require
+/// the complete population and metabolism values in `ConsumptionModel`.
+pub(super) fn qualified_stock_ledger(snapshot: &WorldSnapshot) -> Result<&EntityRecord> {
+    inspect_bound(snapshot)?;
+    let mut ledger = None;
+    for (id, record) in &snapshot.graph.entities {
+        if *id != record.id || *id == EntityId::NIL || record.generation == 0 {
+            return Err(unavailable(
+                "production source requires matching nonzero entity identities and positive generations",
             ));
         }
+        if let EntityKind::Other(kind) = &record.kind {
+            if matches!(
+                kind.as_str(),
+                "unit" | "building" | "work_order" | "creature"
+            ) {
+                return Err(unavailable(format!(
+                    "production population and stock require canonical physical entity kinds; entity {} aliases {kind:?}",
+                    record.id.get(),
+                )));
+            }
+            if kind == effects::STOCK_LEDGER_KIND && ledger.replace(record).is_some() {
+                return Err(unavailable(
+                    "production source requires one unambiguous original stock ledger",
+                ));
+            }
+        }
+    }
+    for (id, record) in &snapshot.graph.edges {
+        if *id != record.id || id.get() == 0 {
+            return Err(unavailable(
+                "production source requires matching nonzero edge identities",
+            ));
+        }
+    }
+    ledger.ok_or_else(|| {
+        unavailable("production source requires its original qualified stock ledger")
+    })
+}
+
+impl ConsumptionModel {
+    pub(super) fn capture(snapshot: &WorldSnapshot) -> Result<Self> {
+        let ledger = qualified_stock_ledger(snapshot)?;
         let mut living = 0u64;
         for unit in snapshot.graph.entities.values() {
             if unit.kind != EntityKind::Unit {
@@ -46,11 +106,6 @@ impl ConsumptionModel {
                 }
             }
         }
-        let ledger = effects::stock_ledger(snapshot)
-            .and_then(|id| snapshot.graph.entities.get(&id))
-            .ok_or_else(|| {
-                unavailable("consumption planning requires the observed stock ledger")
-            })?;
         let Some(Value::U64(metabolism_ticks)) =
             production_fact(ledger, effects::METABOLISM_TICKS_FIELD, snapshot.tick)
         else {
@@ -93,6 +148,7 @@ pub(super) fn compile(
     request: &ProductionRequest,
     snapshot: &WorldSnapshot,
 ) -> Result<ProductionCompilation> {
+    inspect_bound(snapshot)?;
     let mut targets = request.quotas.clone();
     // This first candidate preserves the ordinary "nothing to produce" result
     // when every original quota is already met. There is no implicit perpetual

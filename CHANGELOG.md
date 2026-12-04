@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Qualify complete production consumption sources
+
+Require one complete qualified population and one unambiguous stock ledger
+across production sizing, reserve planning and retained-goal inspection.
+Reject identity aliases that previously could hide a consumer or choose
+a different inventory without changing the canonical snapshot hash.
+Current stock truth still does not require unrelated metabolism facts;
+valid archived compiler outputs retain their identity.
+
 ## Unreleased — Respect declared production capacity
 
 Add explicit shared-capacity groups to production portfolio queries.

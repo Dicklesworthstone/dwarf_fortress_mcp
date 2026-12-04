@@ -17,6 +17,9 @@ mod workforce;
 #[path = "production_reserve_tests.rs"]
 mod reserve;
 
+#[path = "production_consumption_census_tests.rs"]
+mod census;
+
 fn world_at(tick: u64) -> Result<WorldSnapshot> {
     let mut snapshot = scenario_snapshot("starter_fortress", FortressId::new(953), false)?;
     let elapsed = tick - snapshot.tick.0;

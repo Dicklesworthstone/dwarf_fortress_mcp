@@ -70,16 +70,7 @@ fn bounded(message: impl Into<String>) -> DfmcpError {
 }
 
 fn inspect_bound(snapshot: &WorldSnapshot) -> Result<()> {
-    if snapshot.graph.entities.len() > MAX_PRODUCTION_SETUP_ENTITIES
-        || snapshot.graph.edges.len() > MAX_PRODUCTION_SETUP_ENTITIES
-        || snapshot.graph.chunks.len() > MAX_PRODUCTION_SETUP_ENTITIES
-        || snapshot.graph.events.len() > MAX_PRODUCTION_SETUP_ENTITIES
-    {
-        return Err(bounded(
-            "resource-aware production exceeds its bounded complete-source inspection",
-        ));
-    }
-    Ok(())
+    production_consumption::inspect_bound(snapshot)
 }
 
 /// Require a unique original ledger without requiring ingredients that an
@@ -119,22 +110,7 @@ pub(super) fn semantic_goal_truth_in_ledger(
 }
 
 fn unique_ledger(snapshot: &WorldSnapshot) -> Result<&EntityRecord> {
-    let mut ledgers = snapshot.graph.entities.iter().filter(|(_, record)| {
-        record.kind == EntityKind::Other(effects::STOCK_LEDGER_KIND.to_owned())
-    });
-    let (id, ledger) = ledgers.next().ok_or_else(|| {
-        production_setup_refusal("production goal requires its original qualified stock ledger")
-    })?;
-    if ledgers.next().is_some()
-        || *id != ledger.id
-        || *id == EntityId::NIL
-        || ledger.generation == 0
-    {
-        return Err(production_setup_refusal(
-            "production goal requires one unambiguous original stock ledger",
-        ));
-    }
-    Ok(ledger)
+    production_consumption::qualified_stock_ledger(snapshot)
 }
 
 /// Read typed model balances, actual deduplicated workshop cost and qualified
@@ -154,9 +130,7 @@ pub(super) fn requirements(
             "resource-aware production can repair only complete WOOD and PLANT input shortages",
         ));
     }
-    let ledger = effects::stock_ledger(snapshot)
-        .and_then(|id| snapshot.graph.entities.get(&id))
-        .ok_or_else(|| production_setup_refusal("production resource ledger is not established"))?;
+    let ledger = unique_ledger(snapshot)?;
     let mut rows = Vec::new();
     for (resource, token, field, existing_demand_units, workshop_units) in [
         (
@@ -359,17 +333,10 @@ fn explicit_reserve_horizon(
             "reserve_until_tick exceeds the bounded one-game-year planning horizon",
         ));
     }
-    // Legacy canonical kinds can share bytes with a typed `Other` alias. Do
-    // not let that alias disappear from the population census and turn an
-    // unfunded original reserve into no-work or an evictable objective.
+    // Stock, population and identity qualification is shared with ordinary
+    // consumption planning and original-goal custody below. Bound the complete
+    // source here before either remaining-demand or staged compilation reads it.
     inspect_bound(snapshot)?;
-    if snapshot.graph.entities.values().any(|record| {
-        record.kind != EntityKind::Unit && record.kind.as_str() == EntityKind::Unit.as_str()
-    }) {
-        return Err(production_setup_refusal(
-            "resource reserve population contains a noncanonical unit kind alias",
-        ));
-    }
     Ok((GameTick(until), ticks))
 }
 
