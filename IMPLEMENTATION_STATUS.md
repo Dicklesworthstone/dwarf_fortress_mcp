@@ -1,5 +1,18 @@
 # Implementation Status
 
+## Unreleased — Rank complete observed mining domains in Rust
+
+The mining adapter now selects globally ranked candidate pages by observed
+floor/stair approach distance with deterministic z/y/x ties. It admits and
+prepays the complete origin domain, uses one interruptible route flood, retains
+a bounded candidate prefix and binds every origin decision plus operator policy
+in a page-independent witness. All 19 focused actual-workspace Rust tests pass
+on the December 4 nightly, including 512 exhaustive terrain cases across four
+page sizes and independent proof reconstruction. Existing origin-page APIs
+remain unchanged. This is adapter evidence; MCP exposure and full transport,
+native, live and admission qualification are separate. See
+[implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-04-ranked-mining-adapter.md).
+
 ## Unreleased — Select the shortest complete-domain mining approach
 
 Mining discovery now supports `--selection shortest_approach`, ranking every

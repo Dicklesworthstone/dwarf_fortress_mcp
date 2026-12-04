@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Rank observed mining targets by route distance
+
+Add a complete-domain Rust mining selector with deterministic shortest-approach
+ranking, bounded ranked pages, explicit full-scan admission and a selection
+witness covering every origin and the operator policy. Preserve the existing
+origin-order discovery API. See
+[the functional increment](CHANGELOG.d/2026-12-04-ranked-mining-adapter.md).
+
 ## Unreleased — Choose the shortest observed mining approach
 
 Add opt-in complete-domain mining target selection by floor/stair route steps,
