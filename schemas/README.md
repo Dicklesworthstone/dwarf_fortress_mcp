@@ -43,8 +43,11 @@ claim.
 
 
 `lab_connected_room_site.schema.json` describes the decoded laboratory Plan
-blueprint `site_connected_room` version 1. It bounds the origin grid to sixteen
-candidates and retains the complete ordinary connected-room source. Selection,
+blueprint `site_connected_room` versions 1 and 2. Both bound the origin grid to
+sixteen candidates and retain the complete ordinary connected-room source.
+Version 1 chooses the first feasible origin. Version 2 compares every feasible
+origin by distinct new room/access excavation, route length and canonical y/x;
+it refuses incomplete searches instead of publishing a partial optimum. Selection,
 current authority, source and output budgets, separately reviewed effects and
 fixed-source continuation are described in
 [`LAB_CONNECTED_ROOM_ACCESS.md`](../docs/LAB_CONNECTED_ROOM_ACCESS.md#find-a-feasible-connected-room-site).

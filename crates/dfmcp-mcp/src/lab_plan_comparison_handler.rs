@@ -241,29 +241,48 @@ fn execute_connected_room_site(
                 query_budget::admit_sources(&sources, &remaining(current, started)?)?;
             source_work["candidate_source_scans"] = json!(request.candidate_count());
             source_work["prepaid_complete_domain"] = json!(true);
-            let ((mut payload, pending), site) = request.select(
-                || check(current, started),
-                |room| {
-                    prepare_source(
-                        session,
-                        PlanSource::ConnectedRoom {
-                            summary: summary.clone(),
-                            raw: room.canonical_json(),
-                        },
-                        rid,
-                        current,
-                        source_work.clone(),
-                        "site_connected_room",
-                        started,
-                    )
-                },
-            )?;
+            let prepare = |room: &connected_room::ConnectedRoomRequest| {
+                prepare_source(
+                    session,
+                    PlanSource::ConnectedRoom {
+                        summary: summary.clone(),
+                        raw: room.canonical_json(),
+                    },
+                    rid,
+                    current,
+                    source_work.clone(),
+                    "site_connected_room",
+                    started,
+                )
+            };
+            let ((mut payload, pending), site) = if request.version() == 1 {
+                request.select(|| check(current, started), prepare)?
+            } else {
+                request.select_ranked(
+                    session.adapter.snapshot(),
+                    || check(current, started),
+                    |room| {
+                        let result = prepare(room)?;
+                        let field = if result.1.source.is_resource_aware_room() {
+                            "room"
+                        } else {
+                            "production"
+                        };
+                        let analysis = result.0[field].clone();
+                        Ok((result, analysis))
+                    },
+                )?
+            };
             if !pending.source.is_resource_aware_room() {
                 payload["room"] = payload["production"].take();
                 crate::sealed_plan_review::apply(&mut payload, &pending.plan)?;
             }
-            payload["schema"] = json!("dfmcp.connected-room-site/1");
-            payload["version"] = json!(1);
+            payload["schema"] = json!(if request.version() == 1 {
+                "dfmcp.connected-room-site/1"
+            } else {
+                "dfmcp.connected-room-site/2"
+            });
+            payload["version"] = json!(request.version());
             payload["room_site"] = site;
             Ok((payload, pending))
         },

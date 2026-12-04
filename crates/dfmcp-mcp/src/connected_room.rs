@@ -147,6 +147,15 @@ impl ConnectedRoomRequest {
         self.room.siting_origin()
     }
 
+    /// Complete original geometry, including when current preparation yields
+    /// only a resource or furniture-production stage. An empty current dig
+    /// program does not imply a free finished room.
+    pub(crate) fn siting_geometry(&self) -> Result<(BlueprintLayout, MapCuboid, MapCoord)> {
+        let (layout, targets) = self.room.access_geometry()?;
+        self.validate_geometry(&layout, &targets)?;
+        Ok((layout, self.area, self.entry))
+    }
+
     pub(crate) const fn compiler_work_limit() -> u64 {
         MAX_WORK
     }

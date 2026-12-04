@@ -2638,19 +2638,32 @@ mod tests {
     }
 
     #[test]
-    fn retained_action_schedule_keeps_short_waits_from_postponing_timely_proof() -> Result<()> {
+    fn retained_action_schedule_keeps_short_waits_from_postponing_timely_proof()
+    -> Result<(), DfmcpError> {
         let (mut adapter, action) = cadence_adapter(10, 3, 26)?;
         let original = adapter.action_step(action).cloned();
-        assert_eq!(adapter.action_next_observation_tick(action)?, Some(GameTick(11)));
         assert_eq!(
-            adapter.action_next_observation_tick(ActionId::NIL).err().map(|error| error.code),
+            adapter.action_next_observation_tick(action)?,
+            Some(GameTick(11))
+        );
+        assert_eq!(
+            adapter
+                .action_next_observation_tick(dfmcp_core::ActionId::NIL)
+                .err()
+                .map(|error| error.code),
             Some(ErrorCode::InvalidRequest),
         );
         adapter.advance_ticks(7)?;
         adapter.poll_action(action, &context(adapter.snapshot(), 9))?;
-        assert_eq!(adapter.action_next_observation_tick(action)?, Some(GameTick(11)));
+        assert_eq!(
+            adapter.action_next_observation_tick(action)?,
+            Some(GameTick(11))
+        );
         for tick in [11, 21, 26] {
-            assert_eq!(adapter.action_next_observation_tick(action)?, Some(GameTick(tick)));
+            assert_eq!(
+                adapter.action_next_observation_tick(action)?,
+                Some(GameTick(tick))
+            );
             adapter.advance_ticks(tick - adapter.snapshot().tick.0)?;
             adapter.poll_action(action, &context(adapter.snapshot(), 10))?;
         }

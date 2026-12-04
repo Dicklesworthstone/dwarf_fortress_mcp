@@ -139,6 +139,40 @@ fn published_resource_plans_refresh_complete_pending_orientation() -> TestResult
 }
 
 #[test]
+fn published_connected_room_sites_cache_complete_proofs_with_exact_schema_versions() -> TestResult {
+    let _serial = crate::test_serial();
+    for version in [1, 2] {
+        let id = register_session(&format!("connected-site-orientation-{version}"));
+        seed_old_pending(&id)?;
+        let mut payload = shared_plan(&id, "site_connected_room");
+        payload["schema"] = json!(format!("dfmcp.connected-room-site/{version}"));
+        payload["version"] = json!(version);
+        refresh_published_plan_orientation(&payload.to_string());
+        let state = registered_state(&id)?;
+        assert_eq!(state.pending_plan_digest.as_deref(), Some(PLAN_DIGEST));
+        assert_eq!(state.pending_forecast, payload["forecast"]);
+        assert_eq!(state.pending_plan_capabilities, ["construct", "checkpoint"]);
+        assert_eq!(
+            state.pending_plan_steps[0]["postconditions"],
+            json!([{"entity_exists":"207"}])
+        );
+        assert_eq!(
+            state.pending_plan_steps[0]["obligation"]["terminal"],
+            full_terminal()
+        );
+        assert!(state.pending_resource_review.is_none());
+        // A schema/version mismatch cannot make shared proof references usable
+        // in a later response or preserve an unsafe commit presentation hint.
+        payload["version"] = json!(if version == 1 { 2 } else { 1 });
+        refresh_published_plan_orientation(&payload.to_string());
+        let refused = registered_state(&id)?;
+        assert!(refused.pending_plan_digest.is_none());
+        assert!(refused.pending_plan_steps.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn published_resource_steps_remain_self_contained_after_commit_and_observe() -> TestResult {
     let _serial = crate::test_serial();
     let id = register_session("published-orientation-commit");
@@ -310,11 +344,7 @@ fn compact_published_plan_proof_is_standalone_in_later_turns() -> TestResult {
     Ok(())
 }
 
-
-fn shared_precondition_plan(
-    id: &str,
-    compact_predicates: bool,
-) -> TestResult<(Value, Vec<Value>)> {
+fn shared_precondition_plan(id: &str, compact_predicates: bool) -> TestResult<(Value, Vec<Value>)> {
     let mut payload = shared_plan(id, "resource_room_continuation");
     let guard = json!({"all":[
         {"entity_exists":"207"},
@@ -322,14 +352,15 @@ fn shared_precondition_plan(
     ]});
     payload["steps"][0]["preconditions"] = json!(vec![guard; 32]);
     if compact_predicates {
-        payload["steps"][0]["postconditions"] =
-            json!(vec![json!({"$ref":"/predicates/0"}); 48]);
+        payload["steps"][0]["postconditions"] = json!(vec![json!({"$ref":"/predicates/0"}); 48]);
     }
     let original = crate::sealed_plan_review::expanded_steps(&payload)?;
     if compact_predicates {
         assert!(crate::sealed_plan_review::compact(&mut payload)?);
     }
-    assert!(crate::sealed_plan_review::compact_preconditions(&mut payload)?);
+    assert!(crate::sealed_plan_review::compact_preconditions(
+        &mut payload
+    )?);
     Ok((payload, original))
 }
 

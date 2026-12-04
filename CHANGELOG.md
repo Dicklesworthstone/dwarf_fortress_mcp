@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Choose the least-excavation connected-room site
+
+Add opt-in complete-domain cost ranking for connected-room siting, including
+staged resource plans and stairs, while retaining the exact chosen source and
+legacy first-feasible behavior. See [the functional
+increment](CHANGELOG.d/2026-12-03-ranked-connected-room-sites.md).
+
 ## Unreleased — Fit complete lexical result pages automatically
 
 Rank a selected laboratory corpus once per request and return the largest

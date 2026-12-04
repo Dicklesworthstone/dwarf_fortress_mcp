@@ -46,15 +46,17 @@ class ConnectedRoomSiteSchemaTests(unittest.TestCase):
         cls.validator = Draft202012Validator(schema)
 
     def test_complete_origin_domain_has_exact_product_bound(self):
-        for width in range(18):
-            for height in range(18):
-                value = request()
-                value["origin_grid"] = [width, height]
-                with self.subTest(width=width, height=height):
-                    self.assertEqual(
-                        self.validator.is_valid(value),
-                        width > 0 and height > 0 and width * height <= 16,
-                    )
+        for version in [1, 2]:
+            for width in range(18):
+                for height in range(18):
+                    value = request()
+                    value["version"] = version
+                    value["origin_grid"] = [width, height]
+                    with self.subTest(version=version, width=width, height=height):
+                        self.assertEqual(
+                            self.validator.is_valid(value),
+                            width > 0 and height > 0 and width * height <= 16,
+                        )
 
     def test_all_current_room_and_access_generations_keep_their_tuple(self):
         generations = [
@@ -89,7 +91,9 @@ class ConnectedRoomSiteSchemaTests(unittest.TestCase):
     def test_closed_inputs_and_exact_control_values(self):
         invalid = []
         for field, value in [
-            ("version", 2),
+            ("version", 0),
+            ("version", 3),
+            ("version", True),
             ("template", "site_provisioned_room"),
             ("origin_grid", [1, 1, 1]),
             ("origin_grid", [True, 1]),
@@ -116,6 +120,24 @@ class ConnectedRoomSiteSchemaTests(unittest.TestCase):
         invalid.append(changed)
         for value in invalid:
             with self.subTest(value=value):
+                self.assertFalse(self.validator.is_valid(value))
+
+    def test_ranked_generation_preserves_resource_and_stair_grammars(self):
+        for planner in [
+            "connected_room_resources_v1", "connected_room_stairs_resources_v1",
+            "connected_room_staged_resources_v2", "connected_room_stairs_staged_resources_v2",
+        ]:
+            value = request()
+            value["version"] = 2
+            value["room"]["planner"] = planner
+            value["room"]["room"]["planner"] = (
+                "provisioned_room_staged_resources_v2" if "staged" in planner
+                else "provisioned_room_resources_v1"
+            )
+            value["room"]["room"]["acquire_resources"] = {"assign_labor": True}
+            with self.subTest(planner=planner):
+                self.assertTrue(self.validator.is_valid(value))
+                value["policy"] = "return_partial_best"
                 self.assertFalse(self.validator.is_valid(value))
 
 

@@ -85,13 +85,25 @@ pub(super) fn finish(
     let production_reserve = payload["kind"] == "production_reserve_continuation"
         && payload["schema"] == "dfmcp.production-reserve/1";
     let room_site = matches!(
-        (payload["kind"].as_str(), payload["schema"].as_str()),
-        (Some("site_provisioned_room"), Some("dfmcp.room-site/1"))
-            | (
-                Some("site_connected_room"),
-                Some("dfmcp.connected-room-site/1")
-            )
-    ) && payload["version"] == 1;
+        (
+            payload["kind"].as_str(),
+            payload["schema"].as_str(),
+            payload["version"].as_u64()
+        ),
+        (
+            Some("site_provisioned_room"),
+            Some("dfmcp.room-site/1"),
+            Some(1)
+        ) | (
+            Some("site_connected_room"),
+            Some("dfmcp.connected-room-site/1"),
+            Some(1)
+        ) | (
+            Some("site_connected_room"),
+            Some("dfmcp.connected-room-site/2"),
+            Some(2)
+        )
+    );
     let selecting = room_site
         || payload["kind"] == "select_candidate"
         || acquisition

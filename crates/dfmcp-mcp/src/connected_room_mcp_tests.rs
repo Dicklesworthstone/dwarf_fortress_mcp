@@ -778,20 +778,34 @@ fn plan_connected_site(session: &str, request: &Json) -> TestResult<Json> {
     ))
 }
 
-#[test]
-fn connected_room_siting_publishes_one_fixed_source_and_preserves_it_on_all_refusals() -> TestResult
-{
+fn connected_room_site_publication_for_version(version: u8) -> TestResult {
     let _serial = serialized_durable_tests();
-    let session = open("964401", false, false)?;
-    let request = connected_site_request();
+    let session = open(&format!("96440{version}"), false, false)?;
+    let mut request = connected_site_request();
+    request["version"] = json!(version);
     let before = effects_before(&session)?;
     let selected = plan_connected_site(&session, &request)?;
     assert_eq!(selected["ok"], true, "{selected}");
     assert_eq!(selected["kind"], "site_connected_room");
-    assert_eq!(selected["schema"], "dfmcp.connected-room-site/1");
+    assert_eq!(
+        selected["schema"],
+        format!("dfmcp.connected-room-site/{version}")
+    );
     assert_eq!(selected["source_work"]["candidate_source_scans"], 3);
     assert_eq!(selected["room_site"]["selected_origin"], json!([2, 6, 10]));
-    assert_eq!(selected["room_site"]["policy"], "first_feasible_y_x_v1");
+    assert_eq!(
+        selected["room_site"]["policy"],
+        if version == 1 {
+            "first_feasible_y_x_v1"
+        } else {
+            "fewest_complete_room_access_excavation_then_route_edges_y_x_v1"
+        }
+    );
+    if version == 2 {
+        assert_eq!(selected["room_site"]["domain_exhausted"], true);
+        assert_eq!(selected["room_site"]["origins_examined"], 3);
+        assert_eq!(selected["room_site"]["domain_cost_optimality"], true);
+    }
     assert_eq!(selected["next_step"]["tool"], "fortress.commit");
     crate::sealed_plan_review::validate(&selected)?;
     assert_eq!(effects_before(&session)?, before);
@@ -863,11 +877,25 @@ fn connected_room_siting_publishes_one_fixed_source_and_preserves_it_on_all_refu
 }
 
 #[test]
-fn connected_room_siting_retains_the_chosen_site_through_durable_access_repair() -> TestResult {
+fn connected_room_siting_publishes_one_fixed_source_and_preserves_it_on_all_refusals() -> TestResult
+{
+    connected_room_site_publication_for_version(1)
+}
+
+#[test]
+fn ranked_connected_room_siting_publishes_complete_costs_and_preserves_pending_work() -> TestResult
+{
+    connected_room_site_publication_for_version(2)
+}
+
+fn connected_room_site_recovery_for_version(version: u8) -> TestResult {
     let _serial = serialized_durable_tests();
     let directory = StateDir::new();
-    let session = open("964402", false, true)?;
-    let selected = plan_connected_site(&session, &connected_site_request())?;
+    let fortress = format!("96442{version}");
+    let session = open(&fortress, false, true)?;
+    let mut request = connected_site_request();
+    request["version"] = json!(version);
+    let selected = plan_connected_site(&session, &request)?;
     assert_eq!(selected["ok"], true, "{selected}");
     let chosen = selected["room_site"]["selected_room"].clone();
     let root = identity(&selected, "plan_digest")?;
@@ -893,7 +921,7 @@ fn connected_room_siting_retains_the_chosen_site_through_durable_access_repair()
         durability_gate(guard)
     })?;
     simulate_durable_restart(Some(directory.0.clone()));
-    let session = open("964402", false, true)?;
+    let session = open(&fortress, false, true)?;
     let recovered = goal(&session, &root)?;
     assert_eq!(recovered["predicate_truth"], "false", "{recovered}");
     assert_history_unchanged(&history, &recovered);
@@ -930,4 +958,14 @@ fn connected_room_siting_retains_the_chosen_site_through_durable_access_repair()
     );
     assert_history_unchanged(&history, &goal(&session, &root)?);
     Ok(())
+}
+
+#[test]
+fn connected_room_siting_retains_the_chosen_site_through_durable_access_repair() -> TestResult {
+    connected_room_site_recovery_for_version(1)
+}
+
+#[test]
+fn ranked_connected_room_siting_preserves_its_exact_source_after_reopen_and_repair() -> TestResult {
+    connected_room_site_recovery_for_version(2)
 }

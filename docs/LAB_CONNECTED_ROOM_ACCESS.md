@@ -111,6 +111,48 @@ fit the response budget. A failed search or publication preserves prior work.
 The existing `site_provisioned_room` request keeps its original behavior and
 minimum-excavation ranking for rooms without an entrance requirement.
 
+### Choose the least excavation across complete feasible sites
+
+Set the same request's `version` to **2** to compare the whole bounded origin
+grid. This generation ranks every ordinarily compiled and prepared candidate by:
+
+1. The number of distinct currently observed ordinary wall cells in the union
+   of the original room excavation geometry and its complete compiled access route.
+2. The number of edges in that route, including paired-stair transitions.
+3. The smallest y offset, then the smallest x offset.
+
+Overlapping room and route cells count once. Existing floor and stairs cost no
+new excavation; each new stair-shaft wall counts once. Full room geometry and
+the complete access route are evaluated even when the currently executable
+stage only gathers wood or manufactures furniture. A harvest-only plan cannot
+win merely because its present action program contains no mining.
+
+For example, when the first room site requires four new room tiles, the next
+requires two, and the third uses an existing floor, version 2 can select the
+third after checking its complete entrance route and ordinary feasibility.
+Version 1 still stops at its first feasible site.
+
+The response is `dfmcp.connected-room-site/2`. `room_site.candidate_costs` lists
+every feasible origin in canonical search order, with `new_excavation_tiles`
+and `route_edges`; `selected_cost` repeats the winner's values. Examined,
+feasible and rejected counts account for the entire grid. The fixed policy is
+`fewest_complete_room_access_excavation_then_route_edges_y_x_v1`.
+`domain_cost_optimality: true` applies only to these admitted candidates and
+this declared cost. It does not cover sites outside the requested grid,
+alternative compiler routes, workshop preparation, material consumption,
+labor time or future-stage outcomes. Those costs are explicitly listed as
+unmodeled. Ordinary route selection and complete feasibility remain unchanged.
+
+All origins must finish evaluation before a winning review can be published.
+A later budget, cancellation, authority, malformed-cost or internal failure
+refuses the whole search, even after a feasible candidate has been found; no
+partial optimum replaces pending work. Shared source admission and compiler
+bounds are the same as version 1. Ranking adds one cumulative 8,421,376-unit
+structural cap for the sixteen-origin maximum and checks cancellation during
+bounded terrain inspection. The report exposes actual `ranking_work` and its
+maximum. Only the chosen exact ordinary source is retained, so commit, recovery
+and continuation preserve the selected site and never rerun the optimization.
+
 ## Connect rooms across levels
 
 Open `scenario: "starter_fortress_multilevel"` for a built-in world with the finite

@@ -1,7 +1,7 @@
 //! Source and model regressions for bounded complete connected-room selection.
 
 use super::*;
-use crate::room_provisioning::siting::ConnectedRequest;
+use crate::server::room_provisioning::siting::ConnectedRequest;
 use std::cell::Cell;
 
 fn site_value() -> Json {
@@ -189,7 +189,7 @@ fn connected_room_siting_rejects_open_grammars_duplicate_keys_and_oversized_doma
     for mutation in 0..9 {
         let mut raw = valid.clone();
         match mutation {
-            0 => raw["version"] = json!(2),
+            0 => raw["version"] = json!(3),
             1 => raw["origin_grid"] = json!([0, 1]),
             2 => raw["origin_grid"] = json!([4, 5]),
             3 => raw["origin_grid"] = json!([-1, 1]),
@@ -213,12 +213,10 @@ fn connected_room_siting_rejects_open_grammars_duplicate_keys_and_oversized_doma
         .to_string()
         .replace("\"bed_count\":1", "\"bed_count\":1,\"bed_count\":2");
     assert!(ConnectedRequest::parse(&duplicate_permission).is_err());
-    assert!(crate::room_provisioning::siting::is_request(
+    assert!(crate::server::room_provisioning::siting::is_request(
         &valid.to_string()
     ));
-    assert!(crate::room_provisioning::siting::is_connected_request(
-        &valid.to_string()
-    ));
+    assert!(crate::server::room_provisioning::siting::is_connected_request(&valid.to_string()));
     Ok(())
 }
 
@@ -269,5 +267,336 @@ fn connected_room_siting_stops_on_hard_failure_and_checks_the_final_failed_attem
     );
     assert!(refused.is_err());
     assert_eq!(calls.get(), 0);
+    Ok(())
+}
+
+fn ranked_value() -> Json {
+    let mut value = site_value();
+    value["version"] = json!(2);
+    value
+}
+
+fn floor_domain(snapshot: &mut WorldSnapshot) -> Result<()> {
+    for y in 0..=12 {
+        for x in 0..=12 {
+            snapshot.set_tile_code(MapCoord::new(x, y, 10), tile_codes::FLOOR)?;
+        }
+    }
+    snapshot.refresh_hash();
+    Ok(())
+}
+
+fn ranked_prepare(
+    candidate: &ConnectedRoomRequest,
+    snapshot: &WorldSnapshot,
+) -> Result<((Intent, Json, PreparedPlan), Json)> {
+    let prepared = prepare_site(candidate, snapshot)?;
+    let analysis = prepared.1.clone();
+    Ok((prepared, analysis))
+}
+
+#[test]
+fn ranked_connected_room_siting_finds_the_cheapest_complete_room_and_executes_it() -> Result<()> {
+    let mut snapshot = source()?;
+    floor_domain(&mut snapshot)?;
+    for y in 6..=7 {
+        for x in 2..=3 {
+            snapshot.set_tile_code(MapCoord::new(x, y, 10), tile_codes::SOLID_WALL)?;
+        }
+    }
+    snapshot.refresh_hash();
+    let before = snapshot.clone();
+    let request = ConnectedRequest::parse(&ranked_value().to_string())?;
+    assert_eq!(request.version(), 2);
+    let ((intent, analysis, plan), site) = request.select_ranked(
+        &snapshot,
+        || Ok(()),
+        |candidate| ranked_prepare(candidate, &snapshot),
+    )?;
+    assert_eq!(snapshot, before);
+    assert_eq!(site["selected_origin"], json!([4, 6, 10]));
+    assert_eq!(site["selected_cost"]["new_excavation_tiles"], 0);
+    assert_eq!(site["candidate_count"], 3);
+    assert_eq!(site["origins_examined"], 3);
+    assert_eq!(site["feasible_candidates"], 3);
+    assert_eq!(site["rejected_candidates"], 0);
+    assert_eq!(site["domain_exhausted"], true);
+    assert_eq!(site["domain_cost_optimality"], true);
+    assert_eq!(site["global_cost_optimality"], false);
+    assert_eq!(site["candidate_costs"][0]["new_excavation_tiles"], 4);
+    assert_eq!(site["candidate_costs"][1]["new_excavation_tiles"], 2);
+    let selected = ConnectedRoomRequest::parse(&site["selected_room"].to_string())?;
+    assert_eq!(
+        selected.compile(IntentId::new(992), &snapshot, "selected room")?,
+        (intent.clone(), analysis)
+    );
+    assert_eq!(
+        StaticPlanner::default().prepare_laboratory(&snapshot, &intent, &context(&snapshot))?,
+        plan
+    );
+    let legacy = ConnectedRequest::parse(&site_value().to_string())?;
+    let (_, legacy_site) =
+        legacy.select(|| Ok(()), |candidate| prepare_site(candidate, &snapshot))?;
+    assert_eq!(legacy_site["selected_origin"], json!([2, 6, 10]));
+    assert_eq!(legacy_site["origins_examined"], 1);
+    assert!(legacy_site.get("selected_cost").is_none());
+    let (finished, _) = execute(snapshot, &intent)?;
+    assert_eq!(
+        selected.semantic_goal_truth(&finished)?,
+        PredicateTruth::True
+    );
+    Ok(())
+}
+
+#[test]
+fn ranked_connected_room_siting_breaks_ties_by_route_then_y_then_x() -> Result<()> {
+    let mut snapshot = source()?;
+    floor_domain(&mut snapshot)?;
+    let mut raw = ranked_value();
+    raw["room"]["access"]["entry"] = json!([12, 6, 10]);
+    let request = ConnectedRequest::parse(&raw.to_string())?;
+    let (_, report) = request.select_ranked(
+        &snapshot,
+        || Ok(()),
+        |candidate| ranked_prepare(candidate, &snapshot),
+    )?;
+    assert_eq!(report["selected_origin"], json!([4, 6, 10]));
+    assert_eq!(report["selected_cost"]["route_edges"], 8);
+    assert_eq!(report["selected_cost"]["new_excavation_tiles"], 0);
+    raw = ranked_value();
+    raw["origin_grid"] = json!([2, 2]);
+    let request = ConnectedRequest::parse(&raw.to_string())?;
+    let (_, report) = request.select_ranked(
+        &snapshot,
+        || Ok(()),
+        |candidate| {
+            if candidate.siting_origin() == [2, 6, 10] {
+                return Err(precondition("the canonical first site is unavailable"));
+            }
+            ranked_prepare(candidate, &snapshot)
+        },
+    )?;
+    assert_eq!(report["selected_origin"], json!([3, 6, 10]));
+    assert_eq!(report["selected_cost"]["route_edges"], 7);
+    assert_eq!(report["candidate_costs"][1]["origin"], json!([2, 7, 10]));
+    assert_eq!(report["candidate_costs"][1]["route_edges"], 7);
+    assert_eq!(report["feasible_candidates"], 3);
+    assert_eq!(report["rejected_candidates"], 1);
+    Ok(())
+}
+
+#[test]
+fn ranked_connected_room_siting_counts_overlap_once_and_includes_paired_stair_walls() -> Result<()>
+{
+    for stairs in [false, true] {
+        let snapshot = if stairs {
+            crate::lab_world::scenario_snapshot(
+                "starter_fortress_multilevel",
+                FortressId::new(982),
+                false,
+            )?
+        } else {
+            source()?
+        };
+        let mut raw = ranked_value();
+        raw["origin_grid"] = json!([1, 1]);
+        if stairs {
+            raw["room"]["planner"] = json!("connected_room_stairs_v1");
+            raw["room"]["room"]["layout"]["origin"] = json!([2, 6, 9]);
+            raw["room"]["room"]["prerequisites"] =
+                json!({"assign_labor":true,"workforce":"complete_project_v1"});
+            raw["room"]["access"]["region"]["min"] = json!([0, 0, 9]);
+        }
+        let request = ConnectedRequest::parse(&raw.to_string())?;
+        let ((intent, analysis, _), report) = request.select_ranked(
+            &snapshot,
+            || Ok(()),
+            |candidate| ranked_prepare(candidate, &snapshot),
+        )?;
+        let mut actual = BTreeSet::new();
+        let mut new_stairs = BTreeSet::new();
+        for step in &intent.requested_actions {
+            if let Action::DesignateDig { area, mode } = step.action {
+                for at in dfmcp_world::terrain::region_tiles(area) {
+                    if snapshot.tile_code_at(at) == Some(tile_codes::SOLID_WALL) {
+                        actual.insert(at);
+                        if mode == dfmcp_intent::DigMode::UpDownStair {
+                            new_stairs.insert(at);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            report["selected_cost"]["new_excavation_tiles"],
+            actual.len()
+        );
+        let compiled_route = route(&analysis)?;
+        let endpoint = compiled_route
+            .last()
+            .ok_or_else(|| invalid("missing endpoint"))?;
+        assert!(
+            actual.contains(endpoint),
+            "room and route must overlap in this fixture"
+        );
+        if stairs {
+            assert_eq!(new_stairs.len(), 2);
+            assert!(new_stairs.is_subset(&actual));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn ranked_connected_room_siting_charges_complete_geometry_before_resource_stages() -> Result<()> {
+    let mut snapshot = crate::lab_world::scenario_snapshot(
+        "starter_fortress_resources",
+        FortressId::new(983),
+        false,
+    )?;
+    let ledger = effects::stock_ledger(&snapshot).ok_or_else(|| invalid("missing stock ledger"))?;
+    let stock = snapshot
+        .graph
+        .entities
+        .get_mut(&ledger)
+        .ok_or_else(|| invalid("missing stock ledger"))?;
+    stock.fields.insert(
+        effects::STOCK_WOOD_FIELD.to_owned(),
+        dfmcp_world::Fact::known(
+            Value::U64(0),
+            snapshot.tick,
+            dfmcp_world::FactSource::Derived("dfmcp.lab-scenario/1".to_owned()),
+            Digest32::ZERO,
+        ),
+    );
+    snapshot.refresh_hash();
+    let original = snapshot.clone();
+    for staged in [false, true] {
+        let mut raw = ranked_value();
+        raw["origin_grid"] = json!([2, 1]);
+        raw["room"]["room"]["acquire_resources"] = json!({"assign_labor":true});
+        raw["room"]["room"]["prerequisites"] =
+            json!({"assign_labor":true,"workforce":"complete_project_v1"});
+        if staged {
+            raw["room"]["planner"] = json!("connected_room_staged_resources_v2");
+            raw["room"]["room"]["planner"] = json!("provisioned_room_staged_resources_v2");
+        }
+        let request = ConnectedRequest::parse(&raw.to_string())?;
+        let ((intent, _, _), report) = request.select_ranked(
+            &snapshot,
+            || Ok(()),
+            |candidate| ranked_prepare(candidate, &snapshot),
+        )?;
+        assert!(
+            intent
+                .requested_actions
+                .iter()
+                .any(|step| matches!(step.action, Action::HarvestResource { .. }))
+        );
+        assert!(
+            !intent
+                .requested_actions
+                .iter()
+                .any(|step| matches!(step.action, Action::DesignateDig { .. }))
+        );
+        assert!(
+            report["selected_cost"]["new_excavation_tiles"]
+                .as_u64()
+                .is_some_and(|cost| cost > 0)
+        );
+        assert_eq!(report["feasible_candidates"], 2);
+        assert_eq!(
+            report["selected_room"]["room"]["acquire_resources"],
+            raw["room"]["room"]["acquire_resources"]
+        );
+        assert_eq!(snapshot, original);
+    }
+    Ok(())
+}
+
+#[test]
+fn ranked_connected_room_siting_never_returns_an_earlier_best_after_failure() -> Result<()> {
+    let snapshot = source()?;
+    let request = ConnectedRequest::parse(&ranked_value().to_string())?;
+    for code in [
+        ErrorCode::BudgetExceeded,
+        ErrorCode::CapabilityDenied,
+        ErrorCode::InternalInvariantViolation,
+    ] {
+        let calls = Cell::new(0_usize);
+        let result = request.select_ranked(
+            &snapshot,
+            || Ok(()),
+            |candidate| {
+                calls.set(calls.get() + 1);
+                if calls.get() == 3 {
+                    return Err(DfmcpError::new(code, "last origin could not complete"));
+                }
+                ranked_prepare(candidate, &snapshot)
+            },
+        );
+        assert_eq!(result.err().map(|error| error.code), Some(code));
+        assert_eq!(calls.get(), 3);
+    }
+    let calls = Cell::new(0_usize);
+    let result = request.select_ranked(
+        &snapshot,
+        || {
+            if calls.get() == 3 {
+                Err(bounds("last candidate exhausted wall time"))
+            } else {
+                Ok(())
+            }
+        },
+        |candidate| {
+            calls.set(calls.get() + 1);
+            ranked_prepare(candidate, &snapshot)
+        },
+    );
+    assert_eq!(
+        result.err().map(|error| error.code),
+        Some(ErrorCode::BudgetExceeded)
+    );
+    assert_eq!(calls.get(), 3);
+    let result = request.select_ranked::<()>(
+        &snapshot,
+        || Ok(()),
+        |_| Err(precondition("no complete site")),
+    );
+    assert_eq!(
+        result.err().map(|error| error.code),
+        Some(ErrorCode::PreconditionsFailed)
+    );
+    Ok(())
+}
+
+#[test]
+fn ranked_connected_room_siting_refuses_incomplete_or_corrupt_compiler_costs() -> Result<()> {
+    let snapshot = source()?;
+    let request = ConnectedRequest::parse(&ranked_value().to_string())?;
+    for mutation in 0..5 {
+        let result = request.select_ranked(
+            &snapshot,
+            || Ok(()),
+            |candidate| {
+                let (prepared, mut analysis) = ranked_prepare(candidate, &snapshot)?;
+                if candidate.siting_origin() == [3, 6, 10] {
+                    analysis["access"]["route"] = match mutation {
+                        0 => Json::Null,
+                        1 => json!([]),
+                        2 => json!([[0, 2, 10], [0, 2, 10]]),
+                        3 => json!([[0, 2, 10], [2, 2, 10]]),
+                        _ => json!([[0, 2, 10], [-1, 2, 10]]),
+                    };
+                }
+                Ok((prepared, analysis))
+            },
+        );
+        assert_eq!(
+            result.err().map(|error| error.code),
+            Some(ErrorCode::InternalInvariantViolation),
+            "mutation {mutation}"
+        );
+    }
     Ok(())
 }

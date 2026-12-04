@@ -2,7 +2,7 @@
   "$id": "https://dwarf-fortress-mcp.org/schemas/0.1.0/lab_connected_room_site.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Bounded laboratory connected-room site selection",
-  "description": "Decoded fortress.plan blueprint. Select the first complete feasible ordinary connected_room source in increasing y then x order across one to sixteen origins. Only layout origin changes; entry, routing region, prerequisites and resource policies stay absolute. Separate ordinary Commit is required. Runtime additionally validates complete geometry, source evidence, duplicate keys, current authority and shared work/output budgets.",
+  "description": "Decoded fortress.plan blueprint. Version 1 selects the first complete feasible ordinary connected_room source in increasing y then x order across one to sixteen origins. Version 2 compares the full domain by distinct observed wall cells in the union of original room excavation and its compiled access route, then route edges and y/x. Only layout origin changes; entry, routing region, prerequisites and resource policies stay absolute. Separate ordinary Commit is required. Runtime additionally validates complete geometry, source evidence, duplicate keys, current authority and shared work/output budgets; incomplete search never returns a cost optimum.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,7 +16,7 @@
       "const": "site_connected_room"
     },
     "version": {
-      "const": 1
+      "enum": [1, 2]
     },
     "origin_grid": {
       "type": "array",

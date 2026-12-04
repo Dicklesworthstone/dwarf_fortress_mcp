@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Rank complete connected-room sites by excavation cost
+
+Opt-in `site_connected_room/2` compares the complete bounded domain using full
+room-and-access excavation, then route length and canonical y/x. The ordinary
+selected source survives Commit, continuation and recovery; version one keeps
+its first-feasible policy. Four schema tests pass; Rust execution is currently
+unverified after host failures. See [implementation and validation
+scope](IMPLEMENTATION_STATUS.d/2026-12-03-ranked-connected-room-sites.md).
+
 ## Unreleased — Fit lexical search into complete agent turns
 
 Laboratory search now evaluates one immutable ranked window and publishes the
