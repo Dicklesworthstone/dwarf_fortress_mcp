@@ -54,6 +54,90 @@ pub(crate) fn stock_workers() -> Result<ExistingLaborRequirement> {
     )
 }
 
+#[test]
+fn stock_quantity_policy_is_explicit_closed_and_preserves_legacy_request_bytes() -> Result<()> {
+    use super::super::inventory_quantity_policy::StockQuantityPolicy;
+    use dfmcp_adapter::semantic_work_orders::InventoryQuantityPolicy;
+    use serde_json::json;
+    let legacy = stock_request(7, 100)?;
+    let bytes = serde_json::to_string(&legacy).map_err(|_| super::invalid("test encoding"))?;
+    assert!(!bytes.contains("quantity_policy"));
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&bytes).map_err(|_| super::invalid("test decoding"))?;
+    raw["quantity_policy"] = json!("all_observed_type_stack_units");
+    let explicit = StockTargetRequest::parse(&raw.to_string())?;
+    assert_eq!(explicit, legacy);
+    assert_eq!(
+        serde_json::to_string(&explicit).ok().as_deref(),
+        Some(bytes.as_str())
+    );
+    raw["quantity_policy"] = json!("available_furniture");
+    let available = StockTargetRequest::parse(&raw.to_string())?;
+    assert_eq!(
+        available.quantity_policy,
+        StockQuantityPolicy::AvailableFurniture
+    );
+    assert_eq!(
+        available.quantity_policy(),
+        InventoryQuantityPolicy::AvailableFurniture
+    );
+    assert_eq!(
+        StockTargetRequest::parse(
+            &serde_json::to_string(&available).map_err(|_| super::invalid("test encoding"))?
+        )?,
+        available
+    );
+    for bad in [
+        json!(null),
+        json!(true),
+        json!(1),
+        json!("available"),
+        json!("stack_size"),
+        json!({}),
+    ] {
+        let mut changed = raw.clone();
+        changed["quantity_policy"] = bad;
+        assert!(StockTargetRequest::parse(&changed.to_string()).is_err());
+    }
+    let duplicate =
+        raw.to_string()
+            .replacen("{", "{\"quantity_policy\":\"available_furniture\",", 1);
+    assert!(StockTargetRequest::parse(&duplicate).is_err());
+    for recipe in ["wooden_bed", "wooden_chair", "wooden_table"] {
+        raw["recipe"] = json!(recipe);
+        StockTargetRequest::parse(&raw.to_string())?;
+    }
+    raw["recipe"] = json!("wooden_door");
+    assert!(StockTargetRequest::parse(&raw.to_string()).is_err());
+    raw["quantity_policy"] = json!("all_observed_type_stack_units");
+    StockTargetRequest::parse(&raw.to_string())?;
+    Ok(())
+}
+
+#[test]
+fn available_stock_request_cannot_compile_a_legacy_count_assessment() -> Result<()> {
+    let (projection, mut c) = stock_fixture()?;
+    c.budget.max_actions = 2;
+    let evidence =
+        PredicateEvidence::scoped(&projection.snapshot, stock_policy(&projection.snapshot))?;
+    let legacy = stock_assessment(&c, 7, 100, 5, 99)?;
+    let mut request = stock_request(7, 100)?;
+    request.quantity_policy =
+        super::super::inventory_quantity_policy::StockQuantityPolicy::AvailableFurniture;
+    assert!(
+        request
+            .compile(&legacy, &evidence, &stock_workers()?, &c, None)
+            .is_err()
+    );
+    request.assign_labor = true;
+    assert!(
+        request
+            .compile_with_labor_assignment(&legacy, &evidence, &c, None)
+            .is_err()
+    );
+    Ok(())
+}
+
 pub(crate) fn stock_assessment(
     c: &OperationContext,
     target: u64,

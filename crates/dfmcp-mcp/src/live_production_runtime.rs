@@ -60,6 +60,7 @@ mod project_goal;
 mod project_stock_clock;
 pub(crate) mod project_stock_watch;
 pub(crate) use project_stock_clock::StockWatchClockBasis;
+pub(crate) mod inventory_quantity_policy;
 #[cfg(all(
     test,
     target_os = "linux",

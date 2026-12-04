@@ -104,6 +104,49 @@ fn choices(result: &mut Value) {
     });
 }
 
+#[test]
+fn available_project_recommendation_and_watch_keep_the_original_quantity_policy() {
+    let mut result = fixture(2, false);
+    result["original"]["goal"]["quantity_policy"] = json!("available_furniture");
+    result["child"]["stock_targets"]["inventory_semantics"] = json!("available_furniture");
+    result["child"]["no_work_stock_goal"]["inventory_semantics"] = json!("available_furniture");
+    for row in result["child"]["stock_targets"]["targets"]
+        .as_array_mut()
+        .expect("targets")
+    {
+        row["inventory_semantics"] = json!("available_furniture");
+    }
+    refresh_parent(&mut result);
+    assert!(no_work_matches_root(
+        &result["child"]["no_work_stock_goal"],
+        &result["child"],
+        &result["original"]["goal"]
+    ));
+    let mut mixed = result.clone();
+    mixed["child"]["stock_targets"]["targets"][0]["inventory_semantics"] =
+        json!("all_observed_type_stack_units");
+    assert!(!no_work_matches_root(
+        &mixed["child"]["no_work_stock_goal"],
+        &mixed["child"],
+        &mixed["original"]["goal"]
+    ));
+    let mut changed = result.clone();
+    changed["original"]["goal"]["quantity_policy"] = json!("all_observed_type_stack_units");
+    assert!(!no_work_matches_root(
+        &changed["child"]["no_work_stock_goal"],
+        &changed["child"],
+        &changed["original"]["goal"]
+    ));
+    choices(&mut result);
+    let request = observed_plan(&result);
+    assert_eq!(
+        request
+            .as_ref()
+            .map(|value| value["quantity_policy"].clone()),
+        Some(json!("available_furniture"))
+    );
+}
+
 fn rendered(result: Value, reference: Value) -> Value {
     packet(
         "fortress.wait",
@@ -392,7 +435,6 @@ fn retained_portfolio_custody_keeps_all_targets_but_restores_no_sample_or_confir
     );
 }
 
-
 fn clocked_portfolio_view(first: u32, count: usize, selected: usize, reviewed: &str) -> Value {
     let mut result = fixture(count, first == 1);
     let orders: Vec<_> = (0..count)
@@ -483,9 +525,7 @@ fn portfolio_clock_review_cannot_borrow_a_missing_duplicate_or_different_selecte
                 3 => result["child"][scope]["journal_id"] = json!("another clock"),
                 4 => result["child"]["portfolio"]["schema"] = json!("another portfolio"),
                 5 => result["child"]["portfolio"]["selected_order_step_id"] = json!(-1),
-                6 => {
-                    result["child"]["portfolio"]["selected_order_step_id"] = json!(u64::MAX)
-                }
+                6 => result["child"]["portfolio"]["selected_order_step_id"] = json!(u64::MAX),
                 7 => {
                     assert!(
                         result["child"]["portfolio"]["orders"]
@@ -511,8 +551,7 @@ fn portfolio_clock_review_cannot_borrow_a_missing_duplicate_or_different_selecte
                 "{scope} {cause}"
             );
             assert_ne!(
-                output["agent_turn"]["recommendations"][0]["tool"],
-                "fortress_commit",
+                output["agent_turn"]["recommendations"][0]["tool"], "fortress_commit",
                 "{scope} {cause}"
             );
         }
@@ -524,11 +563,16 @@ fn inactive_or_retained_portfolio_clock_reviews_never_become_current_confirmatio
     for scope in ["clock", "inventory_clock"] {
         let mut inactive = clocked_portfolio_view(1, 4, 0, "");
         let reviewed = clocked_portfolio_view(1, 4, 3, scope);
-        inactive["child"]["portfolio"]["orders"][3][scope] =
-            reviewed["child"][scope].clone();
+        inactive["child"]["portfolio"]["orders"][3][scope] = reviewed["child"][scope].clone();
         let output = rendered(inactive, Value::Null);
-        assert_eq!(output["agent_turn"]["active_work"]["confirmations"], json!([]));
-        assert_eq!(output["agent_turn"]["recommendations"][0]["tool"], "fortress_wait");
+        assert_eq!(
+            output["agent_turn"]["active_work"]["confirmations"],
+            json!([])
+        );
+        assert_eq!(
+            output["agent_turn"]["recommendations"][0]["tool"],
+            "fortress_wait"
+        );
         assert_eq!(
             output["agent_turn"]["recommendations"][0]["arguments"]["scope"],
             "goal"
@@ -543,8 +587,14 @@ fn inactive_or_retained_portfolio_clock_reviews_never_become_current_confirmatio
             let mut result = reviewed.clone();
             result["mode"] = json!(mode);
             let output = rendered(result, Value::Null);
-            assert_eq!(output["agent_turn"]["active_work"]["confirmations"], json!([]));
-            assert_ne!(output["agent_turn"]["recommendations"][0]["tool"], "fortress_commit");
+            assert_eq!(
+                output["agent_turn"]["active_work"]["confirmations"],
+                json!([])
+            );
+            assert_ne!(
+                output["agent_turn"]["recommendations"][0]["tool"],
+                "fortress_commit"
+            );
         }
 
         let reference = json!({
@@ -559,13 +609,23 @@ fn inactive_or_retained_portfolio_clock_reviews_never_become_current_confirmatio
             super::super::error(dfmcp_core::ErrorCode::BudgetExceeded, "publication refused"),
             reference,
         );
-        assert_eq!(failed["agent_turn"]["active_work"]["confirmations"], json!([]));
-        assert_eq!(failed["agent_turn"]["recommendations"][0]["tool"], "fortress_query");
+        assert_eq!(
+            failed["agent_turn"]["active_work"]["confirmations"],
+            json!([])
+        );
+        assert_eq!(
+            failed["agent_turn"]["recommendations"][0]["tool"],
+            "fortress_query"
+        );
         let actions = failed["agent_turn"]["active_work"]["actions"]
             .as_array()
             .expect("clock custody actions");
         assert_eq!(actions.len(), 8);
-        assert!(actions.iter().all(|action| action.get("review_seal").is_none()));
+        assert!(
+            actions
+                .iter()
+                .all(|action| action.get("review_seal").is_none())
+        );
     }
 }
 
@@ -606,7 +666,11 @@ fn every_inactive_portfolio_clock_remains_visible_with_its_own_evidence_and_unce
                 format!("/result/child/portfolio/orders/{index}/{scope}")
             );
             let source = output
-                .pointer(action["complete_evidence_pointer"].as_str().expect("pointer"))
+                .pointer(
+                    action["complete_evidence_pointer"]
+                        .as_str()
+                        .expect("pointer"),
+                )
                 .expect("complete source evidence");
             assert_eq!(source["journal_id"], action["journal_id"]);
         }
@@ -615,13 +679,20 @@ fn every_inactive_portfolio_clock_remains_visible_with_its_own_evidence_and_unce
         .as_array()
         .expect("clock uncertainty");
     assert_eq!(effects.len(), 2);
-    assert!(effects.iter().any(|effect| {
-        effect["scope"] == "clock" && effect["order_step_id"] == 4
-    }));
-    assert!(effects.iter().any(|effect| {
-        effect["scope"] == "inventory_clock" && effect["order_step_id"] == 2
-    }));
-    assert_eq!(output["agent_turn"]["active_work"]["confirmations"], json!([]));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| { effect["scope"] == "clock" && effect["order_step_id"] == 4 })
+    );
+    assert!(
+        effects
+            .iter()
+            .any(|effect| { effect["scope"] == "inventory_clock" && effect["order_step_id"] == 2 })
+    );
+    assert_eq!(
+        output["agent_turn"]["active_work"]["confirmations"],
+        json!([])
+    );
 }
 
 #[test]
@@ -653,7 +724,10 @@ fn compact_parent_recovery_keeps_all_portfolio_clock_pins_visible_without_review
         "fortress.wait",
         Some(SessionId::new(1)),
         None,
-        super::super::error(dfmcp_core::ErrorCode::CorruptLedger, "inactive clock inspection refused"),
+        super::super::error(
+            dfmcp_core::ErrorCode::CorruptLedger,
+            "inactive clock inspection refused",
+        ),
         reference,
     );
     let actions = output["agent_turn"]["active_work"]["actions"]
@@ -674,10 +748,12 @@ fn compact_parent_recovery_keeps_all_portfolio_clock_pins_visible_without_review
             assert!(action.get("review_seal").is_none());
         }
     }
-    assert_eq!(output["agent_turn"]["active_work"]["confirmations"], json!([]));
+    assert_eq!(
+        output["agent_turn"]["active_work"]["confirmations"],
+        json!([])
+    );
     assert!(render(output).is_some());
 }
-
 
 #[test]
 fn fenced_local_parent_query_keeps_inactive_clock_custody_visible() {
@@ -702,13 +778,28 @@ fn fenced_local_parent_query_keeps_inactive_clock_custody_visible() {
         assert!(
             action["complete_evidence_pointer"]
                 .as_str()
-                .is_some_and(|pointer| pointer.starts_with("/retained_reference/child_reference/portfolio/orders/"))
+                .is_some_and(|pointer| pointer
+                    .starts_with("/retained_reference/child_reference/portfolio/orders/"))
         );
-        assert!(output.pointer(action["complete_evidence_pointer"].as_str().expect("pointer")).is_some());
+        assert!(
+            output
+                .pointer(
+                    action["complete_evidence_pointer"]
+                        .as_str()
+                        .expect("pointer")
+                )
+                .is_some()
+        );
         assert!(action.get("review_seal").is_none());
     }
-    assert_eq!(output["agent_turn"]["active_work"]["confirmations"], json!([]));
-    assert_eq!(output["agent_turn"]["recommendations"][0]["tool"], "fortress_query");
+    assert_eq!(
+        output["agent_turn"]["active_work"]["confirmations"],
+        json!([])
+    );
+    assert_eq!(
+        output["agent_turn"]["recommendations"][0]["tool"],
+        "fortress_query"
+    );
 }
 
 #[test]
@@ -717,13 +808,19 @@ fn portfolio_goal_review_and_prefix_or_scalar_clocks_keep_their_existing_scopes(
     goal["child"]["review"] = json!({"current":true});
     goal["child"]["frontier"]["review"] = json!({"paired_seal":"original goal review"});
     let output = rendered(goal, Value::Null);
-    assert_eq!(output["agent_turn"]["active_work"]["confirmations"][0]["scope"], "goal");
+    assert_eq!(
+        output["agent_turn"]["active_work"]["confirmations"][0]["scope"],
+        "goal"
+    );
     assert!(
         output["agent_turn"]["active_work"]["confirmations"][0]
             .get("order_step_id")
             .is_none()
     );
-    assert_eq!(output["agent_turn"]["recommendations"][0]["arguments"]["scope"], "goal");
+    assert_eq!(
+        output["agent_turn"]["recommendations"][0]["arguments"]["scope"],
+        "goal"
+    );
     assert!(
         output["agent_turn"]["recommendations"][0]["arguments"]
             .get("order_step_id")
@@ -740,13 +837,19 @@ fn portfolio_goal_review_and_prefix_or_scalar_clocks_keep_their_existing_scopes(
             });
         }
         let output = rendered(result, Value::Null);
-        assert_eq!(output["agent_turn"]["active_work"]["confirmations"][0]["scope"], "clock");
+        assert_eq!(
+            output["agent_turn"]["active_work"]["confirmations"][0]["scope"],
+            "clock"
+        );
         assert!(
             output["agent_turn"]["active_work"]["confirmations"][0]
                 .get("order_step_id")
                 .is_none()
         );
-        assert_eq!(output["agent_turn"]["recommendations"][0]["tool"], "fortress_commit");
+        assert_eq!(
+            output["agent_turn"]["recommendations"][0]["tool"],
+            "fortress_commit"
+        );
         assert!(
             output["agent_turn"]["recommendations"][0]["arguments"]
                 .get("order_step_id")

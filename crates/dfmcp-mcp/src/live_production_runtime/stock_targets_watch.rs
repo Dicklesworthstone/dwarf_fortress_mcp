@@ -24,6 +24,11 @@ impl StockTargetsNoWork {
         } else {
             StockTargetsBinding::from_assessments(monitor.originals())?
         };
+        if binding.quantity_policy != request.quantity_policy() {
+            return Err(denied(
+                "recovered stock portfolio changed its inventory count policy",
+            ));
+        }
         let assessment_witness = binding.witness()?;
         Ok(Self {
             binding,
@@ -41,12 +46,14 @@ impl StockTargetsNoWork {
         context: &OperationContext,
     ) -> Result<Self> {
         request.validate()?;
-        if assessments.len() != request.targets.len()
+        if binding.quantity_policy != request.quantity_policy()
+            || assessments.len() != request.targets.len()
             || assessments
                 .iter()
                 .zip(&request.targets)
                 .any(|(assessment, target)| {
                     assessment.recipe().as_str() != target.recipe
+                        || assessment.quantity_policy() != request.quantity_policy()
                         || assessment.target_stack_units() != target.minimum_stack_units
                         || assessment.max_order_amount() != target.max_order_amount
                 })
@@ -148,7 +155,7 @@ impl Runtime {
             "labor_assignment_planned":false,
             "continuous_maintenance":false,
             "production_attribution":"unknown",
-            "inventory_semantics":"all_observed_type_stack_units",
+            "inventory_semantics":super::inventory_quantity_policy::StockQuantityPolicy::from(goal.request.quantity_policy()).as_str(),
             "sample_history_durable":false,
             "recovery_restores_current_proof":false,
         })

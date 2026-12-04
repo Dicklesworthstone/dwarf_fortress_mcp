@@ -4,8 +4,8 @@ use super::*;
 use dfmcp_adapter::live_production::SelectedOrderClockCustody;
 use dfmcp_adapter::semantic_work_orders::{
     INVENTORY_BASELINE_PROJECTION_BYTES, INVENTORY_BASELINE_QUALIFY_BYTES,
-    InventoryBaselineProjection, OperationsGoalSource, SemanticWorkOrderResult,
-    StockTargetAssessment, StockTargetsWatch,
+    InventoryBaselineProjection, InventoryQuantityPolicy, OperationsGoalSource,
+    SemanticWorkOrderResult, StockTargetAssessment, StockTargetsWatch,
 };
 use dfmcp_adapter::work_orders::WorkOrderObservation;
 use dfmcp_core::{DfmcpError, ErrorCode, StepId};
@@ -24,6 +24,7 @@ fn stale(message: &str) -> DfmcpError {
 fn acquire(
     shell: &O,
     targets: &[stock_targets_request::StockTarget],
+    quantity_policy: InventoryQuantityPolicy,
     consumed: &mut GameTick,
     input: Option<&SharedInputSupply>,
     initial: bool,
@@ -82,9 +83,10 @@ fn acquire(
     }
     inventory_baseline::authorize_observe(&work.current()?, *consumed)?;
     shell.check_environment()?;
-    let projection = InventoryBaselineProjection::new(
+    let projection = InventoryBaselineProjection::new_with_quantity_policy(
         c.anchor,
         operations,
+        quantity_policy,
         &work.take(INVENTORY_BASELINE_PROJECTION_BYTES)?,
     )?;
     let policy = shell.acceptance().baseline(&projection, &work.take(MIB)?)?;
@@ -375,6 +377,7 @@ impl Owner {
         let assessments = acquire(
             &self.shell,
             &targets,
+            self.binding.quantity_policy,
             &mut self.consumed_tick,
             input,
             false,
@@ -450,7 +453,8 @@ pub(super) fn report(
             "satisfied_at_anchor":row.deficit==0,"current_inventory_proven":false,
             "fresh_for_current_call":false,
             "labor_assignment_requested":assign_labor,
-            "labor_assignment_planned":planned && assign_labor && row.deficit>0})
+            "labor_assignment_planned":planned && assign_labor && row.deficit>0,
+            "inventory_semantics":super::inventory_quantity_policy::StockQuantityPolicy::from(binding.quantity_policy).as_str()})
         })
         .collect();
     json!({"schema":"dfmcp.stock-targets/1",
@@ -471,7 +475,7 @@ pub(super) fn report(
         "fresh_for_current_call":false,"current_inventory_proven":false,
         "all_target_minima_retained":true,"continuous_maintenance":false,
         "native_recipe_feasibility_proven":false,"production_attribution":"unknown",
-        "inventory_semantics":"all_observed_type_stack_units"})
+        "inventory_semantics":super::inventory_quantity_policy::StockQuantityPolicy::from(binding.quantity_policy).as_str()})
 }
 
 impl Runtime {
@@ -571,6 +575,7 @@ impl Runtime {
         let assessments = acquire(
             &self.config.orders,
             &request.targets,
+            request.quantity_policy(),
             &mut self.observation_tick_floor,
             self.input_supply.as_ref(),
             true,

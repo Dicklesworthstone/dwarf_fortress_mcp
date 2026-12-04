@@ -1,6 +1,7 @@
 //! A closed portfolio of finite inventory minima, sized from one qualified census.
 use super::existing_labor_portfolio_request::ExistingLaborPortfolioRequest;
 use super::existing_labor_request::ExistingLaborRequest;
+use super::inventory_quantity_policy::StockQuantityPolicy;
 use super::portfolio_request::{PortfolioOrder, PortfolioRequest};
 use super::request::recipe;
 use super::stock_targets_binding::StockTargetsBinding;
@@ -8,7 +9,7 @@ use crate::semantic_work_order_runtime::inventory_baseline::InventoryBaselines;
 use crate::semantic_work_order_runtime::request::Objective;
 use crate::semantic_workforce_runtime::{digest, exhausted, invalid};
 use dfmcp_adapter::live_production::ExistingLaborRequirement;
-use dfmcp_adapter::semantic_work_orders::StockTargetAssessment;
+use dfmcp_adapter::semantic_work_orders::{InventoryQuantityPolicy, StockTargetAssessment};
 use dfmcp_core::{Digest32, EntityId, OperationContext, Result};
 use dfmcp_intent::PreparedPlan;
 use dfmcp_world::PredicateEvidence;
@@ -34,6 +35,9 @@ pub(crate) struct StockTargetsRequest {
     /// Omission and false preserve the existing-worker version-one identity.
     #[serde(default)]
     pub assign_labor: bool,
+    /// One policy covers the complete original, including already-met targets.
+    #[serde(default, skip_serializing_if = "StockQuantityPolicy::is_default")]
+    pub quantity_policy: StockQuantityPolicy,
     pub targets: Vec<StockTarget>,
     pub deadline_tick: u64,
     #[serde(default = "interval")]
@@ -68,6 +72,10 @@ impl StockTargetsRequest {
 
     pub(crate) fn observation(&self) -> Result<Digest32> {
         digest(&self.expected_observation)
+    }
+
+    pub(crate) const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        self.quantity_policy.policy()
     }
 
     fn worker_request(&self, target: &StockTarget) -> ExistingLaborRequest {
@@ -106,6 +114,7 @@ impl StockTargetsRequest {
             ));
         }
         for target in &self.targets {
+            self.quantity_policy.validate_recipe(&target.recipe)?;
             if !(1..=1_000_000).contains(&target.minimum_stack_units)
                 || !(1..=100).contains(&target.max_order_amount)
             {
@@ -197,6 +206,7 @@ impl StockTargetsRequest {
                 .zip(&self.targets)
                 .any(|(assessment, target)| {
                     recipe(&target.recipe).map_or(true, |(native, _)| native != assessment.recipe())
+                        || assessment.quantity_policy() != self.quantity_policy()
                         || assessment.target_stack_units() != target.minimum_stack_units
                         || assessment.max_order_amount() != target.max_order_amount
                         || assessment.original_anchor() != c.anchor

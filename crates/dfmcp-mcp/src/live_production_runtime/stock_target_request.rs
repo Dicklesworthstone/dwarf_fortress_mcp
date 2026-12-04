@@ -1,13 +1,14 @@
 //! One finite stock-target request lowered from a qualified original census
 //! into an existing-worker order or an explicitly requested assignment/order.
 use super::existing_labor_request::ExistingLaborRequest;
+use super::inventory_quantity_policy::StockQuantityPolicy;
 use super::request::{Request, recipe};
 use super::stock_target_binding::StockTargetBinding;
 use crate::semantic_work_order_runtime::inventory_baseline::InventoryBaselines;
 use crate::semantic_work_order_runtime::request::Objective;
 use crate::semantic_workforce_runtime::{digest, exhausted, invalid};
 use dfmcp_adapter::live_production::ExistingLaborRequirement;
-use dfmcp_adapter::semantic_work_orders::StockTargetAssessment;
+use dfmcp_adapter::semantic_work_orders::{InventoryQuantityPolicy, StockTargetAssessment};
 use dfmcp_core::{Digest32, EntityId, OperationContext, Result};
 use dfmcp_intent::PreparedPlan;
 use dfmcp_world::PredicateEvidence;
@@ -24,6 +25,9 @@ pub(crate) struct StockTargetRequest {
     /// the existing-worker request and its original version-one identity.
     #[serde(default)]
     pub assign_labor: bool,
+    /// Immutable original count semantics; default requests retain their bytes.
+    #[serde(default, skip_serializing_if = "StockQuantityPolicy::is_default")]
+    pub quantity_policy: StockQuantityPolicy,
     pub recipe: String,
     pub minimum_stack_units: u64,
     #[serde(default = "maximum")]
@@ -60,6 +64,10 @@ impl StockTargetRequest {
         digest(&self.expected_observation)
     }
 
+    pub(crate) const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        self.quantity_policy.policy()
+    }
+
     pub(crate) fn unit_ids(&self) -> Result<Vec<EntityId>> {
         self.existing(1, None).unit_ids()
     }
@@ -68,6 +76,7 @@ impl StockTargetRequest {
         if self.kind != "stock_target" {
             return Err(invalid("stock-target request requires kind=stock_target"));
         }
+        self.quantity_policy.validate_recipe(&self.recipe)?;
         if !(1..=1_000_000).contains(&self.minimum_stack_units) {
             return Err(invalid(
                 "stock target must be between one and 1000000 stack units",
@@ -115,6 +124,7 @@ impl StockTargetRequest {
         }
         let (requested_recipe, _) = recipe(&self.recipe)?;
         if assessment.recipe() != requested_recipe
+            || assessment.quantity_policy() != self.quantity_policy()
             || assessment.target_stack_units() != self.minimum_stack_units
             || assessment.max_order_amount() != self.max_order_amount
             || assessment.original_anchor() != c.anchor
@@ -165,6 +175,7 @@ impl StockTargetRequest {
         }
         let (requested_recipe, _) = recipe(&self.recipe)?;
         if assessment.recipe() != requested_recipe
+            || assessment.quantity_policy() != self.quantity_policy()
             || assessment.target_stack_units() != self.minimum_stack_units
             || assessment.max_order_amount() != self.max_order_amount
             || assessment.original_anchor() != c.anchor

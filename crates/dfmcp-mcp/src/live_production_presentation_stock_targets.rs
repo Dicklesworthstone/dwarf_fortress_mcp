@@ -1,5 +1,5 @@
 //! Lossless bounded stock-portfolio identity and complete-target proof checks.
-use super::{bounded, compact_anchor, digest, stock_target_summary};
+use super::{bounded, compact_anchor, digest, stock_inventory_semantics, stock_target_summary};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +18,7 @@ fn targets(value: &Value) -> Option<&[Value]> {
         return None;
     }
     let rows = value["targets"].as_array()?;
+    let policy = stock_inventory_semantics(value)?;
     if rows.is_empty() || rows.len() > 4 {
         return None;
     }
@@ -25,7 +26,12 @@ fn targets(value: &Value) -> Option<&[Value]> {
     for row in rows {
         let kind = item_type(row["recipe"].as_str()?)?;
         let minimum = row["target_stack_units"].as_u64()?;
-        if row["item_type"] != kind || !(1..=1_000_000).contains(&minimum) || !seen.insert(kind) {
+        if row["item_type"] != kind
+            || !(1..=1_000_000).contains(&minimum)
+            || !seen.insert(kind)
+            || stock_inventory_semantics(row)? != policy
+            || (policy == "available_furniture" && kind == "DOOR")
+        {
             return None;
         }
     }
@@ -80,7 +86,7 @@ pub(super) fn summary(value: &Value) -> Value {
         "continuous_maintenance":false,
         "native_recipe_feasibility_proven":false,
         "production_attribution":"unknown",
-        "inventory_semantics":"all_observed_type_stack_units"
+        "inventory_semantics":stock_inventory_semantics(value)
     })
 }
 
@@ -95,6 +101,7 @@ pub(super) fn inventory_truth(view: &Value, parent: &Value) -> Option<&'static s
             _ => None,
         };
     }
+    let policy = stock_inventory_semantics(requested)?;
     let expected: BTreeMap<_, _> = targets(requested)?
         .iter()
         .map(|row| {
@@ -114,7 +121,10 @@ pub(super) fn inventory_truth(view: &Value, parent: &Value) -> Option<&'static s
     for row in rows {
         let kind = row["item_type"].as_str()?;
         let minimum = row["minimum_stack_units"].as_u64()?;
-        if previous.is_some_and(|last| last >= kind) || expected.get(kind) != Some(&minimum) {
+        if previous.is_some_and(|last| last >= kind)
+            || expected.get(kind) != Some(&minimum)
+            || stock_inventory_semantics(row)? != policy
+        {
             return None;
         }
         previous = Some(kind);

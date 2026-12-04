@@ -4,8 +4,8 @@ use super::stock_target_binding::{self, StockTargetBinding};
 use super::*;
 use dfmcp_adapter::semantic_work_orders::{
     INVENTORY_BASELINE_PROJECTION_BYTES, INVENTORY_BASELINE_QUALIFY_BYTES,
-    InventoryBaselineProjection, OperationsGoalSource, STOCK_TARGET_WATCH_BYTES,
-    StockTargetAssessment, StockTargetWatch,
+    InventoryBaselineProjection, InventoryQuantityPolicy, OperationsGoalSource,
+    STOCK_TARGET_WATCH_BYTES, StockTargetAssessment, StockTargetWatch,
 };
 use dfmcp_adapter::work_orders::{WorkOrderObservation, WorkOrderRecipe};
 use dfmcp_core::{DfmcpError, ErrorCode};
@@ -34,6 +34,7 @@ impl StockTargetNoWork {
     ) -> Result<Self> {
         request.validate()?;
         if assessment.recipe().as_str() != request.recipe
+            || assessment.quantity_policy() != request.quantity_policy()
             || assessment.target_stack_units() != request.minimum_stack_units
             || assessment.max_order_amount() != request.max_order_amount
         {
@@ -64,6 +65,7 @@ fn stale(message: &str) -> DfmcpError {
 fn acquire(
     shell: &O,
     recipe: WorkOrderRecipe,
+    quantity_policy: InventoryQuantityPolicy,
     target: u64,
     maximum: u32,
     consumed: &mut GameTick,
@@ -122,9 +124,10 @@ fn acquire(
     }
     inventory_baseline::authorize_observe(&work.current()?, *consumed)?;
     shell.check_environment()?;
-    let projection = InventoryBaselineProjection::new(
+    let projection = InventoryBaselineProjection::new_with_quantity_policy(
         c.anchor,
         operations,
+        quantity_policy,
         &work.take(INVENTORY_BASELINE_PROJECTION_BYTES)?,
     )?;
     let policy = shell.acceptance().baseline(&projection, &work.take(MIB)?)?;
@@ -270,7 +273,8 @@ impl SharedStockTarget {
             "exact_original_census_required_before_insertion":true,
             "fresh_for_current_call":false,"current_inventory_proven":false,
             "continuous_maintenance":false,"native_recipe_feasibility_proven":false,
-            "production_attribution":"unknown","inventory_semantics":"all_observed_type_stack_units"})
+            "production_attribution":"unknown","inventory_semantics":
+                super::inventory_quantity_policy::StockQuantityPolicy::from(objective.quantity_policy()).as_str()})
     }
 }
 
@@ -326,6 +330,7 @@ impl Owner {
         let assessment = acquire(
             &self.shell,
             self.binding.recipe(),
+            self.binding.objective().quantity_policy(),
             self.binding.objective().target_stack_units(),
             self.binding.max_order_amount(),
             &mut self.consumed_tick,
@@ -379,7 +384,8 @@ fn no_work(assessment: &StockTargetAssessment, assign_labor: bool) -> Value {
         "order_step_id":null,"worker_prerequisite_checked":false,
         "fresh_for_current_call":false,"current_inventory_proven":false,
         "continuous_maintenance":false,"native_recipe_feasibility_proven":false,
-        "production_attribution":"unknown","inventory_semantics":"all_observed_type_stack_units"})
+        "production_attribution":"unknown","inventory_semantics":
+            super::inventory_quantity_policy::StockQuantityPolicy::from(assessment.quantity_policy()).as_str()})
 }
 
 impl Runtime {
@@ -477,6 +483,7 @@ impl Runtime {
         let assessment = acquire(
             &self.config.orders,
             super::request::recipe(&request.recipe)?.0,
+            request.quantity_policy(),
             request.minimum_stack_units,
             request.max_order_amount,
             &mut self.observation_tick_floor,

@@ -571,7 +571,7 @@
   },
   "available_furniture_quantity": {
     "owner_bead": "df-native-stock-target-3m9",
-    "status": "adapter_implemented_unadmitted_development_only",
+    "status": "adapter_and_mcp_implemented_unadmitted_development_only",
     "adapter_policy": "InventoryQuantityPolicy::AvailableFurniture",
     "projection_entry": "InventoryBaselineProjection::new_with_quantity_policy",
     "quantity_field": "available_ground_furniture_units_v1",
@@ -607,7 +607,34 @@
       "crates/dfmcp-adapter/src/live_production/existing_labor.rs",
       "crates/dfmcp-adapter/src/live_production/layout.rs",
       "crates/dfmcp-adapter/src/live_production/parent_goal.rs",
-      "docs/AVAILABLE_FURNITURE_STOCK.md"
-    ]
+      "docs/AVAILABLE_FURNITURE_STOCK.md",
+      "crates/dfmcp-mcp/src/live_production_runtime/inventory_quantity_policy.rs",
+      "crates/dfmcp-mcp/src/live_production_runtime/stock_target_request.rs",
+      "crates/dfmcp-mcp/src/live_production_runtime/stock_targets_request.rs",
+      "crates/dfmcp-mcp/src/live_production_runtime/stock_targets_binding.rs",
+      "crates/dfmcp-mcp/src/live_production_runtime/project_goal.rs",
+      "crates/dfmcp-mcp/src/semantic_work_order_runtime/policy.rs",
+      "crates/dfmcp-mcp/src/native_resource_project/presentation.rs"
+    ],
+    "mcp_request_field": "quantity_policy",
+    "mcp_request_kinds": [
+      "stock_target",
+      "stock_targets"
+    ],
+    "mcp_policy_values": [
+      "all_observed_type_stack_units",
+      "available_furniture"
+    ],
+    "mcp_default_policy": "all_observed_type_stack_units",
+    "mcp_report_field": "inventory_semantics",
+    "fixed_project_goal_retains_policy": true,
+    "per_target_policy_override": false,
+    "scalar_archive_identity": "existing Stock target/1 or /2 with policy-bound typed objective and assessment",
+    "available_portfolio_archive_markers": {
+      "existing_workers": "Inventory targets/3",
+      "assign_labor": "Inventory targets/4"
+    },
+    "legacy_mcp_request_and_project_goal_bytes_changed": false,
+    "new_production_admission": false
   }
 }

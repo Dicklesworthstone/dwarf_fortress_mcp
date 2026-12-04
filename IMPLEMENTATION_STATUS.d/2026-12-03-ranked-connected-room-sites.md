@@ -22,13 +22,12 @@ now retain their pending-plan orientation through the agent facade.
 ## Validation scope
 
 Four Python schema tests pass, including 648 bounded grid/version combinations.
-Scoped latest-nightly Rust formatting and whitespace checks pass for the initial
-feature files. Regression source covers ordinary execution, version-one parity,
+Scoped latest-nightly Rust formatting and whitespace checks pass for all
+modified feature files. Regression source covers ordinary execution, version-one parity,
 route/y/x ties, overlapping excavation, paired stairs, resource-stage complete
 costs, late hard/budget failures, corrupted cost inputs and public recovery.
 
 Rust compilation/test execution remains unverified: repeated execution-host
 disconnections interrupted the bounded component while compiling dependencies.
 No full workspace, native SDK, live-game or production-admission result is
-claimed. Added facade regression and final formatting must be checked after
-host recovery. See `docs/LAB_CONNECTED_ROOM_ACCESS.md`.
+claimed. The facade regression is authored and formatted but unexecuted. See `docs/LAB_CONNECTED_ROOM_ACCESS.md`.

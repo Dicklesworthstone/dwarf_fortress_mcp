@@ -101,7 +101,7 @@ impl Checkpoint {
     /// bytes; decoding them alone cannot issue another assessment or sample.
     pub(super) fn terms(&self) -> Result<StockWatchCheckpointTerms> {
         let bytes = decode(&self.checkpoint_hex)?;
-        let (terms, targets, timing) = match &self.request {
+        let (terms, targets, timing, quantity_policy) = match &self.request {
             OriginalRequest::Single(request) => {
                 request.validate()?;
                 (
@@ -116,6 +116,7 @@ impl Checkpoint {
                         request.poll_interval_ticks,
                         request.stable_samples,
                     ),
+                    request.quantity_policy(),
                 )
             }
             OriginalRequest::Portfolio(request) => {
@@ -138,6 +139,7 @@ impl Checkpoint {
                         request.poll_interval_ticks,
                         request.stable_samples,
                     ),
+                    request.quantity_policy(),
                 )
             }
         };
@@ -146,6 +148,7 @@ impl Checkpoint {
             terms.poll_interval_ticks,
             terms.stable_samples,
         ) != timing
+            || terms.quantity_policy() != quantity_policy
             || terms.targets.len() != targets.len()
             || terms
                 .targets

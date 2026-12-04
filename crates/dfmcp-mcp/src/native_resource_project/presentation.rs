@@ -10,18 +10,18 @@ use serde_json::{Value, json};
 
 #[path = "manager_presentation.rs"]
 mod manager;
-#[path = "tree_presentation.rs"]
-mod tree;
 #[path = "production_presentation.rs"]
 mod production;
+#[cfg(test)]
+#[path = "production_presentation_tests.rs"]
+mod production_tests;
 #[path = "stock_clock_presentation.rs"]
 mod stock_clock;
 #[cfg(test)]
 #[path = "stock_clock_presentation_tests.rs"]
 mod stock_clock_tests;
-#[cfg(test)]
-#[path = "production_presentation_tests.rs"]
-mod production_tests;
+#[path = "tree_presentation.rs"]
+mod tree;
 
 const CHUNK_BYTES: usize = 24_000;
 const FIRST_TEXT_BYTES: usize = 60_000;
@@ -46,7 +46,6 @@ fn publication_pending(reference: &Value) -> bool {
     checkpoint["production_intent"].is_object() && checkpoint["production"]["recovery"].is_null()
 }
 
-
 /// A portfolio clock review belongs to the exact currently selected original
 /// order. The top-level view is only a selection convenience; an absent,
 /// duplicate or mismatched row must never silently become scalar authority.
@@ -63,7 +62,9 @@ fn portfolio_clock_review_step(result: &Value, scope: &str) -> Option<(u32, usiz
     if !(1..=4).contains(&orders.len()) {
         return None;
     }
-    let first = orders.first()?["step_id"].as_u64().filter(|step| *step <= 1)?;
+    let first = orders.first()?["step_id"]
+        .as_u64()
+        .filter(|step| *step <= 1)?;
     if !orders
         .iter()
         .enumerate()
@@ -240,6 +241,7 @@ fn observed_plan(result: &Value) -> Option<Value> {
     }
     if result["stage"] == "production" && child["original_plan"].is_null() {
         let goal = &result["original"]["goal"];
+        let quantity_policy = original_inventory_semantics(goal)?;
         let assigning = goal["assign_labor"].as_bool()?;
         let choices = &observation["workforce_choices"];
         let (options, candidates) = if assigning {
@@ -260,6 +262,9 @@ fn observed_plan(result: &Value) -> Option<Value> {
             "poll_interval_ticks":goal["poll_interval_ticks"],"stable_samples":goal["stable_samples"],
             "assign_labor":assigning,
         });
+        if quantity_policy != "all_observed_type_stack_units" {
+            request["quantity_policy"] = json!(quantity_policy);
+        }
         if let Some(targets) = goal.get("targets") {
             let rows = targets.as_array()?;
             if rows.is_empty() || rows.len() > 4 {
@@ -281,7 +286,26 @@ fn observed_plan(result: &Value) -> Option<Value> {
 /// The stock watch must retain every root minimum, including original rows
 /// that needed no order. The assessment independently binds each amount limit
 /// and the fixed labor mode; the watch binds the shared original timing.
+fn original_inventory_semantics(original: &Value) -> Option<&'static str> {
+    match original.get("quantity_policy") {
+        None => Some("all_observed_type_stack_units"),
+        Some(Value::String(policy)) if policy == "all_observed_type_stack_units" => {
+            Some("all_observed_type_stack_units")
+        }
+        Some(Value::String(policy)) if policy == "available_furniture" => {
+            Some("available_furniture")
+        }
+        _ => None,
+    }
+}
+
 fn no_work_matches_root(raw: &Value, child: &Value, original: &Value) -> bool {
+    let Some(policy) = original_inventory_semantics(original) else {
+        return false;
+    };
+    if crate::live_production_presentation::stock_inventory_semantics(raw) != Some(policy) {
+        return false;
+    }
     let timing = [
         ("deadline_tick", "deadline_tick"),
         ("poll_interval_ticks", "poll_interval_ticks"),
@@ -304,6 +328,8 @@ fn no_work_matches_root(raw: &Value, child: &Value, original: &Value) -> bool {
             return false;
         };
         raw["schema"] == "dfmcp.stock-targets-watch/1"
+            && crate::live_production_presentation::stock_inventory_semantics(assessment)
+                == Some(policy)
             && (1..=4).contains(&requested.len())
             && watched.len() == requested.len()
             && assessed.len() == requested.len()
@@ -320,12 +346,17 @@ fn no_work_matches_root(raw: &Value, child: &Value, original: &Value) -> bool {
                         && watch["recipe"] == goal["recipe"]
                         && watch["target_stack_units"] == goal["minimum_stack_units"]
                         && assessed["recipe"] == goal["recipe"]
+                        && crate::live_production_presentation::stock_inventory_semantics(assessed)
+                            == Some(policy)
                         && assessed["target_stack_units"] == goal["minimum_stack_units"]
                         && assessed["max_order_amount"] == goal["max_order_amount"]
                         && assessed["labor_assignment_requested"] == original["assign_labor"]
                 })
     } else {
         !raw["recipe"].is_null()
+            && crate::live_production_presentation::stock_inventory_semantics(
+                &child["stock_target"],
+            ) == Some(policy)
             && raw["recipe"] == original["recipe"]
             && !raw["target_stack_units"].is_null()
             && raw["target_stack_units"] == original["minimum_stack_units"]
@@ -460,7 +491,8 @@ fn next_step(
                 "fortress_explain",
                 "Inspect the unchanged no-work goal and its exact current evidence. Historical counts and a missed deadline cannot supply a new stable proof.",
             )
-        } else if result["stage"] == "production" && result["mode"] == "control"
+        } else if result["stage"] == "production"
+            && result["mode"] == "control"
             && watch["continuation_request"].is_object()
         {
             arguments["request"] = json!(watch["continuation_request"].to_string());
@@ -717,7 +749,10 @@ pub(super) fn packet(
     let manager_verified =
         manager_active && manager::verified(&result) && reference["controller_fenced"] != true;
     let (clock_child, clock_path) = if child["local_parent_only"] == true {
-        (&reference["child_reference"], "/retained_reference/child_reference")
+        (
+            &reference["child_reference"],
+            "/retained_reference/child_reference",
+        )
     } else {
         (child, child_path)
     };
@@ -727,13 +762,19 @@ pub(super) fn packet(
     } else if reference["stock_clock"].is_object() {
         Some((&reference["stock_clock"], "/retained_reference/stock_clock"))
     } else if original["stock_clock"].is_object() {
-        Some((&original["stock_clock"], "/retained_reference/retained_stage/checkpoint/stock_clock"))
+        Some((
+            &original["stock_clock"],
+            "/retained_reference/retained_stage/checkpoint/stock_clock",
+        ))
     } else {
         None
     };
     if let Some((clock, path)) = stock_clock {
         let mut action = clock_action(clock, "stock_clock", path.to_owned(), None);
-        if let Some(actual) = clock.get("recovery_checkpoint").filter(|pin| pin.is_object()) {
+        if let Some(actual) = clock
+            .get("recovery_checkpoint")
+            .filter(|pin| pin.is_object())
+        {
             action["journal_id"] = actual["journal_id"].clone();
             action["head"] = actual["head"].clone();
             action["authority_tick_floor"] = actual["authority_tick_floor"].clone();
@@ -741,8 +782,10 @@ pub(super) fn packet(
             action["recovery_checkpoint_pointer"] = json!(format!("{path}/recovery_checkpoint"));
         }
         action["inspection_required"] = json!(clock["inspection_required"] != false);
-        action["target_digest"] = clock.get("target_digest")
-            .unwrap_or(&clock["target"]["target_digest"]).clone();
+        action["target_digest"] = clock
+            .get("target_digest")
+            .unwrap_or(&clock["target"]["target_digest"])
+            .clone();
         action["target_scope"] = json!("original_resource_project_stock_goal");
         action["original_goal_digest"] = clock["target"]["original_goal_digest"].clone();
         action["grants_authority"] = json!(false);
@@ -763,9 +806,12 @@ pub(super) fn packet(
         Vec::new()
     };
     for action in &actions {
-        if matches!(action["scope"].as_str(), Some("clock" | "inventory_clock" | "stock_clock"))
-            && (action["unresolved"] == true || action["may_be_running"] == true
-                || action["inspection_required"] == true)
+        if matches!(
+            action["scope"].as_str(),
+            Some("clock" | "inventory_clock" | "stock_clock")
+        ) && (action["unresolved"] == true
+            || action["may_be_running"] == true
+            || action["inspection_required"] == true)
         {
             let mut effect = json!({
                 "scope":action["scope"], "current_pause_proven":false,
@@ -871,14 +917,19 @@ pub(super) fn packet(
     } else {
         manager::observed_plan(&result)
     };
-    let mut affordances: Vec<_> = manager_offer.map(|request| json!({
-        "intent":"appoint_vacant_manager", "request":request,
-        "unit_id":result["child"]["observation"]["unit_id"],
-        "histfig_id":result["child"]["observation"]["histfig_id"],
-        "capability":"configure_production", "risk":"irreversible",
-        "confirmation_required":true, "grants_authority":false,
-        "complete_evidence_pointer":"/result/child/observation",
-    })).into_iter().collect();
+    let mut affordances: Vec<_> = manager_offer
+        .map(|request| {
+            json!({
+                "intent":"appoint_vacant_manager", "request":request,
+                "unit_id":result["child"]["observation"]["unit_id"],
+                "histfig_id":result["child"]["observation"]["histfig_id"],
+                "capability":"configure_production", "risk":"irreversible",
+                "confirmation_required":true, "grants_authority":false,
+                "complete_evidence_pointer":"/result/child/observation",
+            })
+        })
+        .into_iter()
+        .collect();
     if stock_clock::permits_goal_sample(&result, &reference) {
         affordances.extend(production::affordances(&result, &reference));
     }
@@ -1417,14 +1468,36 @@ mod tests {
         let mut result = no_work_project_fixture();
         stock_watch::tests::unfinished_deficit(&mut result["child"]);
         refresh_no_work_child(&mut result);
-        let rendered = packet("fortress.wait", Some(SessionId::new(1)), None, result.clone(), Value::Null);
+        let rendered = packet(
+            "fortress.wait",
+            Some(SessionId::new(1)),
+            None,
+            result.clone(),
+            Value::Null,
+        );
         let next = &rendered["agent_turn"]["recommendations"][0];
         assert_eq!(next["tool"], "fortress_plan");
-        let request: Value = serde_json::from_str(next["arguments"]["request"].as_str().expect("request"))
-            .expect("closed continuation JSON");
-        assert_eq!(request, result["child"]["no_work_stock_goal"]["continuation_request"]);
-        assert_eq!(rendered["agent_turn"]["active_work"]["confirmations"], json!([]));
-        for condition in ["failed", "offline", "reconcile", "cancelled", "closed", "complete", "parent_changed", "retained"] {
+        let request: Value =
+            serde_json::from_str(next["arguments"]["request"].as_str().expect("request"))
+                .expect("closed continuation JSON");
+        assert_eq!(
+            request,
+            result["child"]["no_work_stock_goal"]["continuation_request"]
+        );
+        assert_eq!(
+            rendered["agent_turn"]["active_work"]["confirmations"],
+            json!([])
+        );
+        for condition in [
+            "failed",
+            "offline",
+            "reconcile",
+            "cancelled",
+            "closed",
+            "complete",
+            "parent_changed",
+            "retained",
+        ] {
             let mut blocked = result.clone();
             match condition {
                 "failed" => blocked["ok"] = json!(false),
@@ -1432,12 +1505,24 @@ mod tests {
                 "cancelled" => blocked["project_cancelled"] = json!(true),
                 "closed" => blocked["session_closed"] = json!(true),
                 "complete" => blocked["stage"] = json!("complete"),
-                "parent_changed" => blocked["current_stock_goal"]["no_work_stock_goal"]["goal_witness"] = json!("f".repeat(64)),
+                "parent_changed" => {
+                    blocked["current_stock_goal"]["no_work_stock_goal"]["goal_witness"] =
+                        json!("f".repeat(64))
+                }
                 "retained" => stock_watch::withdraw(&mut blocked["child"]),
                 _ => unreachable!(),
             }
-            let rendered = packet("fortress.query", Some(SessionId::new(1)), None, blocked, Value::Null);
-            assert_ne!(rendered["agent_turn"]["recommendations"][0]["tool"], "fortress_plan", "{condition}");
+            let rendered = packet(
+                "fortress.query",
+                Some(SessionId::new(1)),
+                None,
+                blocked,
+                Value::Null,
+            );
+            assert_ne!(
+                rendered["agent_turn"]["recommendations"][0]["tool"], "fortress_plan",
+                "{condition}"
+            );
         }
     }
 

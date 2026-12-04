@@ -5,9 +5,11 @@ use dfmcp_adapter::LiveObservationCapsule;
 use dfmcp_adapter::control_effect_journal::EffectJournalStorage;
 use dfmcp_adapter::live_projection::{LiveWorldProjection, project_live_capsule};
 use dfmcp_adapter::plan_archive::PlanArchiveStore;
+#[cfg(test)]
+use dfmcp_adapter::semantic_work_orders::ObservedInventoryObjective;
 use dfmcp_adapter::semantic_work_orders::{
-    AssociationStore, DurableWorkOrderGoalMonitor, GoalHistoryStore, NativeOrderCreation,
-    ObservedInventoryGoal, OperationsGoalSource, SemanticWorkOrderReview,
+    AssociationStore, DurableWorkOrderGoalMonitor, GoalHistoryStore, InventoryQuantityPolicy,
+    NativeOrderCreation, ObservedInventoryGoal, OperationsGoalSource, SemanticWorkOrderReview,
     SemanticWorkOrderSession, WorkOrderEvidenceOwner, WorkOrderGoalProgress,
 };
 use dfmcp_adapter::work_order_control::session::WorkOrderSession;
@@ -25,8 +27,6 @@ use dfmcp_intent::{ObligationStatus, PreparedPlan};
 use dfmcp_world::{PredicateEvidence, PredicateTruth};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-#[cfg(test)]
-use dfmcp_adapter::semantic_work_orders::ObservedInventoryObjective;
 
 pub mod bounded_goal_clock;
 pub mod clock;
@@ -292,7 +292,7 @@ fn truth(t: PredicateTruth) -> &'static str {
     }
 }
 pub(crate) fn inventory_objective_json(objective: &ObservedInventoryGoal) -> Value {
-    match objective {
+    let mut value = match objective {
         ObservedInventoryGoal::Minimum(objective) => json!({
             "kind":"observed_inventory_minimum", "item_type":objective.item_type,
             "minimum_stack_units":objective.min_stack_units,
@@ -311,6 +311,26 @@ pub(crate) fn inventory_objective_json(objective: &ObservedInventoryGoal) -> Val
             "new_item_identity_required":false,
             "new_production":"unknown",
         }),
+    };
+    if objective.quantity_policy() == InventoryQuantityPolicy::AvailableFurniture {
+        value["inventory_semantics"] = json!("available_furniture");
+    }
+    value
+}
+
+pub(crate) const fn inventory_quantity_semantics(policy: InventoryQuantityPolicy) -> &'static str {
+    match policy {
+        InventoryQuantityPolicy::AllObservedTypeStackUnits => "sum_of_observed_stack_size",
+        InventoryQuantityPolicy::AvailableFurniture => "count_of_available_ground_furniture",
+    }
+}
+
+pub(crate) const fn inventory_eligibility(policy: InventoryQuantityPolicy) -> &'static str {
+    match policy {
+        InventoryQuantityPolicy::AllObservedTypeStackUnits => "not_assessed",
+        InventoryQuantityPolicy::AvailableFurniture => {
+            "direct_ground_unattached_singleton_furniture"
+        }
     }
 }
 impl View {
@@ -352,13 +372,13 @@ impl View {
         let inventory_goal = inventory.as_ref().map(|inventory| {
             let mut value = inventory_objective_json(inventory);
             let proof = json!({
-            "quantity_semantics":"sum_of_observed_stack_size",
+            "quantity_semantics":inventory_quantity_semantics(inventory.quantity_policy()),
             "current_truth":self.goal.as_ref().map(|p| truth(p.current_goal)),
             "proven_at_anchor":self.goal.as_ref().is_some_and(WorkOrderGoalProgress::current_goal_proven),
             "anchor":self.goal.as_ref().map(|p| anchor_json(p.anchor)),
             "first_satisfied_anchor":self.first_satisfied_anchor.map(anchor_json),
             "preexisting_items_included":true, "production_attribution":"unknown",
-            "material_classification":"unknown", "eligibility":"not_assessed"
+            "material_classification":"unknown", "eligibility":inventory_eligibility(inventory.quantity_policy())
             });
             if let (Some(value), Some(proof)) = (value.as_object_mut(), proof.as_object()) {
                 value.extend(proof.clone());
@@ -720,7 +740,10 @@ impl<S: Shell> Runtime<S> {
             ));
         }
         let mut authority = c.clone();
-        authority.anchor.tick = authority.anchor.tick.max(self.inventory_baseline_tick_floor);
+        authority.anchor.tick = authority
+            .anchor
+            .tick
+            .max(self.inventory_baseline_tick_floor);
         authority.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
         if control {
             if !self.production_control_enabled() {
@@ -1060,7 +1083,9 @@ impl<S: Shell> Runtime<S> {
     pub fn plan(&mut self, request: Request, c: &OperationContext) -> Result<View> {
         self.check(c, true)?;
         if c.anchor.tick < self.inventory_baseline_tick_floor {
-            return Err(denied("reobserve the canonical source before any original planning"));
+            return Err(denied(
+                "reobserve the canonical source before any original planning",
+            ));
         }
         request.validate()?;
         let mut work = Work::new(c)?;

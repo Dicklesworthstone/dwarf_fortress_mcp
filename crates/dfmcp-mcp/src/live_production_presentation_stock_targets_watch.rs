@@ -3,7 +3,7 @@
 use super::{
     MAX_SPAN, continuation_request, counters, optional_u64, temporal_sample, valid_anchor,
 };
-use crate::live_production_presentation::digest;
+use crate::live_production_presentation::{digest, stock_inventory_semantics};
 use serde_json::{Value, json};
 
 fn item_type(recipe: &str) -> Option<&'static str> {
@@ -19,6 +19,7 @@ fn item_type(recipe: &str) -> Option<&'static str> {
 fn identity(view: &Value) -> Option<Vec<Value>> {
     let goal = &view["no_work_stock_goal"];
     let original = &view["stock_targets"];
+    let policy = stock_inventory_semantics(original)?;
     let rows = goal["targets"].as_array()?;
     let originals = original["targets"].as_array()?;
     if rows.is_empty() || rows.len() > 4 || rows.len() != originals.len() {
@@ -65,7 +66,7 @@ fn identity(view: &Value) -> Option<Vec<Value>> {
         && goal["sample_history_durable"] == false
         && goal["recovery_restores_current_proof"] == false
         && goal["production_attribution"] == "unknown"
-        && goal["inventory_semantics"] == "all_observed_type_stack_units";
+        && stock_inventory_semantics(goal) == Some(policy);
     if !valid {
         return None;
     }
@@ -82,6 +83,8 @@ fn identity(view: &Value) -> Option<Vec<Value>> {
             || row["item_type"] != kind
             || original_row["recipe"] != recipe
             || original_row["item_type"] != kind
+            || stock_inventory_semantics(original_row)? != policy
+            || (policy == "available_furniture" && kind == "DOOR")
             || original_row["target_stack_units"] != minimum
             || original_row["baseline_stack_units"].as_u64()? < minimum
             || original_row["deficit_stack_units"] != 0
@@ -184,7 +187,7 @@ pub(super) fn summary(view: &Value, anchor: Option<&Value>, allow_current: bool)
         "sample":sample,"fresh_for_current_call":false,
         "native_effect_dispatched":false,"worker_prerequisite_checked":false,
         "labor_assignment_planned":false,"continuous_maintenance":false,
-        "production_attribution":"unknown","inventory_semantics":"all_observed_type_stack_units",
+        "production_attribution":"unknown","inventory_semantics":stock_inventory_semantics(goal),
         "sample_history_durable":false,"recovery_restores_current_proof":false,
     })
 }

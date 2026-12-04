@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 fn portfolio(assigned: bool) -> ProjectStockGoal {
     ProjectStockGoal::Portfolio(ProjectStockTargetsGoal {
+        quantity_policy: Default::default(),
         targets: vec![
             StockTarget {
                 recipe: "wooden_bed".into(),
@@ -38,6 +39,49 @@ fn request(goal: &ProjectStockGoal) -> Result<StockTargetsRequest> {
     value["units"] = json!(["44", "43"]);
     value["labor"] = json!("CARPENTER");
     StockTargetsRequest::parse(&value.to_string())
+}
+
+#[test]
+fn project_quantity_policy_is_immutable_for_scalar_and_portfolio_requests() -> Result<()> {
+    use super::super::inventory_quantity_policy::StockQuantityPolicy;
+    let scalar = serde_json::json!({"recipe":"wooden_bed","minimum_stack_units":6,"max_order_amount":100,"deadline_tick":300,"poll_interval_ticks":5,"stable_samples":2,"assign_labor":false,"quantity_policy":"available_furniture"});
+    let scalar_goal: ProjectStockGoal =
+        serde_json::from_value(scalar.clone()).map_err(|_| invalid("scalar goal"))?;
+    scalar_goal.validate()?;
+    let mut scalar_request = super::super::stock_target_request::tests::stock_request(6, 100)?;
+    assert!(scalar_goal.validate_request(&scalar_request).is_err());
+    scalar_request.quantity_policy = StockQuantityPolicy::AvailableFurniture;
+    scalar_goal.validate_request(&scalar_request)?;
+    assert_eq!(
+        serde_json::to_value(&scalar_goal).map_err(|_| invalid("scalar encoding"))?,
+        scalar
+    );
+    let mut goal = portfolio(false);
+    let ProjectStockGoal::Portfolio(rows) = &mut goal else {
+        return Err(invalid("portfolio"));
+    };
+    rows.targets[1].recipe = "wooden_table".into();
+    rows.quantity_policy = StockQuantityPolicy::AvailableFurniture;
+    goal.canonicalize()?;
+    let mut correct = request(&goal)?;
+    goal.validate_targets_request(&correct)?;
+    correct.quantity_policy = StockQuantityPolicy::AllObservedTypeStackUnits;
+    assert!(goal.validate_targets_request(&correct).is_err());
+    for value in [
+        serde_json::json!(null),
+        serde_json::json!(false),
+        serde_json::json!("available"),
+    ] {
+        let mut bad = scalar.clone();
+        bad["quantity_policy"] = value;
+        assert!(serde_json::from_value::<ProjectStockGoal>(bad).is_err());
+    }
+    let mut door = scalar;
+    door["recipe"] = serde_json::json!("wooden_door");
+    let refused: ProjectStockGoal =
+        serde_json::from_value(door).map_err(|_| invalid("door goal"))?;
+    assert!(refused.validate().is_err());
+    Ok(())
 }
 
 fn assessments(
@@ -98,7 +142,7 @@ fn assessments(
         .iter()
         .map(|target| {
             projection.stock_target(
-                super::request::recipe(&target.recipe)?.0,
+                super::super::request::recipe(&target.recipe)?.0,
                 target.minimum_stack_units,
                 target.max_order_amount,
                 policy.clone(),

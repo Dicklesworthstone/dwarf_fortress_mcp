@@ -100,6 +100,19 @@ pub(super) fn compact(view: &Value) -> Value {
 
 /// A retained census describes why the finite amount was chosen. It never
 /// becomes a current count, a renewed plan or an insertion permit on Query.
+pub(crate) fn stock_inventory_semantics(value: &Value) -> Option<&'static str> {
+    match value.get("inventory_semantics") {
+        None => Some("all_observed_type_stack_units"),
+        Some(Value::String(policy)) if policy == "all_observed_type_stack_units" => {
+            Some("all_observed_type_stack_units")
+        }
+        Some(Value::String(policy)) if policy == "available_furniture" => {
+            Some("available_furniture")
+        }
+        _ => None,
+    }
+}
+
 fn stock_target_summary(value: &Value) -> Value {
     if !value.is_object() {
         return Value::Null;
@@ -130,7 +143,7 @@ fn stock_target_summary(value: &Value) -> Value {
         "exact_original_census_required_before_insertion":value["status"]=="planned",
         "fresh_for_current_call":false,"current_inventory_proven":false,
         "continuous_maintenance":false,"native_recipe_feasibility_proven":false,
-        "production_attribution":"unknown","inventory_semantics":"all_observed_type_stack_units"})
+        "production_attribution":"unknown","inventory_semantics":stock_inventory_semantics(value)})
 }
 
 fn workshop_floor(value: &Value) -> Value {
@@ -698,9 +711,7 @@ pub(crate) fn original_prepared_review_request(
     for clocks in std::iter::once(view).chain(orders.into_iter().flatten()) {
         for owner in CLOCK_OWNERS {
             let clock = owner.view(clocks);
-            if !clock_settled(clock)
-                || (clock.is_object() && clock["high_tick"].as_u64()? > tick)
-            {
+            if !clock_settled(clock) || (clock.is_object() && clock["high_tick"].as_u64()? > tick) {
                 return None;
             }
         }
@@ -725,8 +736,7 @@ pub(crate) fn original_prepared_review_request(
     if matching.next().is_some()
         || step["key"] != entry["idempotency_key"]
         || bounded(&step["key"], 128).is_none_or(str::is_empty)
-        || (!step["obligation"].is_null()
-            && step["obligation"]["deadline_tick"].as_u64()? <= tick)
+        || (!step["obligation"].is_null() && step["obligation"]["deadline_tick"].as_u64()? <= tick)
     {
         return None;
     }
@@ -1046,22 +1056,26 @@ fn encode(
         // while this selected order still has a valid stability interval.
         // The runtime's qualified offer retains that exact membership.
         let source_ready = clock_guidance.as_ref().is_some_and(|guidance| {
-            guidance.offers.iter().any(|offer| offer.scope == owner.scope)
+            guidance
+                .offers
+                .iter()
+                .any(|offer| offer.scope == owner.scope)
         });
         current_goal_ready
-            && (source_ready || if owner == INVENTORY_CLOCK {
-                matches!(
-                    selected_goal["kind"].as_str(),
-                    Some("observed_inventory_minimum" | "observed_inventory_increase")
-                ) && selected_goal["current_truth"] == "true"
-                    && clock_parent["current_truth"] == "true"
-            } else {
-                selected_goal["receipt_linked"] == true
-                    && ((selected_goal["current_truth"] == "false"
-                        && clock_parent["current_truth"] == "false")
-                        || (selected_goal["current_truth"] == "true"
-                            && clock_parent["current_truth"] == "true"))
-            })
+            && (source_ready
+                || if owner == INVENTORY_CLOCK {
+                    matches!(
+                        selected_goal["kind"].as_str(),
+                        Some("observed_inventory_minimum" | "observed_inventory_increase")
+                    ) && selected_goal["current_truth"] == "true"
+                        && clock_parent["current_truth"] == "true"
+                } else {
+                    selected_goal["receipt_linked"] == true
+                        && ((selected_goal["current_truth"] == "false"
+                            && clock_parent["current_truth"] == "false")
+                            || (selected_goal["current_truth"] == "true"
+                                && clock_parent["current_truth"] == "true"))
+                })
     };
     let allowed_ticks = deadline
         .zip(known_tick)
@@ -1109,7 +1123,8 @@ fn encode(
     };
     let new_run_proposal = |owner: ClockOwner| {
         let clock = owner.view(view);
-        (inactive_pending_order.is_none() && clock_authority(owner)
+        (inactive_pending_order.is_none()
+            && clock_authority(owner)
             && owner.linked(view)
             && clock_goal_ready(owner)
             && clock_settled(clock)
@@ -1288,7 +1303,8 @@ fn encode(
                 false,
                 json!({}),
             ))
-        } else if mode == Some("control") && no_work_stock_goal["continuation_request"].is_object() {
+        } else if mode == Some("control") && no_work_stock_goal["continuation_request"].is_object()
+        {
             Some((
                 "fortress_plan",
                 "Continue this unfinished original stock goal. A fresh census and current workers must qualify its first finite production plan under the unchanged targets and deadline; every effect still requires its own review.",
@@ -1396,12 +1412,7 @@ fn encode(
         ))
     } else if let Some(blocker) = clock_blocker {
         match &blocker.next_action {
-            NextAction::Wait => Some((
-                "fortress_wait",
-                blocker.message.as_str(),
-                false,
-                json!({}),
-            )),
+            NextAction::Wait => Some(("fortress_wait", blocker.message.as_str(), false, json!({}))),
             NextAction::Inspect if portfolio && blocker.order_step_id.is_some() => Some((
                 "fortress_query",
                 blocker.message.as_str(),
@@ -2275,8 +2286,11 @@ mod tests {
                  "idempotency_key":"same-original-key","preparation_digest":"b".repeat(64),
                  "dispatch_attempted":false}]},
             "production_control_enabled":true,"review":null});
-        let expected = (0, json!({"kind":"review_prepared",
-            "original_plan_digest":"a".repeat(64)}));
+        let expected = (
+            0,
+            json!({"kind":"review_prepared",
+            "original_plan_digest":"a".repeat(64)}),
+        );
         assert_eq!(
             original_prepared_review_request(&view, true),
             Some(expected)
@@ -2289,33 +2303,47 @@ mod tests {
                 1 => changed["mode"] = "offline".into(),
                 2 => changed["mode"] = "reconcile".into(),
                 3 => changed["custody_initialization_may_be_partial"] = true.into(),
-                4 => changed["original_plan"]["anchor"]["sequence"] =
-                    (anchor.cursor.sequence + 1).into(),
+                4 => {
+                    changed["original_plan"]["anchor"]["sequence"] =
+                        (anchor.cursor.sequence + 1).into()
+                }
                 5 => changed["original_plan"]["steps"][0]["key"] = "".into(),
-                6 => changed["original_plan"]["steps"][0]["obligation"]["deadline_tick"] =
-                    anchor.tick.get().into(),
+                6 => {
+                    changed["original_plan"]["steps"][0]["obligation"]["deadline_tick"] =
+                        anchor.tick.get().into()
+                }
                 7 => changed["workshop_prerequisite"] = json!({"source_fenced":true}),
                 8 => {
                     let duplicate = changed["original_plan"]["steps"][0].clone();
-                    changed["original_plan"]["steps"].as_array_mut().expect("steps")
+                    changed["original_plan"]["steps"]
+                        .as_array_mut()
+                        .expect("steps")
                         .push(duplicate);
                 }
                 9 => {
                     let duplicate = changed["frontier"]["entries"][0].clone();
-                    changed["frontier"]["entries"].as_array_mut().expect("entries")
+                    changed["frontier"]["entries"]
+                        .as_array_mut()
+                        .expect("entries")
                         .push(duplicate);
                 }
-                10 => changed["clock"] = json!({"pending":false,"unresolved":false,
+                10 => {
+                    changed["clock"] = json!({"pending":false,"unresolved":false,
                     "may_be_running":false,"needs_reconciliation":false,"active_run":null,
-                    "high_tick":anchor.tick.get()+1}),
-                11 => changed["portfolio"] = json!({"orders":[{"inventory_clock":{
+                    "high_tick":anchor.tick.get()+1})
+                }
+                11 => {
+                    changed["portfolio"] = json!({"orders":[{"inventory_clock":{
                     "pending":false,"unresolved":false,"may_be_running":false,
                     "needs_reconciliation":false,"active_run":null,
-                    "high_tick":anchor.tick.get()+1}}]}),
-                _ => changed["portfolio"] = json!({"orders":[{"inventory_clock":{
+                    "high_tick":anchor.tick.get()+1}}]})
+                }
+                _ => {
+                    changed["portfolio"] = json!({"orders":[{"inventory_clock":{
                     "pending":true,"unresolved":false,"may_be_running":false,
                     "needs_reconciliation":true,"active_run":{"state":"prepared"},
-                    "high_tick":anchor.tick.get()}}]}),
+                    "high_tick":anchor.tick.get()}}]})
+                }
             }
             assert!(
                 original_prepared_review_request(&changed, true).is_none(),

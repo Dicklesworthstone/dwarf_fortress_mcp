@@ -767,6 +767,18 @@ finite-order path. Optional `assign_labor` is a Boolean and defaults to false;
 null, text and numeric substitutes are refused. Clients cannot supply an `amount`, a baseline, a source
 witness, an `enabled` flag, an order condition or a native selector.
 
+Optional `quantity_policy` is either `"all_observed_type_stack_units"`
+(the unchanged default) or `"available_furniture"`. The latter counts only
+direct-ground, unattached singleton BED/CHAIR/TABLE supply; installed furniture
+and unavailable items do not satisfy the target. It rejects `wooden_door`.
+The same field applies once to a complete `stock_targets` request, including
+initially met minima, and is retained through assignment, watches, continuation
+and recovery. Null, unknown values and per-target overrides refuse. Reports
+name the policy in `inventory_semantics`. The count still uses the existing
+`minimum_stack_units` field, interpreted as qualifying singletons when available
+furniture is selected. See [the available-stock request and exact supply
+rules](AVAILABLE_FURNITURE_STOCK.md).
+
 Plan obtains its own complete operations/1.3 census at the exact paused citizen
 tick under independently checked source pins and current read authority. It
 does not reuse a previously displayed advisory inventory page. If the census

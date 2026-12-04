@@ -100,6 +100,10 @@ impl StockTargetBinding {
             || self.objective.increase_stack_units() == 0
             || self.objective.increase_stack_units() > u64::from(self.max_order_amount)
             || self.objective.item_type() != item_type
+            || !self
+                .objective
+                .quantity_policy()
+                .supports_item_type(item_type)
             || self.witness == Digest32::ZERO
         {
             return Err(invalid("invalid finite stock target identity or bound"));
@@ -498,3 +502,7 @@ fn parse_summary(summary: &str) -> Result<Option<Marker>> {
 #[cfg(test)]
 #[path = "stock_target_binding_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "available_stock_tests.rs"]
+mod available_tests;

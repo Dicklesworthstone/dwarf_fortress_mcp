@@ -11,6 +11,15 @@ Plan tool and additive `kind="stock_targets"` for a bounded complete target set;
 see [COMBINED_PRODUCTION_MCP.md](COMBINED_PRODUCTION_MCP.md) for the
 complete request, no-work result, native guards and recovery flow.
 
+The combined requests and fixed native-resource project goals also accept
+`quantity_policy="available_furniture"` to size and prove BED/CHAIR/TABLE
+minima using the shared conservative furniture-supply classifier. Installed,
+attached, contained or otherwise unavailable items cannot meet those goals.
+Omission retains the established all-observed-stack policy. The selected policy
+survives original preparation, portfolio minima, no-work watches, continuation
+and recovery. See [available furniture stock](AVAILABLE_FURNITURE_STOCK.md)
+for the exact supply meaning, request example and archive identities.
+
 ## Qualified sizing
 
 The caller supplies a closed furniture recipe, a minimum of 1 through 1,000,000

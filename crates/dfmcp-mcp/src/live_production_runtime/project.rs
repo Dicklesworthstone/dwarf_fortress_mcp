@@ -28,6 +28,7 @@ pub(crate) use super::project_goal::ProjectStockGoal;
 /// order-completion, causal-output, or stability proof to recover from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProjectTargetAlreadySatisfied {
+    pub quantity_policy: dfmcp_adapter::semantic_work_orders::InventoryQuantityPolicy,
     pub anchor: StateAnchor,
     pub source_digest: Digest32,
     pub source_generation: u64,
@@ -71,7 +72,7 @@ impl ProjectProductionStatus {
                 "original_goal_proven": false,
                 "stability_proven": false,
                 "production_attribution": "unknown",
-                "inventory_semantics": "all_observed_type_stack_units"
+                "inventory_semantics": super::inventory_quantity_policy::StockQuantityPolicy::from(census.quantity_policy).as_str()
             })),
             "runtime_admitted": false
         })
@@ -94,12 +95,14 @@ fn satisfied_census(
         || assessment.baseline_stack_units() < goal.minimum_stack_units
         || assessment.recipe().as_str() != goal.recipe
         || assessment.max_order_amount() != goal.max_order_amount
+        || assessment.quantity_policy() != goal.quantity_policy.policy()
     {
         return Err(denied(
             "project no-work census differs from its original goal",
         ));
     }
     Ok(ProjectTargetAlreadySatisfied {
+        quantity_policy: assessment.quantity_policy(),
         anchor: assessment.original_anchor(),
         source_digest: assessment.source_digest(),
         source_generation: assessment.source_generation(),

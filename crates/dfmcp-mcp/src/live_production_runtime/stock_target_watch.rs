@@ -78,7 +78,7 @@ impl Runtime {
             "labor_assignment_planned": false,
             "continuous_maintenance": false,
             "production_attribution": "unknown",
-            "inventory_semantics": "all_observed_type_stack_units",
+            "inventory_semantics": super::inventory_quantity_policy::StockQuantityPolicy::from(goal.assessment.quantity_policy()).as_str(),
             "sample_history_durable": false,
             "recovery_restores_current_proof": false,
         })
@@ -139,13 +139,14 @@ impl Runtime {
         if self.mode == Mode::Offline {
             return self.inspect(c);
         }
-        let (cancelled, fenced, high_cursor, sample_bytes) =
+        let (cancelled, fenced, high_cursor, sample_bytes, quantity_policy) =
             if let Some(goal) = &self.stock_target_no_work {
                 (
                     goal.cancelled,
                     goal.monitor.fenced(),
                     goal.monitor.high_cursor(),
                     SAMPLE_BYTES,
+                    goal.request.quantity_policy(),
                 )
             } else if let Some(goal) = &self.stock_targets_no_work {
                 (
@@ -153,6 +154,7 @@ impl Runtime {
                     goal.monitor.fenced(),
                     goal.monitor.high_cursor(),
                     PORTFOLIO_SAMPLE_BYTES,
+                    goal.request.quantity_policy(),
                 )
             } else {
                 return Err(invalid("no original no-work stock goal"));
@@ -228,9 +230,10 @@ impl Runtime {
             &sample_work.current()?,
             self.observation_tick_floor,
         )?;
-        let projection = InventoryBaselineProjection::new(
+        let projection = InventoryBaselineProjection::new_with_quantity_policy(
             anchor,
             operations,
+            quantity_policy,
             &sample_work.take(INVENTORY_BASELINE_PROJECTION_BYTES)?,
         )?;
         let policy = self

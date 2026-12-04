@@ -72,20 +72,31 @@ fn obligation(view: &Value) -> Option<Value> {
 }
 fn inventory_objective(view: &Value) -> Option<Value> {
     let objective = &view["original_plan"]["objective"];
+    let available = match objective.get("inventory_semantics") {
+        None => false,
+        Some(Value::String(policy)) if policy == "all_observed_type_stack_units" => false,
+        Some(Value::String(policy)) if policy == "available_furniture" => true,
+        _ => return None,
+    };
 
     let item_type = objective["item_type"]
         .as_str()
         .filter(|kind| matches!(*kind, "BED" | "DOOR" | "TABLE" | "CHAIR"))?;
+    if available && item_type == "DOOR" {
+        return None;
+    }
     let mut value = match objective["kind"].as_str()? {
         "observed_inventory_minimum" => {
-            let minimum = objective["minimum_stack_units"].as_u64()
+            let minimum = objective["minimum_stack_units"]
+                .as_u64()
                 .filter(|n| (1..=1_000_000).contains(n))?;
             json!({"kind":"observed_inventory_minimum", "item_type":item_type,
                 "minimum_stack_units":minimum})
         }
         "observed_inventory_increase" => {
             let baseline = objective["baseline_stack_units"].as_u64()?;
-            let increase = objective["increase_stack_units"].as_u64()
+            let increase = objective["increase_stack_units"]
+                .as_u64()
                 .filter(|n| (1..=1_000_000).contains(n))?;
             let target = baseline.checked_add(increase)?;
             let original_anchor = anchor(&objective["baseline_anchor"])?;
@@ -93,7 +104,9 @@ fn inventory_objective(view: &Value) -> Option<Value> {
             if objective["target_stack_units"].as_u64()? != target
                 || original_anchor != anchor(&view["original_plan"]["anchor"])?
                 || counters.len() != 3
-                || counters.iter().any(|n| n.as_u64().is_none_or(|n| n > i32::MAX as u64))
+                || counters
+                    .iter()
+                    .any(|n| n.as_u64().is_none_or(|n| n > i32::MAX as u64))
             {
                 return None;
             }
@@ -113,7 +126,14 @@ fn inventory_objective(view: &Value) -> Option<Value> {
     value["preexisting_items_included"] = json!(true);
     value["production_attribution"] = json!("unknown");
     value["material_classification"] = json!("unknown");
-    value["eligibility"] = json!("not_assessed");
+    value["eligibility"] = json!(if available {
+        "direct_ground_unattached_singleton_furniture"
+    } else {
+        "not_assessed"
+    });
+    if available {
+        value["inventory_semantics"] = json!("available_furniture");
+    }
     Some(value)
 }
 fn run_state(value: &Value) -> Option<&str> {

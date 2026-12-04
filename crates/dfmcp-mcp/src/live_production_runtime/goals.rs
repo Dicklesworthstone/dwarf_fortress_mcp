@@ -75,6 +75,7 @@ pub(super) fn inventory_requirements_json(
             .map(|finding| json!({
                 "item_type":finding.item_type,
                 "minimum_stack_units":finding.minimum_stack_units,
+                "inventory_semantics":super::inventory_quantity_policy::StockQuantityPolicy::from(finding.quantity_policy).as_str(),
                 "observed_stack_units":finding.observed_stack_units,
                 "current_truth":truth(finding.current_truth)
             }))
@@ -227,12 +228,21 @@ impl Runtime {
                 ) {
                     value.extend(objective.clone());
                 }
-                value["quantity_semantics"] = json!("sum_of_observed_stack_size");
+                value["quantity_semantics"] = json!(orders::inventory_quantity_semantics(
+                    objective.quantity_policy()
+                ));
+                value["inventory_semantics"] = json!(
+                    super::inventory_quantity_policy::StockQuantityPolicy::from(
+                        objective.quantity_policy()
+                    )
+                    .as_str()
+                );
                 value["parent_terminal_evidence_scope"] =
                     json!("selected_inventory_projection_only");
                 value["preexisting_items_included"] = json!(true);
                 value["material_classification"] = json!("unknown");
-                value["eligibility"] = json!("not_assessed");
+                value["eligibility"] =
+                    json!(orders::inventory_eligibility(objective.quantity_policy()));
             }
             SelectedObjective::RetainedOrder(objective) => {
                 value["kind"] = json!("retained_order_completion");

@@ -58,6 +58,26 @@ fn render(anchor: StateAnchor, view: &Value, verified: bool) -> Value {
 }
 
 #[test]
+fn retained_available_stock_never_changes_back_to_all_observed_units() {
+    let (anchor, mut view) = fixture(true);
+    view["stock_target"]["inventory_semantics"] = json!("available_furniture");
+    for retained in [compact(&view), compact(&compact(&view))] {
+        assert_eq!(
+            retained["stock_target"]["inventory_semantics"],
+            "available_furniture"
+        );
+        assert_eq!(retained["stock_target"]["current_inventory_proven"], false);
+    }
+    let output = render(anchor, &view, true);
+    assert_eq!(
+        output["stock_target"]["inventory_semantics"],
+        "available_furniture"
+    );
+    view["stock_target"]["inventory_semantics"] = json!("guess_usable");
+    assert!(compact(&view)["stock_target"]["inventory_semantics"].is_null());
+}
+
+#[test]
 fn stock_target_retention_preserves_original_sizing_without_current_proof() {
     let (_, view) = fixture(true);
     for retained in [compact(&view), compact(&compact(&view))] {
@@ -181,7 +201,10 @@ fn assignment_stock_target_retains_two_step_identity_and_separate_confirmation()
     assert_eq!(retained["stock_target"]["labor_assignment_requested"], true);
     assert_eq!(retained["stock_target"]["labor_assignment_planned"], true);
     assert_eq!(retained["stock_target"]["order_step_id"], 1);
-    assert_eq!(retained["stock_target"]["worker_prerequisite_checked"], false);
+    assert_eq!(
+        retained["stock_target"]["worker_prerequisite_checked"],
+        false
+    );
     assert_eq!(retained["stock_target"]["current_inventory_proven"], false);
 
     view["review"] = json!({"family":"workforce/1.17","step_id":0,
@@ -189,7 +212,10 @@ fn assignment_stock_target_retains_two_step_identity_and_separate_confirmation()
     let result = render(anchor, &view, true);
     assert_eq!(result["stock_target"]["labor_assignment_planned"], true);
     assert_eq!(result["stock_target"]["order_step_id"], 1);
-    assert_eq!(result["agent_turn"]["recommendations"][0]["tool"], "fortress_commit");
+    assert_eq!(
+        result["agent_turn"]["recommendations"][0]["tool"],
+        "fortress_commit"
+    );
     assert_eq!(
         result["agent_turn"]["recommendations"][0]["arguments"]["paired_seal"],
         view["review"]["paired_seal"]

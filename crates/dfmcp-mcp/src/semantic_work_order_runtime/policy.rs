@@ -7,8 +7,8 @@ use dfmcp_adapter::semantic_work_orders::goal_projection::{
     ORDER_COUNTER_SOURCE, ORDER_STATUS_SOURCE,
 };
 use dfmcp_adapter::semantic_work_orders::{
-    InventoryBaselineProjection, ObservedInventoryGoal, RetainedOrderObjective,
-    WorkOrderGoalProjection,
+    AVAILABLE_FURNITURE_DERIVATION, InventoryBaselineProjection, InventoryQuantityPolicy,
+    ObservedInventoryGoal, RetainedOrderObjective, WorkOrderGoalProjection,
 };
 use dfmcp_adapter::work_orders::rpc::WorkOrderManifest;
 use dfmcp_adapter::{BridgeManifest, LiveObservationCapsule};
@@ -239,6 +239,21 @@ impl SourceAcceptance {
                 policy.sources.insert(source);
             }
         }
+        if projection.quantity_policy() == InventoryQuantityPolicy::AvailableFurniture {
+            // The issuer has independently checked the complete native capture,
+            // paused tick, lineage, software and current authority. Grant only
+            // the fixed supply derivation over that exact complete source.
+            let source = EvidenceSource::CertifiedDerived {
+                derivation: AVAILABLE_FURNITURE_DERIVATION.into(),
+                source_digest: projection.source_digest(),
+            };
+            if !projection.certified_sources().contains(&source) {
+                return Err(denied(
+                    "available inventory baseline derivation is unavailable",
+                ));
+            }
+            policy.sources.insert(source);
+        }
         projection.evidence(policy.clone())?;
         Ok(policy)
     }
@@ -344,6 +359,14 @@ impl SourceAcceptance {
         context: &OperationContext,
     ) -> Result<EvidencePolicy> {
         let inventory = ObservedInventoryGoal::from_plan(original);
+        if inventory
+            .as_ref()
+            .is_some_and(|objective| objective.quantity_policy() != projection.quantity_policy())
+        {
+            return Err(denied(
+                "original inventory count policy differs from its projection",
+            ));
+        }
         if let Some(ObservedInventoryGoal::Increase(objective)) = &inventory {
             objective.validate_operations(projection.operations())?;
         }
@@ -362,6 +385,14 @@ impl SourceAcceptance {
         context: &OperationContext,
     ) -> Result<EvidencePolicy> {
         let inventory = ObservedInventoryGoal::from_selected_plan(original, step);
+        if inventory
+            .as_ref()
+            .is_some_and(|objective| objective.quantity_policy() != projection.quantity_policy())
+        {
+            return Err(denied(
+                "selected inventory count policy differs from its projection",
+            ));
+        }
         if let Some(ObservedInventoryGoal::Increase(objective)) = &inventory {
             objective.validate_operations(projection.operations())?;
         }
@@ -403,6 +434,16 @@ impl SourceAcceptance {
                 if available.contains(&source) {
                     policy.sources.insert(source);
                 }
+            }
+            if projection.quantity_policy() == InventoryQuantityPolicy::AvailableFurniture {
+                let source = EvidenceSource::CertifiedDerived {
+                    derivation: AVAILABLE_FURNITURE_DERIVATION.into(),
+                    source_digest: digest,
+                };
+                if !projection.certified_sources().contains(&source) {
+                    return Err(denied("available inventory goal derivation is unavailable"));
+                }
+                policy.sources.insert(source);
             }
             projection.evidence(policy.clone())?;
         }

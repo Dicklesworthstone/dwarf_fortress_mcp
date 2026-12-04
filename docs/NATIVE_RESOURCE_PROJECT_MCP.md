@@ -224,6 +224,17 @@ have that exact canonical order. Do not combine `targets` with the scalar
 `recipe`, `minimum_stack_units` or `max_order_amount` fields. Both forms are
 closed, and existing scalar journals retain their original JSON bytes.
 
+Both goal forms accept optional `"quantity_policy": "available_furniture"`
+for the shared conservative BED/CHAIR/TABLE supply set. Omission or explicit
+`"all_observed_type_stack_units"` retains the legacy default and canonical
+journal bytes. Available-furniture goals reject `wooden_door`; every target in
+a portfolio uses the one fixed policy. The parent carries it into recommended
+child requests and validates it against original predicates, no-work watches
+and current complete-parent requirements. A later request or recovered child
+cannot change the policy, even if both counts happen to be numerically equal.
+See [available furniture stock](AVAILABLE_FURNITURE_STOCK.md) for the exact
+classification and source qualification.
+
 All targets share the same deadline, cadence, stability requirement and
 labor-assignment choice. The complete vector remains mandatory even when the
 initial census finds some targets already met. The compiler creates an order

@@ -10,6 +10,7 @@ use dfmcp_world::PredicateEvidence;
 
 fn single_goal(assign_labor: bool) -> ProjectSingleStockGoal {
     ProjectSingleStockGoal {
+        quantity_policy: Default::default(),
         recipe: "wooden_bed".into(),
         minimum_stack_units: 7,
         max_order_amount: 100,

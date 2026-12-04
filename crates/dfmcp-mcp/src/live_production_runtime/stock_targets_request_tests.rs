@@ -35,6 +35,74 @@ fn request() -> Result<StockTargetsRequest> {
     )
 }
 
+#[test]
+fn stock_portfolio_quantity_policy_covers_every_target_and_preserves_legacy_json() -> Result<()> {
+    use super::super::inventory_quantity_policy::StockQuantityPolicy;
+    use serde_json::json;
+    let legacy = request()?;
+    let bytes = serde_json::to_string(&legacy).map_err(|_| invalid("test encoding"))?;
+    assert!(!bytes.contains("quantity_policy"));
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&bytes).map_err(|_| invalid("test decoding"))?;
+    raw["quantity_policy"] = json!("all_observed_type_stack_units");
+    assert_eq!(StockTargetsRequest::parse(&raw.to_string())?, legacy);
+    raw["quantity_policy"] = json!("available_furniture");
+    assert!(
+        StockTargetsRequest::parse(&raw.to_string()).is_err(),
+        "door must not silently use a different policy"
+    );
+    raw["targets"][1]["recipe"] = json!("wooden_table");
+    let available = StockTargetsRequest::parse(&raw.to_string())?;
+    assert_eq!(
+        available.quantity_policy,
+        StockQuantityPolicy::AvailableFurniture
+    );
+    for bad in [
+        json!(null),
+        json!(false),
+        json!(0),
+        json!("available"),
+        json!([]),
+    ] {
+        let mut changed = raw.clone();
+        changed["quantity_policy"] = bad;
+        assert!(StockTargetsRequest::parse(&changed.to_string()).is_err());
+    }
+    let duplicate = raw.to_string().replacen(
+        "{",
+        "{\"quantity_policy\":\"all_observed_type_stack_units\",",
+        1,
+    );
+    assert!(StockTargetsRequest::parse(&duplicate).is_err());
+    raw["targets"][0]["quantity_policy"] = json!("all_observed_type_stack_units");
+    assert!(StockTargetsRequest::parse(&raw.to_string()).is_err());
+    Ok(())
+}
+
+#[test]
+fn available_portfolio_request_refuses_legacy_assessment_before_both_compilers() -> Result<()> {
+    let (projection, c) = portfolio_fixture()?;
+    let evidence =
+        PredicateEvidence::scoped(&projection.snapshot, stock_policy(&projection.snapshot))?;
+    let mut request = request()?;
+    request.targets.pop();
+    let legacy = assessments(&request, &c, 2, 0)?;
+    request.quantity_policy =
+        super::super::inventory_quantity_policy::StockQuantityPolicy::AvailableFurniture;
+    assert!(
+        request
+            .compile(&legacy, &evidence, &stock_workers()?, &c, None)
+            .is_err()
+    );
+    request.assign_labor = true;
+    assert!(
+        request
+            .compile_with_labor_assignment(&legacy, &evidence, &c, None)
+            .is_err()
+    );
+    Ok(())
+}
+
 fn assessments(
     request: &StockTargetsRequest,
     c: &OperationContext,

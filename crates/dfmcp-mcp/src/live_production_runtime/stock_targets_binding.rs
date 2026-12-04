@@ -5,7 +5,7 @@ use super::request::recipe;
 use crate::semantic_workforce_runtime::{digest, invalid};
 use dfmcp_adapter::live_production::{ExistingLaborRequirement, ProductionLayout};
 use dfmcp_adapter::semantic_work_orders::{
-    ObservedInventoryIncreaseObjective, StockTargetAssessment,
+    InventoryQuantityPolicy, ObservedInventoryIncreaseObjective, StockTargetAssessment,
 };
 use dfmcp_adapter::work_orders::WorkOrderRecipe;
 use dfmcp_core::{Digest32, GameTick, IntentId, Result, StateAnchor, StepId};
@@ -14,10 +14,15 @@ use dfmcp_world::{CompareOp, EntityKind, Predicate, Value};
 
 const PREFIX: &str = "Inventory targets/1 ";
 const ASSIGNMENT_PREFIX: &str = "Inventory targets/2 ";
+const AVAILABLE_PREFIX: &str = "Inventory targets/3 ";
+const AVAILABLE_ASSIGNMENT_PREFIX: &str = "Inventory targets/4 ";
 const RESERVED: &str = "Inventory targets";
 const ACTION_TAG: &str = "inventory-targets/";
 const DOMAIN: &[u8] = b"dfmcp-native-stock-targets-portfolio/1\0";
 const ASSIGNMENT_DOMAIN: &[u8] = b"dfmcp-native-assigned-stock-targets-portfolio/2\0";
+const AVAILABLE_DOMAIN: &[u8] = b"dfmcp-native-available-stock-targets-portfolio/3\0";
+const AVAILABLE_ASSIGNMENT_DOMAIN: &[u8] =
+    b"dfmcp-native-assigned-available-stock-targets-portfolio/4\0";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct TargetRow {
@@ -45,12 +50,12 @@ impl TargetRow {
             self.recipe.as_str()
         )
     }
-    pub(super) fn minimum(&self) -> Predicate {
+    pub(super) fn minimum(&self, quantity_policy: InventoryQuantityPolicy) -> Predicate {
         Predicate::EntityQuantity {
             kind: EntityKind::Item,
             filter_field: "type_key".into(),
             filter_value: Value::Text(self.item_type().into()),
-            quantity_field: Some("stack_size".into()),
+            quantity_field: Some(quantity_policy.quantity_field().into()),
             op: CompareOp::Ge,
             value: self.target,
         }
@@ -60,6 +65,7 @@ impl TargetRow {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StockTargetsBinding {
     pub rows: Vec<TargetRow>,
+    pub quantity_policy: InventoryQuantityPolicy,
     pub original_anchor: StateAnchor,
     pub source_digest: Digest32,
     pub source_generation: u64,
@@ -84,6 +90,7 @@ impl StockTargetsBinding {
         if values.len() > 4
             || values.iter().any(|value| {
                 value.original_anchor() != first.original_anchor()
+                    || value.quantity_policy() != first.quantity_policy()
                     || value.source_digest() != first.source_digest()
                     || value.source_generation() != first.source_generation()
                     || value.source_counters() != first.source_counters()
@@ -106,6 +113,7 @@ impl StockTargetsBinding {
                     witness: value.witness(),
                 })
                 .collect(),
+            quantity_policy: first.quantity_policy(),
             original_anchor: first.original_anchor(),
             source_digest: first.source_digest(),
             source_generation: first.source_generation(),
@@ -130,10 +138,11 @@ impl StockTargetsBinding {
     }
 
     fn domain(&self) -> &'static [u8] {
-        if self.assign_labor {
-            ASSIGNMENT_DOMAIN
-        } else {
-            DOMAIN
+        match (self.quantity_policy, self.assign_labor) {
+            (InventoryQuantityPolicy::AllObservedTypeStackUnits, false) => DOMAIN,
+            (InventoryQuantityPolicy::AllObservedTypeStackUnits, true) => ASSIGNMENT_DOMAIN,
+            (InventoryQuantityPolicy::AvailableFurniture, false) => AVAILABLE_DOMAIN,
+            (InventoryQuantityPolicy::AvailableFurniture, true) => AVAILABLE_ASSIGNMENT_DOMAIN,
         }
     }
 
@@ -141,7 +150,16 @@ impl StockTargetsBinding {
     /// retained fields, including met targets that have no positive predicate.
     /// Checksums are identity only; native dispatch always requalifies the source.
     fn row_witness(&self, row: &TargetRow) -> Digest32 {
-        let mut bytes = b"dfmcp-native-stock-target-assessment-v1\0".to_vec();
+        let mut bytes = match self.quantity_policy {
+            InventoryQuantityPolicy::AllObservedTypeStackUnits => {
+                b"dfmcp-native-stock-target-assessment-v1\0".to_vec()
+            }
+            InventoryQuantityPolicy::AvailableFurniture => {
+                let mut bytes = b"dfmcp-native-stock-target-assessment-v2\0".to_vec();
+                bytes.push(1);
+                bytes
+            }
+        };
         bytes.push(row.recipe as u8);
         bytes.extend_from_slice(&row.target.to_be_bytes());
         bytes.extend_from_slice(&row.maximum.to_be_bytes());
@@ -173,6 +191,9 @@ impl StockTargetsBinding {
                 .any(|counter| *counter > i32::MAX as u64)
             || self.rows.iter().any(|row| {
                 !(1..=1_000_000).contains(&row.target)
+                    || !self.quantity_policy.supports_item_type(row.item_type())
+                    || (self.quantity_policy == InventoryQuantityPolicy::AvailableFurniture
+                        && row.baseline > u64::from(self.item_rows))
                     || !(1..=100).contains(&row.maximum)
                     || row.deficit != row.target.saturating_sub(row.baseline)
                     || row.deficit > u64::from(row.maximum)
@@ -191,15 +212,19 @@ impl StockTargetsBinding {
     }
 
     pub(super) fn minima(&self) -> Vec<Predicate> {
-        self.rows.iter().map(TargetRow::minimum).collect()
+        self.rows
+            .iter()
+            .map(|row| row.minimum(self.quantity_policy))
+            .collect()
     }
 
     pub(super) fn summary(&self) -> Result<String> {
         self.validate()?;
-        let prefix = if self.assign_labor {
-            ASSIGNMENT_PREFIX
-        } else {
-            PREFIX
+        let prefix = match (self.quantity_policy, self.assign_labor) {
+            (InventoryQuantityPolicy::AllObservedTypeStackUnits, false) => PREFIX,
+            (InventoryQuantityPolicy::AllObservedTypeStackUnits, true) => ASSIGNMENT_PREFIX,
+            (InventoryQuantityPolicy::AvailableFurniture, false) => AVAILABLE_PREFIX,
+            (InventoryQuantityPolicy::AvailableFurniture, true) => AVAILABLE_ASSIGNMENT_PREFIX,
         };
         let rows: Vec<_> = self
             .rows
@@ -248,7 +273,7 @@ impl StockTargetsBinding {
                 "assigned inventory targets cannot use existing-worker identity",
             ));
         }
-        let mut bytes = DOMAIN.to_vec();
+        let mut bytes = self.domain().to_vec();
         append_anchor(&mut bytes, self.original_anchor);
         let prerequisite = workers.predicate().canonical_bytes();
         bytes.extend_from_slice(&(prerequisite.len() as u32).to_be_bytes());
@@ -283,7 +308,7 @@ impl StockTargetsBinding {
         let action = assignment.canonical_bytes();
         let prerequisite = preconditions.normalized().canonical_bytes();
         let summary = self.summary()?;
-        let mut bytes = ASSIGNMENT_DOMAIN.to_vec();
+        let mut bytes = self.domain().to_vec();
         append_anchor(&mut bytes, self.original_anchor);
         bytes.extend_from_slice(&(action.len() as u32).to_be_bytes());
         bytes.extend_from_slice(&action);
@@ -301,13 +326,26 @@ impl StockTargetsBinding {
         if !summary.contains(RESERVED) && !summary.contains("dfmcp-native-stock-targets") {
             return Ok(None);
         }
-        let (fields, assign_labor) = if let Some(fields) = summary.strip_prefix(PREFIX) {
-            (fields, false)
-        } else if let Some(fields) = summary.strip_prefix(ASSIGNMENT_PREFIX) {
-            (fields, true)
-        } else {
-            return Err(invalid("unsupported or misplaced inventory targets marker"));
-        };
+        let (fields, assign_labor, quantity_policy) =
+            if let Some(fields) = summary.strip_prefix(PREFIX) {
+                (
+                    fields,
+                    false,
+                    InventoryQuantityPolicy::AllObservedTypeStackUnits,
+                )
+            } else if let Some(fields) = summary.strip_prefix(ASSIGNMENT_PREFIX) {
+                (
+                    fields,
+                    true,
+                    InventoryQuantityPolicy::AllObservedTypeStackUnits,
+                )
+            } else if let Some(fields) = summary.strip_prefix(AVAILABLE_PREFIX) {
+                (fields, false, InventoryQuantityPolicy::AvailableFurniture)
+            } else if let Some(fields) = summary.strip_prefix(AVAILABLE_ASSIGNMENT_PREFIX) {
+                (fields, true, InventoryQuantityPolicy::AvailableFurniture)
+            } else {
+                return Err(invalid("unsupported or misplaced inventory targets marker"));
+            };
         let fields: Vec<_> = fields.split(' ').collect();
         if fields.len() != 5 || summary.len() > 4096 {
             return Err(invalid(
@@ -347,6 +385,7 @@ impl StockTargetsBinding {
         }
         let value = Self {
             rows,
+            quantity_policy,
             original_anchor,
             source_digest: digest(fields[0])?,
             source_generation: number(fields[1])?,
@@ -432,6 +471,7 @@ pub(super) fn requirement(plan: &PreparedPlan) -> Result<Option<StockTargetsBind
             || !conditions.is_empty()
             || Predicate::All(step.preconditions.clone()).normalized() != Predicate::Paused(true)
             || objective.item_type() != row.item_type()
+            || objective.quantity_policy() != binding.quantity_policy
             || objective.baseline_stack_units() != row.baseline
             || objective.increase_stack_units() != row.deficit
             || objective.target_stack_units() != row.target

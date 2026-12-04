@@ -1,9 +1,11 @@
 //! Immutable scalar or portfolio stock goals for the native resource project.
 //! This pure boundary preserves legacy scalar JSON and validates every target,
 //! temporal term and reconstructed original before any child effect is possible.
-use super::{StockTargetRequest, request, stock_target_binding, workshop_binding};
+use super::inventory_quantity_policy::StockQuantityPolicy;
+use super::{StockTargetRequest, stock_target_binding, workshop_binding};
 use crate::semantic_workforce_runtime::{denied, invalid};
 use dfmcp_adapter::live_production::ProductionLayout;
+use dfmcp_adapter::semantic_work_orders::InventoryQuantityPolicy;
 use dfmcp_core::{Digest32, Result};
 use dfmcp_intent::{Action, PreparedPlan, effects::MAX_DEFAULT_OBLIGATION_TICKS};
 use serde::{Deserialize, Serialize};
@@ -21,6 +23,8 @@ pub(crate) enum ProjectStockGoal {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectSingleStockGoal {
+    #[serde(default, skip_serializing_if = "StockQuantityPolicy::is_default")]
+    pub quantity_policy: StockQuantityPolicy,
     pub recipe: String,
     pub minimum_stack_units: u64,
     pub max_order_amount: u32,
@@ -33,6 +37,8 @@ pub(crate) struct ProjectSingleStockGoal {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectStockTargetsGoal {
+    #[serde(default, skip_serializing_if = "StockQuantityPolicy::is_default")]
+    pub quantity_policy: StockQuantityPolicy,
     pub targets: Vec<super::stock_targets_request::StockTarget>,
     pub deadline_tick: u64,
     pub poll_interval_ticks: u64,
@@ -41,6 +47,13 @@ pub(crate) struct ProjectStockTargetsGoal {
 }
 
 impl ProjectStockGoal {
+    pub(crate) const fn quantity_policy(&self) -> InventoryQuantityPolicy {
+        match self {
+            Self::Single(goal) => goal.quantity_policy.policy(),
+            Self::Portfolio(goal) => goal.quantity_policy.policy(),
+        }
+    }
+
     pub(crate) fn is_portfolio(&self) -> bool {
         matches!(self, Self::Portfolio(_))
     }
@@ -84,7 +97,7 @@ impl ProjectStockGoal {
 
     pub(crate) fn validate(&self) -> Result<()> {
         let target = |recipe: &str, minimum: u64, maximum: u32| -> Result<()> {
-            request::recipe(recipe)?;
+            StockQuantityPolicy::from(self.quantity_policy()).validate_recipe(recipe)?;
             if !(1..=1_000_000).contains(&minimum) || !(1..=100).contains(&maximum) {
                 return Err(invalid("invalid bounded original project stock target"));
             }
@@ -159,6 +172,7 @@ impl ProjectStockGoal {
             ));
         };
         if request.recipe != goal.recipe
+            || request.quantity_policy() != self.quantity_policy()
             || request.minimum_stack_units != goal.minimum_stack_units
             || request.max_order_amount != goal.max_order_amount
         {
@@ -186,7 +200,7 @@ impl ProjectStockGoal {
                 "a single-target project cannot become a stock portfolio",
             ));
         };
-        if request.targets != goal.targets {
+        if request.targets != goal.targets || request.quantity_policy() != self.quantity_policy() {
             return Err(denied(
                 "production request changed the complete original project portfolio",
             ));
@@ -209,6 +223,11 @@ impl ProjectStockGoal {
     ) -> Result<()> {
         self.validate()?;
         let layout = ProductionLayout::from_plan(plan)?;
+        if InventoryQuantityPolicy::from_plan(plan)? != self.quantity_policy() {
+            return Err(denied(
+                "recovered production original changed the immutable stock quantity policy",
+            ));
+        }
         let carpenter = if let Some(id) = layout.assignment_step() {
             plan.steps
                 .iter()
@@ -255,6 +274,7 @@ impl ProjectStockGoal {
                     || super::stock_targets_binding::requirement(plan)?.is_some()
                     || binding.recipe().as_str() != goal.recipe
                     || binding.objective().target_stack_units() != goal.minimum_stack_units
+                    || binding.objective().quantity_policy() != self.quantity_policy()
                     || binding.max_order_amount() != goal.max_order_amount
                     || binding.assign_labor() != goal.assign_labor
                 {
@@ -269,6 +289,7 @@ impl ProjectStockGoal {
                         denied("project production requires its complete original portfolio")
                     })?;
                 if stock_target_binding::requirement(plan)?.is_some()
+                    || binding.quantity_policy != self.quantity_policy()
                     || binding.assign_labor() != goal.assign_labor
                     || binding.rows.len() != goal.targets.len()
                     || binding.rows.iter().zip(&goal.targets).any(|(row, target)| {

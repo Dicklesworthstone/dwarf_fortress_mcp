@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Pursue available-furniture stock through MCP
+
+Connect the qualified availability policy to scalar and portfolio stock
+requests, fixed project goals and their complete recovery/proof paths. Installed
+or unavailable furniture cannot satisfy the selected minima. See [the
+functional increment](CHANGELOG.d/2026-12-03-available-furniture-stock-mcp.md).
+
 ## Unreleased — Choose the least-excavation connected-room site
 
 Add opt-in complete-domain cost ranking for connected-room siting, including

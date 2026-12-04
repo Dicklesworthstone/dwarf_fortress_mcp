@@ -99,7 +99,155 @@ fn accepted(projection: &InventoryBaselineProjection) -> EvidencePolicy {
         .entity_kinds
         .insert(EntityKind::Item, EvidenceCoverage::Complete);
     policy.sources = projection.observed_sources();
+    policy.sources.extend(projection.certified_sources());
     policy
+}
+
+fn available_projection(
+    tick: u64,
+    sequence: u64,
+    unavailable: bool,
+) -> Result<(InventoryBaselineProjection, OperationContext)> {
+    let (_, context) = projection(tick, sequence, 1, 1)?;
+    let mut raw = operations(tick, 1, 1);
+    raw.items[1].type_key = "TABLE".into();
+    if unavailable {
+        for item in &mut raw.items {
+            item.flags = 65;
+        }
+    }
+    Ok((
+        InventoryBaselineProjection::new_with_quantity_policy(
+            context.anchor,
+            raw,
+            dfmcp_adapter::semantic_work_orders::InventoryQuantityPolicy::AvailableFurniture,
+            &context,
+        )?,
+        context,
+    ))
+}
+
+#[test]
+fn available_no_work_owners_preserve_policy_and_history_without_restoring_current_proof()
+-> Result<()> {
+    use super::super::inventory_quantity_policy::StockQuantityPolicy;
+    use dfmcp_adapter::semantic_work_orders::InventoryQuantityPolicy;
+    let available = InventoryQuantityPolicy::AvailableFurniture;
+    for portfolio in [false, true] {
+        let (initial, context) = available_projection(120, 7, false)?;
+        let mut request = json!({
+            "expected_observation":Digest32::of_bytes(b"original selected workers").to_hex(),
+            "units":["43","252"], "labor":"CARPENTER", "assign_labor":true,
+            "quantity_policy":"available_furniture", "deadline_tick":200,
+            "poll_interval_ticks":10,"stable_samples":2,
+        });
+        let bed = initial.stock_target(
+            WorkOrderRecipe::WoodenBed,
+            1,
+            5,
+            accepted(&initial),
+            &context,
+        )?;
+        let checkpoint = if portfolio {
+            request["kind"] = json!("stock_targets");
+            request["targets"] = json!([
+                {"recipe":"wooden_bed","minimum_stack_units":1,"max_order_amount":5},
+                {"recipe":"wooden_table","minimum_stack_units":1,"max_order_amount":5},
+            ]);
+            let request = StockTargetsRequest::parse(&request.to_string())?;
+            let assessments = vec![
+                bed,
+                initial.stock_target(
+                    WorkOrderRecipe::WoodenTable,
+                    1,
+                    5,
+                    accepted(&initial),
+                    &context,
+                )?,
+            ];
+            let binding =
+                stock_targets_binding::StockTargetsBinding::from_assessments_with_assignment(
+                    &assessments,
+                )?;
+            let mut changed = request.clone();
+            changed.quantity_policy = StockQuantityPolicy::AllObservedTypeStackUnits;
+            assert!(
+                StockTargetsNoWork::new(assessments.clone(), binding.clone(), changed, &context)
+                    .is_err()
+            );
+            let mut owner = StockTargetsNoWork::new(assessments, binding, request, &context)?;
+            assert!(!owner.monitor.current_goal_proven());
+            for (tick, sequence) in [(130, 8), (140, 9)] {
+                let (sample, c) = available_projection(tick, sequence, false)?;
+                owner.monitor.sample(&sample, accepted(&sample), &c)?;
+            }
+            assert!(owner.monitor.current_goal_proven());
+            assert_eq!(
+                owner.assessment_json()["inventory_semantics"],
+                "available_furniture"
+            );
+            Checkpoint::portfolio(&owner)
+        } else {
+            request["kind"] = json!("stock_target");
+            request["recipe"] = json!("wooden_bed");
+            request["minimum_stack_units"] = json!(1);
+            request["max_order_amount"] = json!(5);
+            let request = StockTargetRequest::parse(&request.to_string())?;
+            let mut changed = request.clone();
+            changed.quantity_policy = StockQuantityPolicy::AllObservedTypeStackUnits;
+            assert!(StockTargetNoWork::new(bed.clone(), changed, &context).is_err());
+            let mut owner = StockTargetNoWork::new(bed, request, &context)?;
+            assert!(!owner.monitor.current_goal_proven());
+            for (tick, sequence) in [(130, 8), (140, 9)] {
+                let (sample, c) = available_projection(tick, sequence, false)?;
+                owner.monitor.sample(&sample, accepted(&sample), &c)?;
+            }
+            assert!(owner.monitor.current_goal_proven());
+            Checkpoint::scalar(&owner)
+        };
+        assert_eq!(checkpoint.terms()?.quantity_policy(), available);
+        let recovered = Checkpoint::from_json(&checkpoint.to_json())?;
+        let mut stripped = checkpoint.to_json();
+        stripped["request"]
+            .as_object_mut()
+            .expect("request")
+            .remove("quantity_policy");
+        assert!(
+            Checkpoint::from_json(&stripped).is_err(),
+            "default cannot relabel retained availability"
+        );
+        let bytes = decode(&recovered.checkpoint_hex)?;
+        let (loss, c) = available_projection(150, 10, true)?;
+        if portfolio {
+            let mut monitor = StockTargetsWatch::recover(&bytes, &context)?;
+            assert!(monitor.latest().is_none());
+            assert!(!monitor.current_goal_proven());
+            assert!(
+                monitor
+                    .originals()
+                    .iter()
+                    .all(|row| row.quantity_policy() == available)
+            );
+            assert!(
+                !monitor
+                    .sample(&loss, accepted(&loss), &c)?
+                    .current_goal_proven
+            );
+            assert_eq!(monitor.achieved_at(), Some(GameTick(140)));
+        } else {
+            let mut monitor = StockTargetWatch::recover(&bytes, &context)?;
+            assert!(monitor.latest().is_none());
+            assert!(!monitor.current_goal_proven());
+            assert_eq!(monitor.original().quantity_policy(), available);
+            assert!(
+                !monitor
+                    .sample(&loss, accepted(&loss), &c)?
+                    .current_goal_proven
+            );
+            assert_eq!(monitor.achieved_at(), Some(GameTick(140)));
+        }
+    }
+    Ok(())
 }
 
 fn fixture(

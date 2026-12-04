@@ -1,6 +1,6 @@
 //! Bounded presentation of one original no-work stock goal. A retained sizing
 //! census cannot stand in for a source-qualified temporal sample.
-use super::{bounded, compact_anchor, digest};
+use super::{bounded, compact_anchor, digest, stock_inventory_semantics};
 use serde_json::{Value, json};
 
 #[path = "live_production_presentation_stock_targets_watch.rs"]
@@ -41,6 +41,7 @@ fn optional_u64(value: &Value) -> Option<Option<u64>> {
 fn identity(view: &Value) -> Option<()> {
     let goal = &view["no_work_stock_goal"];
     let original = &view["stock_target"];
+    let policy = stock_inventory_semantics(original)?;
     let target = goal["target_stack_units"].as_u64()?;
     let interval = goal["poll_interval_ticks"].as_u64()?;
     let required = goal["stable_samples_required"].as_u64()?;
@@ -98,7 +99,8 @@ fn identity(view: &Value) -> Option<()> {
         && goal["sample_history_durable"] == false
         && goal["recovery_restores_current_proof"] == false
         && goal["production_attribution"] == "unknown"
-        && goal["inventory_semantics"] == "all_observed_type_stack_units";
+        && stock_inventory_semantics(goal) == Some(policy)
+        && (policy != "available_furniture" || recipe_type != "DOOR");
     valid.then_some(())
 }
 
@@ -261,7 +263,7 @@ pub(crate) fn summary(view: &Value, anchor: Option<&Value>, allow_current: bool)
         "labor_assignment_planned":false,
         "continuous_maintenance":false,
         "production_attribution":"unknown",
-        "inventory_semantics":"all_observed_type_stack_units",
+        "inventory_semantics":stock_inventory_semantics(goal),
         "sample_history_durable":false,
         "recovery_restores_current_proof":false,
     })
@@ -392,6 +394,43 @@ pub(crate) mod tests {
         );
         assert!(!overflow);
         Ok(serde_json::from_str(&raw)?)
+    }
+
+    #[test]
+    fn available_stock_watch_preserves_policy_and_rejects_mixed_count_proofs()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let (anchor, mut view) = fixture();
+        view["stock_target"]["inventory_semantics"] = json!("available_furniture");
+        view["no_work_stock_goal"]["inventory_semantics"] = json!("available_furniture");
+        let output = render(anchor, &view, true, "control", false)?;
+        assert_eq!(output["original_goal_proven"], true);
+        assert_eq!(
+            output["no_work_stock_goal"]["inventory_semantics"],
+            "available_furniture"
+        );
+        let retained = compact(&compact(&view));
+        assert_eq!(
+            retained["no_work_stock_goal"]["inventory_semantics"],
+            "available_furniture"
+        );
+        assert!(retained["no_work_stock_goal"]["sample"].is_null());
+        for field in ["stock_target", "no_work_stock_goal"] {
+            let mut mixed = view.clone();
+            mixed[field]["inventory_semantics"] = json!("all_observed_type_stack_units");
+            assert_eq!(
+                render(anchor, &mixed, true, "control", false)?["original_goal_proven"],
+                false
+            );
+        }
+        for field in ["stock_target", "no_work_stock_goal"] {
+            view[field]["recipe"] = json!("wooden_door");
+            view[field]["item_type"] = json!("DOOR");
+        }
+        assert_eq!(
+            render(anchor, &view, true, "control", false)?["original_goal_proven"],
+            false
+        );
+        Ok(())
     }
 
     #[test]

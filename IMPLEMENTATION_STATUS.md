@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Use available furniture in MCP stock and project goals
+
+The combined native consumer and fixed resource projects now accept
+`quantity_policy="available_furniture"` for BED/CHAIR/TABLE supply. Exact source
+qualification, both labor paths, originally met minima, no-work watches,
+continuation, recovery and agent recommendations preserve the policy. Legacy
+defaults remain unchanged. See [implementation and validation
+scope](IMPLEMENTATION_STATUS.d/2026-12-03-available-furniture-stock-mcp.md).
+
 ## Unreleased — Rank complete connected-room sites by excavation cost
 
 Opt-in `site_connected_room/2` compares the complete bounded domain using full
