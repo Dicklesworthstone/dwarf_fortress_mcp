@@ -78,6 +78,46 @@ fn observed_mining_basis_offers_bounded_discovery_and_exact_continuation()
     );
     Ok(())
 }
+
+#[test]
+fn ranked_mining_guidance_preserves_the_complete_source_bound_next_query()
+-> Result<(), serde_json::Error> {
+    let mut view = source();
+    for key in [
+        "review",
+        "original_plan",
+        "native_state",
+        "native_phase",
+        "recovery",
+    ] {
+        view[key] = Value::Null;
+    }
+    view["native_needs_query"] = json!(false);
+    let continuation = json!({"mode":"mine_candidates","selection":"shortest_approach",
+        "expected_observation":"a".repeat(64),"expected_selection":"b".repeat(64),
+        "approach_from":[2,4,5],"width":2,"height":2,"rank_offset":16,"limit":16,"max_origins":4096});
+    view["observation"] = json!({"kind":"mine_candidates","schema":"dfmcp.mining-candidates/2",
+        "seal":"a".repeat(64),"next_query":continuation,"candidates":[],
+        "complete":false,"entire_domain_examined":true});
+    let packet = run("fortress.query", view.clone(), None, false)?;
+    let next = &packet["agent_turn"]["recommendations"][0];
+    let query: Value = serde_json::from_str(next["arguments"]["query"].as_str().unwrap_or(""))?;
+    assert_eq!(query, continuation);
+    assert_eq!(next["requires_confirmation"], false);
+    assert_eq!(
+        packet["agent_turn"]["coverage"]["continuation"],
+        continuation
+    );
+    assert!(next.to_string().contains("complete observed domain"));
+    let failed = run("fortress.query", json!({"ok":false}), Some(view), false)?;
+    assert!(
+        failed["agent_turn"]["recommendations"][0]["arguments"]
+            .get("query")
+            .is_none()
+    );
+    assert!(failed["agent_turn"]["coverage"]["continuation"].is_null());
+    Ok(())
+}
 #[test]
 fn current_exact_preparation_recommends_separately_confirmed_paired_seal()
 -> Result<(), serde_json::Error> {

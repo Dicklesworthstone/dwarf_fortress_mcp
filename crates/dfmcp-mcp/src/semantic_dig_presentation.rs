@@ -338,7 +338,11 @@ fn render(
             && view["observation"]["next_query"].is_object()
         {
             recommendations.push(next("continue_mining_discovery", "fortress.query",
-                "Continue the bounded search at the exact retained observation; a partial empty page does not establish absence in the remaining domain.",
+                if view["observation"]["schema"] == "dfmcp.mining-candidates/2" {
+                    "Inspect the next globally ranked candidates with the exact selection witness; the complete observed domain has already been compared."
+                } else {
+                    "Continue the bounded search at the exact retained observation; a partial empty page does not establish absence in the remaining domain."
+                },
                 false, json!({"session_id":session.map(|s|s.to_string()),
                     "query":view["observation"]["next_query"].to_string()})));
         }

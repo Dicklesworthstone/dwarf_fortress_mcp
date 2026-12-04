@@ -31,6 +31,29 @@
         "approach_from": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 0, "maximum": 32767}},
         "max_origins": {"type": "integer", "minimum": 1, "maximum": 4096, "default": 256}
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "selection", "expected_observation", "width", "height", "approach_from"],
+      "properties": {
+        "mode": {"const": "mine_candidates"},
+        "selection": {"const": "shortest_approach"},
+        "expected_observation": {"$ref": "#/$defs/seal"},
+        "expected_selection": {"$ref": "#/$defs/seal"},
+        "width": {"type": "integer", "minimum": 1, "maximum": 8},
+        "height": {"type": "integer", "minimum": 1, "maximum": 8},
+        "rank_offset": {"type": "integer", "minimum": 0, "maximum": 4096, "default": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 32, "default": 16},
+        "approach_from": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 0, "maximum": 32767}},
+        "max_origins": {"type": "integer", "minimum": 1, "maximum": 4096, "default": 256}
+      },
+      "if": {
+        "required": ["rank_offset"],
+        "properties": {"rank_offset": {"minimum": 1}}
+      },
+      "then": {"required": ["expected_selection"]},
+      "else": {"not": {"required": ["expected_selection"]}}
     }
   ]
 }

@@ -1,5 +1,18 @@
 # Implementation Status
 
+## Unreleased — Choose shortest mining approaches through MCP
+
+The existing Mine candidate query now accepts `selection="shortest_approach"`
+and returns complete-domain distance-ranked pages with distinct `rank_offset`
+semantics. Continuations bind the exact source, observation, session, root,
+geometry, page budget and operator policy. Ranked candidates still enter the
+ordinary fresh Mine plan and confirmed commit. All 101 exact-source runtime,
+parser and presentation component tests pass, alongside the adapter's 19
+actual-workspace tests and four schema groups. Full MCP executable compilation
+was killed in pinned asupersync; repository verification reached missing `br`.
+No full transport, native, live or admission qualification is claimed. See
+[implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-04-ranked-mining-mcp.md).
+
 ## Unreleased — Rank complete observed mining domains in Rust
 
 The mining adapter now selects globally ranked candidate pages by observed

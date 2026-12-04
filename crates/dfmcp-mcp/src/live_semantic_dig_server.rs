@@ -6,7 +6,7 @@ use crate::semantic_dig_runtime::{
     Config, DEFAULT_BYTES, DEFAULT_CLOCK_BYTES, MAX_BYTES, MAX_GAME_TICKS, MAX_OUTPUT_TOKENS,
     MAX_WALL_MILLIS, Mode, NativeRuntime, Request, View, clock::RunRequest, digest,
 };
-use dfmcp_adapter::semantic_dig::discovery::DiscoveryRequest;
+use dfmcp_adapter::semantic_dig::discovery::{DiscoveryRequest, RankedDiscoveryRequest};
 use dfmcp_core::{
     DfmcpError, Digest32, ErrorCode, OperationContext, RequestId, Result, SessionId, WorkBudget,
 };
@@ -54,6 +54,12 @@ enum Action {
         request: DiscoveryRequest,
         approach_from: Option<[u32; 3]>,
     },
+    RankedMineCandidates {
+        seal: Digest32,
+        request: RankedDiscoveryRequest,
+        approach_from: [u32; 3],
+        expected_selection: Option<Digest32>,
+    },
     Plan(Request),
     PlanRun(RunRequest),
     CommitRun {
@@ -97,7 +103,19 @@ impl Action {
                 offset,
                 limit,
             } => runtime.tiles_page(seal, offset, limit, c),
-            Self::MineCandidates { seal, request, approach_from } => runtime.mine_candidates(seal, request, approach_from, c),
+            Self::MineCandidates {
+                seal,
+                request,
+                approach_from,
+            } => runtime.mine_candidates(seal, request, approach_from, c),
+            Self::RankedMineCandidates {
+                seal,
+                request,
+                approach_from,
+                expected_selection,
+            } => {
+                runtime.ranked_mine_candidates(seal, request, approach_from, expected_selection, c)
+            }
             Self::Plan(request) => runtime.plan(request, c),
             Self::PlanRun(request) => runtime.prepare_run(request, c),
             Self::CommitRun { seal, confirmed } => runtime.commit_run(seal, confirmed, c),
@@ -537,7 +555,7 @@ pub fn fortress_observe(session_id: String) -> String {
 
 #[tool(
     name = "fortress.query",
-    description = "Inspect original plan, paired review, designation certainty, historical achievement and the last anchored excavation sample. Closed mode=tiles pages retained terrain. Closed mode=mine_candidates takes expected_observation, width/height1..8 and optional offset, limit1..32, max_origins1..4096 to find observed wall rectangles inside operator scope and outside protected shared blocks. Optional approach_from=[x,y,z] filters candidates to those with an observed route to a side-adjacent stance. Candidates require ordinary Mine planning and fresh native eligibility checks. No native calls or game effects."
+    description = "Inspect original plan, paired review, designation certainty, historical achievement and the last anchored excavation sample. Closed mode=tiles pages retained terrain. Closed mode=mine_candidates takes expected_observation, width/height1..8 and optional offset, limit1..32, max_origins1..4096 to find observed wall rectangles inside operator scope and outside protected shared blocks. Optional approach_from=[x,y,z] filters candidates by observed routes. Add selection=shortest_approach to rank the complete bounded domain by route steps then z/y/x; this requires approach_from and uses rank_offset instead of offset. Follow next_query with its expected_selection pin for ranked continuations. Candidates require ordinary Mine planning and fresh native eligibility checks. No native calls or game effects."
 )]
 pub fn fortress_query(session_id: String, query: Option<String>) -> String {
     with_session(session_id, "fortress.query", None, || {
@@ -557,20 +575,44 @@ enum TerrainQuery {
         expected_observation: String,
         width: u32,
         height: u32,
-        #[serde(default)]
-        offset: usize,
+        #[serde(default, deserialize_with = "present_value")]
+        offset: Option<usize>,
         #[serde(default = "candidate_limit")]
         limit: usize,
         #[serde(default = "candidate_scan")]
         max_origins: usize,
         #[serde(default, deserialize_with = "approach_root")]
         approach_from: Option<[u32; 3]>,
+        #[serde(default, deserialize_with = "present_value")]
+        selection: Option<CandidateSelection>,
+        #[serde(default, deserialize_with = "present_value")]
+        rank_offset: Option<usize>,
+        #[serde(default, deserialize_with = "present_value")]
+        expected_selection: Option<String>,
     },
 }
-fn approach_root<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Option<[u32; 3]>, D::Error> {
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum CandidateSelection {
+    ShortestApproach,
+}
+
+// Omission is distinct from an explicit null throughout the closed query.
+fn present_value<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+fn approach_root<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<[u32; 3]>, D::Error> {
     let point = <[u32; 3]>::deserialize(deserializer)?;
     if point.iter().any(|&n| n > 32767) {
-        return Err(serde::de::Error::custom("approach coordinate exceeds 32767"));
+        return Err(serde::de::Error::custom(
+            "approach coordinate exceeds 32767",
+        ));
     }
     Ok(Some(point))
 }
@@ -620,11 +662,54 @@ fn query_action(raw: Option<&str>) -> Result<Action> {
             limit,
             max_origins,
             approach_from,
+            selection,
+            rank_offset,
+            expected_selection,
         } => {
+            if let Some(CandidateSelection::ShortestApproach) = selection {
+                if offset.is_some() {
+                    return Err(error(
+                        ErrorCode::InvalidRequest,
+                        "ranked mining uses rank_offset, never an origin offset",
+                    ));
+                }
+                let request = RankedDiscoveryRequest {
+                    width,
+                    height,
+                    rank_offset: rank_offset.map_or(0, |value| value),
+                    limit,
+                    max_origins,
+                };
+                request.validate()?;
+                let approach_from = approach_from.ok_or_else(|| {
+                    error(
+                        ErrorCode::InvalidRequest,
+                        "shortest mining selection requires approach_from",
+                    )
+                })?;
+                if (request.rank_offset > 0) != expected_selection.is_some() {
+                    return Err(error(
+                        ErrorCode::InvalidRequest,
+                        "ranked continuation requires expected_selection exactly when rank_offset is nonzero",
+                    ));
+                }
+                return Ok(Action::RankedMineCandidates {
+                    seal: digest(&expected_observation)?,
+                    request,
+                    approach_from,
+                    expected_selection: expected_selection.as_deref().map(digest).transpose()?,
+                });
+            }
+            if rank_offset.is_some() || expected_selection.is_some() {
+                return Err(error(
+                    ErrorCode::InvalidRequest,
+                    "rank_offset and expected_selection require shortest_approach selection",
+                ));
+            }
             let request = DiscoveryRequest {
                 width,
                 height,
-                offset,
+                offset: offset.map_or(0, |value| value),
                 limit,
                 max_origins,
             };
@@ -929,9 +1014,17 @@ mod tests {
         routed["approach_from"] = json!([4, 5, 6]);
         assert!(matches!(
             query_action(Some(&routed.to_string()))?,
-            Action::MineCandidates { approach_from: Some([4, 5, 6]), .. }
+            Action::MineCandidates {
+                approach_from: Some([4, 5, 6]),
+                ..
+            }
         ));
-        for bad in [json!(null), json!([1,2]), json!([1,2,32768]), json!([1,2,-1])] {
+        for bad in [
+            json!(null),
+            json!([1, 2]),
+            json!([1, 2, 32768]),
+            json!([1, 2, -1]),
+        ] {
             routed["approach_from"] = bad;
             assert!(query_action(Some(&routed.to_string())).is_err());
         }
@@ -960,6 +1053,105 @@ mod tests {
             "{{\"mode\":\"mine_candidates\",\"expected_observation\":\"{seal}\",\"width\":2,\"width\":3,\"height\":2}}"
         );
         assert!(query_action(Some(&duplicate)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn shortest_mining_intake_separates_rank_pages_from_origin_pages() -> Result<()> {
+        let seal = Digest32::of_bytes(b"ranked source").to_hex();
+        let query = json!({"mode":"mine_candidates","selection":"shortest_approach",
+            "expected_observation":seal,"width":2,"height":2,"approach_from":[4,5,6]});
+        let first = query_action(Some(&query.to_string()))?;
+        assert!(matches!(
+            first,
+            Action::RankedMineCandidates {
+                request: RankedDiscoveryRequest {
+                    width: 2,
+                    height: 2,
+                    rank_offset: 0,
+                    limit: 16,
+                    max_origins: 256
+                },
+                approach_from: [4, 5, 6],
+                expected_selection: None,
+                ..
+            }
+        ));
+        assert!(!first.may_designate());
+        assert!(!first.may_control_clock());
+        let mut next = query.clone();
+        next["rank_offset"] = json!(16);
+        next["expected_selection"] = json!(Digest32::of_bytes(b"exact ranking").to_hex());
+        assert!(matches!(
+            query_action(Some(&next.to_string()))?,
+            Action::RankedMineCandidates {
+                request: RankedDiscoveryRequest {
+                    rank_offset: 16,
+                    ..
+                },
+                expected_selection: Some(_),
+                ..
+            }
+        ));
+        for field in ["rank_offset", "expected_selection"] {
+            let mut changed = next.clone();
+            changed
+                .as_object_mut()
+                .ok_or_else(|| error(ErrorCode::InternalInvariantViolation, "query fixture"))?
+                .remove(field);
+            assert!(query_action(Some(&changed.to_string())).is_err(), "{field}");
+        }
+        for (field, value) in [
+            ("offset", json!(0)),
+            ("rank_offset", json!(4097)),
+            ("rank_offset", json!(1.0)),
+            ("rank_offset", Value::Null),
+            ("expected_selection", json!("0".repeat(64))),
+            ("expected_selection", json!("A".repeat(64))),
+            ("expected_selection", Value::Null),
+            ("selection", json!("first")),
+            ("selection", Value::Null),
+            ("approach_from", Value::Null),
+            ("max_origins", json!(4097)),
+            ("limit", json!(33)),
+        ] {
+            let mut changed = next.clone();
+            changed[field] = value;
+            assert!(query_action(Some(&changed.to_string())).is_err(), "{field}");
+        }
+        let mut no_root = query.clone();
+        no_root
+            .as_object_mut()
+            .ok_or_else(|| error(ErrorCode::InternalInvariantViolation, "query fixture"))?
+            .remove("approach_from");
+        assert!(query_action(Some(&no_root.to_string())).is_err());
+        let mut first_with_pin = query.clone();
+        first_with_pin["expected_selection"] = next["expected_selection"].clone();
+        assert!(query_action(Some(&first_with_pin.to_string())).is_err());
+        let mut legacy = query.clone();
+        legacy
+            .as_object_mut()
+            .ok_or_else(|| error(ErrorCode::InternalInvariantViolation, "query fixture"))?
+            .remove("selection");
+        for (key, value) in [
+            ("rank_offset", json!(0)),
+            ("expected_selection", next["expected_selection"].clone()),
+        ] {
+            let mut changed = legacy.clone();
+            changed[key] = value;
+            assert!(query_action(Some(&changed.to_string())).is_err(), "{key}");
+        }
+        for field in [
+            "selection",
+            "rank_offset",
+            "expected_selection",
+            "approach_from",
+        ] {
+            let duplicate =
+                next.to_string()
+                    .replacen('{', &format!("{{\"{field}\":{},", next[field]), 1);
+            assert!(query_action(Some(&duplicate)).is_err(), "duplicate {field}");
+        }
         Ok(())
     }
 

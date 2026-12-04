@@ -80,7 +80,8 @@ fn field32(out: &mut Vec<u8>, raw: &[u8]) -> Result<()> {
     out.extend_from_slice(raw);
     Ok(())
 }
-/// Re-key exact native golden effects without changing their native readback.
+/// Encode the same native effect contract for the selected fixture capture.
+/// The original all-wall golden capture retains identical bytes and readback.
 pub fn native_record(plan: &DigPlan, phase: DigPhase) -> Result<DigEffect> {
     let name = match phase {
         DigPhase::Prepared | DigPhase::Unknown => "prepared",
@@ -88,7 +89,63 @@ pub fn native_record(plan: &DigPlan, phase: DigPhase) -> Result<DigEffect> {
         DigPhase::Refused => "cancelled",
     };
     let mut raw = golden(name)?;
+    let before = plan.before();
+    for (offset, value) in [
+        (8, before.generation()),
+        (16, before.sequence()),
+        (24, before.tick()),
+    ] {
+        raw[offset..offset + 8].copy_from_slice(&value.to_be_bytes());
+    }
+    for (index, value) in before.region().coordinates().into_iter().enumerate() {
+        raw[32 + index * 4..36 + index * 4].copy_from_slice(&value.to_be_bytes());
+    }
+    raw[52] = u8::from(plan.allow_hidden_neighbors());
+    raw[53..85].copy_from_slice(before.witness().as_bytes());
+    raw[85..117].copy_from_slice(plan.digest().as_bytes());
     raw[117..133].copy_from_slice(plan.token());
+    if phase == DigPhase::Designated {
+        let mut after = before.canonical_bytes().to_vec();
+        let sequence = before
+            .sequence()
+            .checked_add(1)
+            .ok_or_else(|| invalid("fixture sequence"))?;
+        after[16..24].copy_from_slice(&sequence.to_be_bytes());
+        let cell_bytes: usize = before
+            .tiles()
+            .map(|(_, tile)| {
+                if matches!(tile, DigTile::Visible(_)) {
+                    32
+                } else {
+                    1
+                }
+            })
+            .sum();
+        let mut offset = after
+            .len()
+            .checked_sub(cell_bytes)
+            .ok_or_else(|| invalid("fixture capture extent"))?;
+        let [x, y, z, width, height] = before.region().coordinates();
+        let writes = before.region().write_area();
+        for (position, tile) in before.tiles() {
+            if matches!(tile, DigTile::Visible(_)) {
+                let [px, py, pz] = position;
+                if pz == z && (x..x + width).contains(&px) && (y..y + height).contains(&py) {
+                    after[offset + 13..offset + 17].copy_from_slice(&4000u32.to_be_bytes());
+                    after[offset + 29] = 1;
+                }
+                if writes.contains(MapCoord::new(px as i32, py as i32, pz as i32)) {
+                    after[offset + 17..offset + 21].fill(0);
+                    after[offset + 31] |= 16;
+                }
+                offset += 32;
+            } else {
+                offset += 1;
+            }
+        }
+        raw[136..140].copy_from_slice(&before.region().target_count().to_be_bytes());
+        raw[140..172].copy_from_slice(Digest32::of_bytes(&after).as_bytes());
+    }
     raw.truncate(204);
     field16(&mut raw, plan.key().as_bytes())?;
     if phase == DigPhase::Unknown {

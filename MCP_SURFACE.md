@@ -174,6 +174,14 @@ custody survives errors and restart; unknown dispatch never permits another
 unpause. This remains an explicitly unadmitted development profile. See the
 [clock configuration and recovery guide](docs/SEMANTIC_DIG_CLOCK.md).
 
+Its `fortress.query` mode `mine_candidates` also accepts explicit
+`selection="shortest_approach"` with `approach_from` to compare the complete
+bounded retained origin domain by route steps, then z/y/x. Ranked pages use
+`rank_offset` and a source/session/policy-bound `expected_selection` continuation;
+ordinary requests retain origin paging. Every ranked page rechecks the entire
+domain before publication, and no discovery query calls native RPC or prepares
+a designation. See [ranked mining discovery](docs/SEMANTIC_DIG_DEVELOPMENT.md#compare-all-observed-mining-approaches).
+
 The dedicated `dfmcp-live-semantic-work-orders-dev-server` uses the same eleven
 names for [original native furniture-order goals](docs/SEMANTIC_WORK_ORDER_MCP.md).
 Its closed `plan` request compiles one finite order under an exact canonical

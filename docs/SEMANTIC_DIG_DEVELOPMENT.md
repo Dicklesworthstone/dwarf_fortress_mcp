@@ -239,6 +239,91 @@ Pending dry Mine walls may qualify for advancement while remaining unproven
 excavation. Without this optional clock, advancement remains external.
 `fortress.checkpoint` and `fortress.restore` return explicit capability denials.
 
+## Compare all observed mining approaches
+
+The same `fortress.query` mode can return globally distance-ranked candidates
+within its complete retained observation. Add `selection="shortest_approach"`
+and an explicit observed staging tile:
+
+```json
+{
+  "mode": "mine_candidates",
+  "selection": "shortest_approach",
+  "expected_observation": "EXACT_64_CHARACTER_LOWERCASE_OBSERVATION_SEAL",
+  "width": 2,
+  "height": 2,
+  "approach_from": [2, 4, 5],
+  "rank_offset": 0,
+  "limit": 16,
+  "max_origins": 4096
+}
+```
+
+The result uses `dfmcp.mining-candidates/2` and orders eligible targets by
+`(approach_steps, target_z, target_y, target_x)`. It reuses the exact observed
+floor/stair model and every ordinary candidate restriction above. Distances
+include observed detours and complementary stairs; geometric proximity cannot
+replace a route. The source is the immutable retained spatial capture, so this
+query acquires no native observation, creates no original, and prepares no
+designation. Returned targets feed the same ordinary fresh Mine Plan and
+separate review/Commit sequence.
+
+Every ranked call admits and examines **all** possible halo-fitting origins,
+even after finding a zero-step candidate. The entire origin count must fit
+`max_origins` (1..4096), and the complete source, route and selection work must
+fit the caller's entity, logical-byte and shrinking wall allowances. Insufficient
+coverage is refused before job collection or route construction; no partial
+minimum is published. Root, eligibility, source, authority or cancellation
+failure discards the complete result. A narrower source requires a new
+operator-scoped observation; tool arguments cannot substitute a scope or
+protected-area policy.
+
+The adapter builds one bounded route flood and retains only the best
+`rank_offset + limit` candidates, up to 4096. It does not construct or retain a
+separate full path for every candidate. Deterministic heap selection and a
+bounded final page preserve complete comparison without an unbounded result
+collection.
+
+| Field | Ranked meaning |
+|---|---|
+| `rank_offset` | Zero-based offset in the complete **eligible ranking**, distinct from legacy origin `offset`. |
+| `examined_origins`, `total_origins` | Equal complete-domain scan counts on every successful page. |
+| `eligible_targets` | Complete count after native-observation, operator-scope, protected-block, job and modeled-route restrictions. |
+| `candidates[].rank` | Absolute position in the complete `(steps,z,y,x)` ordering. |
+| `complete` | This candidate page reaches the end of the eligible ranking. |
+| `entire_domain_examined` | Always true for a successful ranked call, including pages that return only some eligible candidates. |
+| `selection.minimum_included` | True only for a nonempty page starting at rank zero. |
+| `selection.scan_witness` | Commitment to the full domain, operator scope/protected policy, model/root/geometry and every origin's first blocker or eligible stance/distance. |
+| `selection.witness` | Continuation identity additionally binding the inspecting session, exact observation seal/native source, page size and maximum-origin allowance. |
+| `next_query` | Complete next ranked request, including the unchanged source and selection witness. |
+
+Follow `next_query` exactly. Ranked requests reject the legacy `offset` field;
+ordinary origin requests reject `rank_offset` and `expected_selection`.
+`expected_selection` is required precisely when `rank_offset` is nonzero and
+must be omitted for the first page. Each continuation recomputes the entire
+ranking and checks its exact pin. Changed staging, dimensions, page size,
+origin allowance, operator policy, source or session refuses instead of joining
+different rankings. The operator policy remains bound even when a changed
+protected cuboid does not intersect this observation. Native source changes
+remain bound even when the winning target and all route distances stay equal.
+
+An offset equal to `eligible_targets` yields an empty terminal page; an offset
+above that total is invalid. A complete first page with zero eligible targets
+has `minimum_included=false`. It establishes no candidate under this observed
+model and policy, with global game unreachability and absence outside the source
+still unproved. The route model does not establish dwarf-specific pathfinding,
+continuous route stability, native mining eligibility, structural safety or
+excavation completion.
+
+The selection identity hashes domain `dfmcp-mining-ranked-query/1` plus NUL,
+the versioned algorithm name plus NUL, the session ID as big-endian u128,
+the exact 32-byte observation seal/source/scan digests, the three root u32s,
+width and height u32s, and limit/max-origins u64s, all big endian. Rank offset
+is deliberately excluded so all pages share one selection identity. The
+adapter's complete origin-outcome hash chain is also independent of page size
+and offset. These hashes establish exact evidence identity; they grant no
+authority and do not authenticate an external source.
+
 ## Exact restart and uncertainty
 
 For reopening, set `initialize=false`, supply the exact top-level `journal_id`,

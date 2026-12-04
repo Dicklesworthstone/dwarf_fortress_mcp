@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Discover shortest mining approaches through MCP
+
+Expose complete-domain mining ranking through the existing semantic Mine query,
+with source- and policy-bound ranked continuations, explicit complete-scan
+coverage and exact agent next steps. Preserve legacy origin-order queries and
+ordinary fresh native planning and confirmation. See
+[the functional increment](CHANGELOG.d/2026-12-04-ranked-mining-mcp.md).
+
 ## Unreleased — Rank observed mining targets by route distance
 
 Add a complete-domain Rust mining selector with deterministic shortest-approach

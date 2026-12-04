@@ -139,6 +139,8 @@ struct Host {
     original_archive_ack_lost: Rc<Cell<bool>>,
     recovery: Option<Recovery>,
     policy: Rc<Cell<bool>>,
+    discovery_override:
+        Rc<RefCell<Option<dfmcp_adapter::semantic_dig::discovery::DiscoveryPolicy>>>,
     open_calls: Rc<Cell<usize>>,
     evidence_cost: Rc<Cell<u64>>,
     evidence_opens: Rc<Cell<usize>>,
@@ -166,6 +168,7 @@ impl Host {
             original_archive_ack_lost: Rc::new(Cell::new(false)),
             recovery: None,
             policy: Rc::new(Cell::new(true)),
+            discovery_override: Rc::new(RefCell::new(None)),
             open_calls: Rc::new(Cell::new(0)),
             evidence_cost: Rc::new(Cell::new(NATIVE_EVIDENCE_BYTES)),
             evidence_opens: Rc::new(Cell::new(0)),
@@ -349,6 +352,9 @@ impl Shell for Host {
     ) -> Result<dfmcp_adapter::semantic_dig::discovery::DiscoveryPolicy> {
         if !self.policy.get() {
             return Err(denied("test discovery scope revoked"));
+        }
+        if let Some(policy) = self.discovery_override.borrow().as_ref() {
+            return Ok(policy.clone());
         }
         Ok(dfmcp_adapter::semantic_dig::discovery::DiscoveryPolicy {
             scope: self.binding.scope(),
