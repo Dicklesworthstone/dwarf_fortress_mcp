@@ -88,6 +88,8 @@ def search(client, domain, target_width=2, target_height=2, levels=1,
             dig.require(domain['x'] + domain['width'] < sx and domain['y'] + domain['height'] < sy
                         and domain['z'] + levels < sz, 'requested search halo exceeds the observed map')
         dig.require(current == source, 'fortress or clock changed during target discovery')
+        if approach is not None:
+            approach.verify_observation(reply)
         survey = dig.survey_result(reply, target_width, target_height)
         windows += 1
         origins += survey['origins_examined']
@@ -105,6 +107,8 @@ def search(client, domain, target_width=2, target_height=2, levels=1,
         if target is not None:
             exact = client.observe(target)
             dig.require(_source(exact) == source, 'fortress or clock changed before target review')
+            if approach is not None:
+                approach.verify_observation(exact)
             obs = exact['observation']
             _verify_target(reply['observation'], obs, target)
             result.update(status='target_found', target=target, selected_window=index,

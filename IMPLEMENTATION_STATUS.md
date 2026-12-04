@@ -1,5 +1,17 @@
 # Implementation Status
 
+## Unreleased — Require consistent native mining observations
+
+Mining approach discovery now checks every cell shared by its Map and Dig
+captures, including empty discovery windows and the exact selected target.
+Conflicting visibility, terrain, designation, temperatures or shared hazard
+facts refuse the complete request. Profile-specific occupancy and generation
+semantics remain distinct. All 47 focused Python tests pass, including eight
+new regressions and actual fragmented TCP/child-CLI refusal. The original
+counterexample failed before the fix. Native protocols and valid result shapes
+remain unchanged; native/live and full Rust/MCP qualification remain open. See
+[implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-03-mining-source-consistency.md).
+
 ## Unreleased — Use available furniture in MCP stock and project goals
 
 The combined native consumer and fixed resource projects now accept

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Reject contradictory mining source observations
+
+Join every overlapping Map/1.5 and Dig/1.16 cell before publishing a mining
+approach or a successful empty search. Re-decode retained Dig bytes, require
+shared facts to agree and preserve each profile's independent fields. Checks
+cover discovery windows, halos and the exact selected-target reread under the
+original request budget. See
+[the functional increment](CHANGELOG.d/2026-12-03-mining-source-consistency.md).
+
 ## Unreleased — Pursue available-furniture stock through MCP
 
 Connect the qualified availability policy to scalar and portfolio stock

@@ -48,12 +48,28 @@ def terrain_map(*, tick=100, changes=None, generation=91):
     return native.decode_capture(raw, replace(MAP_MANIFEST, generation=generation), region)
 
 
+def changed_dig_cells(reply, changes):
+    """Independently encode changed cells, retaining the exact native halo layout."""
+    names = ('tiletype', 'designation_other', 'occupancy', 'priority', 'cooldown',
+             'block_other', 'temperature1', 'temperature2', 'dig', 'hazards', 'flags')
+    observed = reply['observation']
+    raw = bytearray(reply['raw'][:observed['cells'][0]['offset']])
+    for original in observed['cells']:
+        cell = {**original, **changes.get(tuple(original['coordinate']), {})}
+        raw.append(cell['presence'])
+        if cell['presence'] == 2:
+            raw.extend(struct.pack('>IIIIIIHHBBB', *(cell[name] for name in names)))
+    value = bytes(raw)
+    return {**reply, 'raw': value, 'observation': dig.observation(value, observed['region'])}
+
+
 class Ports:
     def __init__(self, before=None, after=None):
         self.captures = [before or terrain_map(), after or before or terrain_map()]
         self.game = Terrain(walls_in(FIRST) | walls_in(TARGET))
         self.events = []
         self.on_map = None
+        self.on_dig = None
 
     def map(self, authority, region, budget):
         outer = self
@@ -98,18 +114,20 @@ class Ports:
 
             def observe(self, selected):
                 self.remaining()
-                return outer.game.observe(selected)
+                result = outer.game.observe(selected)
+                return result if outer.on_dig is None else outer.on_dig(result)
 
         return Port()
 
 
 class JoinedPeer(Peer):
     """Three sequential connections on one endpoint; only two read profiles."""
-    def __init__(self, after=None):
+    def __init__(self, after=None, *, transform=None, connections=3):
         self.maps = [terrain_map(), after or terrain_map()]
         self.terrain = Terrain(walls_in(FIRST) | walls_in(TARGET))
         self.calls = []
-        super().__init__(None, connections=3)
+        self.transform = transform
+        super().__init__(None, connections=connections)
 
     def serve_one(self):
         try:
@@ -155,7 +173,10 @@ class JoinedPeer(Peer):
                     elif operation == 'ReadDesignation':
                         assert set(fields) == set(range(1, 10))
                         region = dict(zip(dig.REGION_KEYS, (fields[i] for i in range(5, 10))))
-                        response[9] = self.terrain.observe(region)['raw']
+                        reply = self.terrain.observe(region)
+                        if self.transform is not None:
+                            reply = self.transform(reply)
+                        response[9] = reply['raw']
                     else:
                         assert set(fields) == {1, 2, 3, 4}
                     self.response(response)
@@ -189,6 +210,122 @@ class ApproachWorkflowTests(unittest.TestCase):
         self.assertFalse(result['atomic_snapshot_proven'])
         self.assertEqual(ports.events, ['map_open', 'map_closed', 'dig_open', 'dig_closed',
                                        'map_open', 'map_closed'])
+
+    def test_conflicting_map_and_dig_temperatures_refuse_before_selection(self):
+        ports = Ports()
+        ports.game.changed_temperatures[TARGET['x'], TARGET['y'], TARGET['z']] = 10016
+        with patch.dict(os.environ, environment(), clear=True), self.assertRaises(dig.Rejected):
+            self.execute(ports)
+        self.assertEqual(ports.events, ['map_open', 'map_closed', 'dig_open', 'dig_closed'])
+
+    def test_every_shared_field_is_joined_even_before_an_empty_page(self):
+        # This cell is only halo for the native window, inside the Map region.
+        # Its contradiction must refuse even when no target in the window passes.
+        point = (18, 10, 2)
+        variants = ({'presence': 0}, {'presence': 1}, {'tiletype': 2}, {'dig': 1},
+                    {'temperature1': 10016}, {'temperature2': 10016},
+                    {'hazards': 1}, {'hazards': 8}, {'flags': 1})
+        for change in variants:
+            ports = Ports()
+            ports.game.walls.clear()
+            ports.on_dig = lambda reply, change=change: changed_dig_cells(reply, {point: change})
+            with self.subTest(change=change), patch.dict(os.environ, environment(), clear=True), \
+                    self.assertRaises(dig.Rejected):
+                self.execute(ports, max_windows=1)
+            self.assertEqual(len(ports.game.calls), 1)
+            self.assertEqual(ports.events, ['map_open', 'map_closed', 'dig_open', 'dig_closed'])
+
+    def test_map_building_and_unit_occupancy_cannot_disappear_in_dig(self):
+        for field, value in ((6, 1), (7, 1), (7, 2)):
+            attributes = [1, 3, 0, 0, 0, 0, 0, 0, 1, 10015, 10015]
+            attributes[field] = value
+            ports = Ports(before=terrain_map(changes={8: tuple(attributes)}))
+            with self.subTest(field=field, value=value), \
+                    patch.dict(os.environ, environment(), clear=True), \
+                    self.assertRaises(dig.Rejected):
+                self.execute(ports)
+            self.assertEqual(len(ports.game.calls), 1)
+
+    def test_nonshared_native_flags_do_not_invent_map_contradictions(self):
+        # Item-only occupancy has no Map occupancy field; liquid_type can remain
+        # magma while depth is zero. Constructed walls need not be natural walls.
+        variants = (
+            (None, {(18, 10, 2): {'flags': 4}}),
+            ({8: (1, 3, 0, 1, 0, 0, 0, 0, 1, 10015, 10015)}, {}),
+            (None, {(16, 10, 2): {'flags': 0}}),
+        )
+        for map_changes, dig_changes in variants:
+            ports = Ports(before=terrain_map(changes=map_changes))
+            ports.on_dig = lambda reply, changes=dig_changes: changed_dig_cells(reply, changes)
+            with self.subTest(map=map_changes, dig=dig_changes), \
+                    patch.dict(os.environ, environment(), clear=True):
+                result = self.execute(ports)
+            self.assertEqual(result['target'], TARGET)
+
+    def test_matching_hidden_and_missing_cells_keep_negative_evidence_bounded(self):
+        point = (TARGET['x'], TARGET['y'], TARGET['z'])
+        for presence in (0, 1):
+            index = (point[1] - 10) * 16 + point[0] - 10
+            ports = Ports(before=terrain_map(changes={index: presence}))
+            ports.on_dig = lambda reply, presence=presence: changed_dig_cells(
+                reply, {point: {'presence': presence}})
+            with self.subTest(presence=presence), patch.dict(os.environ, environment(), clear=True):
+                result = self.execute(ports)
+            self.assertEqual(result['status'], 'no_eligible_target_observed')
+            self.assertIsNone(result['target'])
+            self.assertFalse(result['global_unreachability_proven'])
+            self.assertEqual(result['approach_source']['map_reads'], 2)
+
+    def test_dig_projection_cannot_substitute_native_bytes_at_winner_reread(self):
+        ports = Ports()
+        def substitute(reply):
+            if len(ports.game.calls) == 3:
+                reply['observation']['witness'] = '0' * 64
+            return reply
+        ports.on_dig = substitute
+        with patch.dict(os.environ, environment(), clear=True), self.assertRaises(dig.Rejected):
+            self.execute(ports)
+        self.assertEqual(ports.game.calls[-1], TARGET)
+        self.assertEqual(ports.events, ['map_open', 'map_closed', 'dig_open', 'dig_closed'])
+
+    def test_shared_cell_join_keeps_the_original_guard_and_source(self):
+        observed = terrain_map()
+        armed, count = False, 0
+        def guard():
+            nonlocal count
+            if armed:
+                count += 1
+                if count == 4:
+                    raise TimeoutError('original request deadline expired')
+        approach = live.Approach(observed, STAGING, guard=guard)
+        game = Terrain(walls_in(FIRST) | walls_in(TARGET))
+        reply = game.observe(rectangle(10, 10, 2, 8, 5))
+        original = observed.raw
+        armed = True
+        with self.assertRaises(TimeoutError):
+            approach.verify_observation(reply)
+        self.assertEqual(count, 4)
+        self.assertEqual(approach.capture.raw, original)
+
+    def test_cli_refuses_conflicting_native_cells_without_returning_a_target(self):
+        point = (TARGET['x'], TARGET['y'], TARGET['z'])
+        transform = lambda reply: changed_dig_cells(reply, {point: {'temperature1': 10016}})
+        with JoinedPeer(transform=transform, connections=2) as peer:
+            command = [sys.executable, str(ROOT / 'scripts/locate_mining_approach.py')]
+            for key, value in DOMAIN.items():
+                command.extend(['--' + key, str(value)])
+            command.extend(['--approach-from', *map(str, STAGING)])
+            process = subprocess.run(command, env=environment(peer.address),
+                                     capture_output=True, text=True, timeout=10)
+        self.assertEqual(process.returncode, 2, process.stderr)
+        result = json.loads(process.stdout)
+        self.assertFalse(result['ok'])
+        self.assertNotIn('target', result)
+        self.assertNotIn('approach', result)
+        self.assertEqual(peer.calls[-1], ('dig', 'ReadDesignation'))
+        self.assertEqual(sum(operation == 'ReadDesignation' for _, operation in peer.calls), 2)
+        self.assertNotIn(TOKEN.decode(), process.stdout)
+        self.assertNotIn(MAP_TOKEN.decode(), process.stdout)
 
     def test_changed_map_or_incarnation_cannot_publish_a_target(self):
         changed = terrain_map(changes={0: (1, 3, 0, 0, 0, 0, 0, 0, 1, 10016, 10015)})

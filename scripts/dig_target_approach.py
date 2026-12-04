@@ -139,6 +139,54 @@ class Approach:
                     'map and dig approach sources disagree')
         self._work.check()
 
+    def verify_observation(self, reply: dict) -> None:
+        """Reject contradictory evidence in every shared cell, including halos.
+
+        Compare only fields or implications exported by both native producers.
+        Dig's opaque designation/occupancy words are not a portable Map codec;
+        its occupied bit additionally includes items that Map does not expose.
+        """
+        self._work.check()
+        dig.require(type(reply) is dict and type(reply.get('observation')) is dict
+                    and type(reply.get('manifest')) is dict,
+                    'exact native Dig observation required for approach join')
+        observed = dig.observation(reply['raw'], reply['observation']['region'])
+        dig.require(observed == reply['observation']
+                    and observed['generation'] == reply['manifest']['generation'],
+                    'Dig projection substituted its native source')
+        self.verify_source({**reply['manifest'], 'folder': observed['folder'],
+                            'site': observed['site'], 'dimensions': observed['dimensions'],
+                            'sequence': observed['sequence'], 'tick': observed['tick'],
+                            'paused': observed['paused']})
+        for cell in observed['cells']:
+            self._work()
+            index = self._terrain.index(tuple(cell['coordinate']))
+            if index is None:
+                continue
+            tile = self.capture.tiles[index]
+            dig.require(tile.presence == cell['presence'],
+                        'Map and Dig cell visibility disagree')
+            if tile.presence != 2:
+                continue
+            values = tile.attributes
+            dig.require((values[0], values[5], values[9], values[10])
+                        == (cell['tiletype'], cell['dig'],
+                            cell['temperature1'], cell['temperature2']),
+                        'Map and Dig shared cell fields disagree')
+            # Dig's liquid hazard records flow_size, not the liquid-type bit.
+            dig.require(bool(values[2]) == bool(cell['hazards'] & 1),
+                        'Map and Dig liquid presence disagree')
+            dig.require((values[9] > MAX_TEMPERATURE or values[10] > MAX_TEMPERATURE)
+                        == bool(cell['hazards'] & 8),
+                        'Map and Dig temperature classification disagree')
+            # Natural walls imply Map WALL, but a constructed/other wall need
+            # not be naturally mineable. Item-only occupancy is also legitimate.
+            dig.require(not cell['flags'] & 1 or values[1] == 2,
+                        'Dig natural wall contradicts Map shape')
+            dig.require(not (values[6] or values[7]) or cell['flags'] & 4,
+                        'Dig omitted Map building or unit occupancy')
+        self._work.check()
+
     def _nearest(self, target):
         self._work.check()
         x, y, z, width, height = dig.region(target)

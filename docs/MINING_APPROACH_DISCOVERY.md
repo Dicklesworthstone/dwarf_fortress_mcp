@@ -74,7 +74,9 @@ plan/review/confirm/commit sequence. The Python map witness is not an MCP seal.
 3. Build one bounded route graph. Reuse its shortest paths across the existing
    multi-window Dig/1.16 search on one separately owned connection.
 4. Join both profiles' software, world folder, site, dimensions, paused state
-   and exact game tick. Their generation counters remain independent.
+   and exact game tick. Their generation counters remain independent. Decode
+   the original Dig bytes again and compare every cell shared with the Map
+   observation before considering candidates, including otherwise empty windows.
 5. Skip ineligible or disconnected candidates. A candidate's target cells must
    also be visible walls in the map observation.
 6. Re-read the selected exact designation target and halo through the ordinary
@@ -87,6 +89,29 @@ plan/review/confirm/commit sequence. The Python map witness is not an MCP seal.
 Both map endpoints are checked for negative pages too. Changed terrain,
 source incarnation, software, fortress, clock, authority or exhausted work
 cannot be returned as a successful empty search.
+
+### Shared cell consistency
+
+Every overlapping cell must agree on missing, hidden or visible presence. For
+visible cells, raw tile type, dig designation and both temperatures must match.
+Dig's liquid hazard must equal the presence of Map liquid depth, and its
+temperature hazard must agree with the observed temperatures and native 10080
+threshold. A reported natural wall must have Map's wall shape. Map building or
+unit occupancy must also appear in Dig's occupied classification.
+
+These last two implications are deliberately one-way: constructed walls need
+not be naturally mineable, and Dig's occupied flag also includes items that Map
+does not expose. A magma type bit with zero liquid depth does not imply Dig's
+liquid hazard. The join never guesses masks for opaque native designation or
+occupancy words, compares unrelated generation counters, or invents fields for
+hidden cells. Native halo cells outside the requested Map region retain the
+ordinary Dig eligibility checks without expanding Map read scope.
+
+Any contradiction refuses the entire command. It cannot become an empty page,
+a skipped candidate or a route based on conflicting observations. The exact
+winner reread goes through the same comparison before its witness is returned.
+Equal Map endpoints remain a bounded acquisition bracket, not an atomic
+cross-profile snapshot or continuous-stability proof.
 
 All native connections and local route work share one absolute 1..60,000 ms
 deadline, default 10,000 ms. Socket timeouts shrink against that original
@@ -137,3 +162,10 @@ The workflow suite includes a joined loopback peer serving both unchanged
 native profiles on one endpoint and an actual child CLI. Such test peers are
 not DFHack. Native SDK compilation, actual excavation, live-game qualification
 and compatibility admission remain separate.
+
+Shared-cell regressions cover contradictory visibility, tile type, designation,
+temperatures and derived flags, including an empty window's halo; legitimate
+item-only occupancy and dry magma-type bits; matching unavailable cells; native
+projection substitution; the original deadline guard; and a fragmented TCP/CLI
+refusal that publishes no target or path. The temperature regression reproduced
+a successful target from conflicting Map and Dig temperatures before the fix.
