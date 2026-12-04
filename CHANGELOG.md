@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Choose the shortest observed mining approach
+
+Add opt-in complete-domain mining target selection by floor/stair route steps,
+with deterministic coordinate ties, an all-window selection witness and a
+fresh exact winner read after the complete scan. Partial searches are refused
+before native contact; late failure cannot publish an earlier candidate. The
+default first-eligible result and ordinary Mine handoff remain unchanged. See
+[the functional increment](CHANGELOG.d/2026-12-03-shortest-mining-approach.md).
+
 ## Unreleased — Reject contradictory mining source observations
 
 Join every overlapping Map/1.5 and Dig/1.16 cell before publishing a mining

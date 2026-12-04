@@ -221,6 +221,25 @@ class Approach:
         self._work.check()
         return 'no_observed_approach' if found is None else None
 
+    def distance(self, target) -> int | None:
+        """Unit-weight model steps without constructing a candidate's full path."""
+        found = self._nearest(target)
+        self._work.check()
+        return None if found is None else found[0]
+
+    def ranking_source(self) -> dict:
+        """Exact immutable model shared by every candidate in a ranked scan."""
+        self._work.check()
+        result = {'policy': POLICY, 'route_policy': ROUTE_POLICY, 'path_policy': PATH_POLICY,
+                  'root': list(self.root), 'map_witness': self.capture.witness,
+                  'map_sha256': self._terrain.digest, 'map_manifest': self.capture.manifest.json(),
+                  'map_region': self.capture.region.json(),
+                  'maximum_observed_temperature': MAX_TEMPERATURE}
+        if self._scope_digest is not None:
+            result['semantic_config_sha256'] = self._scope_digest
+        self._work.check()
+        return result
+
     def selected(self, target) -> dict:
         nearest = self._nearest(target)
         dig.require(nearest is not None, 'selected mining target has no observed approach')

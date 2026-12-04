@@ -1,5 +1,17 @@
 # Implementation Status
 
+## Unreleased — Select the shortest complete-domain mining approach
+
+Mining discovery now supports `--selection shortest_approach`, ranking every
+eligible target by actual floor/stair model distance and deterministic z/y/x
+ties. It admits a complete scan before native contact, binds every observed
+window and rereads the selected target after the whole scan. Late failure
+withdraws the result. All 65 focused Python tests pass, including 512 exhaustive
+oracle cases and actual fragmented TCP/child-CLI coverage. Five legacy default
+results are byte-identical to the published predecessor. This is bounded
+observed-model evidence; native/live and full Rust/MCP qualification remain
+open. See [implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-03-shortest-mining-approach.md).
+
 ## Unreleased — Require consistent native mining observations
 
 Mining approach discovery now checks every cell shared by its Map and Dig

@@ -47,9 +47,11 @@ Dig reads additionally require each target's full one-cell three-dimensional
 halo, which must fit the actual map.
 
 `--target-width` and `--target-height` are 1..8 and default to 2.
-`--max-windows` is 1..256, default 64. `--start-window` resumes origin coverage
-from a previous result's `next_window`, using a fresh map bracket and new
-source evidence. The route and its source are never resumed from an old page.
+`--max-windows` is 1..256, default 64. The default `--selection first` retains
+the original first-eligible behavior and output. In this mode, `--start-window`
+resumes origin coverage from a previous result's `next_window`, using a fresh
+map bracket and new source evidence. The route and its source are never resumed
+from an old page.
 
 For the original semantic Mine workflow, add:
 
@@ -65,6 +67,73 @@ the exact configuration SHA-256 and `mcp_target`. Obtain a new
 `expected_observation` from the MCP session and use its normal Mine
 plan/review/confirm/commit sequence. The Python map witness is not an MCP seal.
 
+## Choose the shortest observed approach
+
+Use `--selection shortest_approach` to compare every eligible target in the
+requested domain and choose the one requiring the fewest steps in the observed
+floor/stair model:
+
+~~~sh
+python3 scripts/locate_mining_approach.py \
+  --x 32 --y 40 --z 12 --width 24 --height 12 --levels 2 \
+  --approach-from 34 42 12 --target-width 2 --target-height 2 \
+  --selection shortest_approach --max-windows 64
+~~~
+
+The rank is `(approach_steps, target_z, target_y, target_x)`. Distances come from
+the complete observed route graph, including detours and complementary stairs;
+they are not straight-line distances. The requested rectangle size remains
+fixed. Ordinary native eligibility, semantic scope, protected scheduling blocks
+and route restrictions apply before a target enters the comparison. The chosen
+target still feeds the same ordinary developer or semantic Mine handoff.
+
+This mode requires `--start-window 0` and enough `--max-windows` to cover the
+entire requested domain. Otherwise it refuses **before either native profile is
+contacted**. It does not produce a page-local minimum or reinterpret an earlier
+page's source. Narrow the domain or raise the existing window allowance, up to
+256, to make a complete request. The shared 4,096-tile route ceiling, original
+deadline, wire ceiling, cumulative route-work allowance and complete-output
+ceiling still apply.
+
+Every window is checked even after a zero-step candidate appears. Only the best
+window's immutable native bytes are retained; paths are not built for every
+candidate. After the complete scan, the selected exact target and halo are read
+again and must agree with that retained window. Failure of this reread, a later
+window, the final Map bracket, authority or any budget aborts the complete
+request. An earlier candidate is never returned as a substitute.
+
+The additional `selection` object records the complete comparison:
+
+| Fields | Meaning |
+|---|---|
+| `schema`, `policy`, `rank_order` | Versioned selection contract and explicit deterministic ordering. |
+| `domain`, `levels`, `target_width`, `target_height`, `window_limit` | Exact requested geometry and admitted window allowance. |
+| `windows_examined`, `total_windows`, `origins_examined`, `total_origins` | Complete scan counts; origins equal `(width-target_width+1) * (height-target_height+1) * levels`. |
+| `eligible_targets` | Targets that passed native eligibility, semantic policy and the observed approach model. |
+| `scan_witness` | Commitment to every discovery window, including nonwinning and empty windows. |
+| `source`, `route_source` | Exact Dig source and Map model, source, staging tile and optional semantic configuration digest. |
+| `selected_rank`, `selected_window`, `selected_*_witness` | Winning rank and its discovery-window, exact native target and complete path evidence. |
+| `coverage`, `minimum_for_observed_candidates` | Complete requested scan; the minimum flag is false when no eligible target was observed. |
+| `witness` | Commitment to all selection fields above and the explicit evidence limits. |
+
+`scan_witness` hashes the domain `dfmcp-mining-approach-window-scan/1` plus NUL,
+followed by one fixed-width record for each window in scan order: big-endian
+index u32, region x/y/z/width/height as five u32s, and the 32 raw SHA-256 bytes of
+its native observation. The final `witness` hashes
+`dfmcp-mining-approach-selection/1` plus NUL and canonical ASCII JSON of the
+selection object before adding `witness` (sorted keys and compact separators).
+A change to a nonwinning observation therefore changes the selection proof even
+when the selected target and path remain identical. These commitments establish
+identity, not authentication or effect authority.
+
+The minimum describes eligible candidates **observed during this complete
+bounded scan**. Independent native reads are not a simultaneous snapshot:
+nonwinning Dig-only fields can change between reads, and the final target read
+revalidates only the chosen target and halo. `atomic_snapshot_proven` and
+`continuous_stability_proven` stay false. Unsupported or unobserved cells cannot
+become route vertices or eligible targets; a negative scan proves neither
+global game unreachability nor the absence of mineable terrain elsewhere.
+
 ## What the command checks
 
 1. Validate the complete geometry, budgets, environment and optional host scope
@@ -78,7 +147,8 @@ plan/review/confirm/commit sequence. The Python map witness is not an MCP seal.
    the original Dig bytes again and compare every cell shared with the Map
    observation before considering candidates, including otherwise empty windows.
 5. Skip ineligible or disconnected candidates. A candidate's target cells must
-   also be visible walls in the map observation.
+   also be visible walls in the map observation. The default stops at the first
+   passing target; `shortest_approach` ranks the complete requested scan.
 6. Re-read the selected exact designation target and halo through the ordinary
    locator, checking its native fields against the discovery window.
 7. Close the Dig connection, acquire a second Map/1.5 capture on the same
@@ -127,8 +197,9 @@ Hidden or missing cells, unknown walkability, unit/building occupancy, liquids,
 magma, active dig designations, temperatures above 10080 and unsupported
 shapes are excluded. It does not infer walkability from Dig's raw tile type.
 
-The first eligible rectangle follows the locator's existing z/window/origin
-order. For that rectangle, the stance minimizes `(steps, y, x)`. The full path
+With `selection=first`, the first eligible rectangle follows the locator's
+existing z/window/origin order. For either selection policy, the chosen
+rectangle's stance minimizes `(steps, y, x)`. The full path
 runs from the root to the stance, with exactly `steps + 1` vertices.
 `approach.path_witness` commits to that path, its policies, target, scope when
 present, and exact map identity. The parent `approach_source` records both
@@ -137,7 +208,8 @@ matching map endpoints and the number of designation reads.
 `window_budget_exhausted` retains `next_window`. An empty page establishes only
 that no eligible target with a modeled approach was found among its examined
 origins. `entire_domain_examined` and `global_unreachability_proven` remain
-distinct. The command does not find a globally nearest target.
+distinct. The default does not compare all target distances; the opt-in minimum
+is limited to eligible candidates observed in its complete requested scan.
 
 Equal paused endpoints bracket the independent designation reads; they do not
 make a cross-profile atomic snapshot or prove uninterrupted stability.
@@ -156,6 +228,7 @@ python3 -m unittest discover -s scripts -p 'test_locate_mining_approach.py' -v
 python3 -m unittest discover -s scripts -p 'test_mining_approach_boundaries.py' -v
 python3 -m unittest discover -s scripts -p 'test_dig_target_locator.py' -v
 python3 -m unittest discover -s scripts -p 'test_dig_locator_scope.py' -v
+python3 -m unittest discover -s scripts -p 'test_mining_selection_oracle.py' -v
 ~~~
 
 The workflow suite includes a joined loopback peer serving both unchanged
@@ -169,3 +242,12 @@ item-only occupancy and dry magma-type bits; matching unavailable cells; native
 projection substitution; the original deadline guard; and a fragmented TCP/CLI
 refusal that publishes no target or path. The temperature regression reproduced
 a successful target from conflicting Map and Dig temperatures before the fix.
+
+The independent selection oracle covers 512 exhaustive small-grid cases,
+rectangular footprints, native window seams, maximum-size targets, real detour
+distances, paired stairs, level and coordinate ties, existing jobs, exact origin
+coverage and late source/winner failure. Workflow tests independently rebuild
+the all-window and final selection hashes, bind nonwinning observations, retain
+semantic scheduling-block restrictions, refuse partial domains before contact,
+discard earlier candidates after late failures, and exercise shortest selection
+and final-bracket refusal through the actual CLI and fragmented TCP readers.

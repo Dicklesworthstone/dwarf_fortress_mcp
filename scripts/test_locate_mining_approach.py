@@ -5,6 +5,7 @@ Protocol peers are joined test doubles, not DFHack or live fortress evidence.
 from contextlib import redirect_stdout
 from dataclasses import replace
 from io import StringIO
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,11 @@ def terrain_map(*, tick=100, changes=None, generation=91):
     raw = capture(region.size, origin=region.origin, changes=altered, folder='region-test',
                   site=1, tick=tick, dimensions=(128, 128, 32))
     return native.decode_capture(raw, replace(MAP_MANIFEST, generation=generation), region)
+
+
+def connected_map():
+    floor = (1, 3, 0, 0, 0, 0, 0, 0, 1, 10015, 10015)
+    return terrain_map(changes={row * 16 + 6: floor for row in range(5)})
 
 
 def changed_dig_cells(reply, changes):
@@ -414,6 +420,182 @@ class ApproachWorkflowTests(unittest.TestCase):
                 self.assertLess(result['wire_bytes'], live.MAX_WIRE_BYTES)
             self.assertEqual(peer.calls[:2], [('map', 'Handshake'), ('map', 'ReadObservation')])
             self.assertEqual(peer.calls[-2:], [('map', 'Handshake'), ('map', 'ReadObservation')])
+            self.assertNotIn(TOKEN.decode(), process.stdout)
+            self.assertNotIn(MAP_TOKEN.decode(), process.stdout)
+
+
+class ShortestApproachTests(unittest.TestCase):
+    def execute(self, ports, selection='shortest_approach', **kwargs):
+        return ApproachWorkflowTests().execute(ports, selection=selection, **kwargs)
+
+    def test_later_shorter_target_uses_full_scan_and_one_final_reread(self):
+        first_ports, shortest_ports = Ports(before=connected_map()), Ports(before=connected_map())
+        with patch.dict(os.environ, environment(), clear=True):
+            first = self.execute(first_ports, selection='first')
+            result = self.execute(shortest_ports)
+        self.assertEqual(first['target'], FIRST)
+        self.assertEqual(first['approach']['steps'], 13)
+        self.assertEqual(first['windows_read'], 1)
+        self.assertEqual(len(first_ports.game.calls), 2)
+        self.assertNotIn('selection', first)
+        self.assertEqual(result['target'], TARGET)
+        self.assertEqual(result['approach']['steps'], 3)
+        self.assertEqual(result['windows_read'], result['total_windows'])
+        self.assertEqual(result['origins_examined'], 60)
+        self.assertTrue(result['entire_domain_examined'])
+        self.assertIsNone(result['next_window'])
+        self.assertEqual(len(shortest_ports.game.calls), 4)
+        self.assertEqual(shortest_ports.game.calls[-1], TARGET)
+        self.assertNotEqual(shortest_ports.game.calls[-2], TARGET)
+
+    def test_selection_witness_binds_all_windows_model_request_and_exact_winner(self):
+        captures = []
+        ports = Ports(before=connected_map())
+        def remember(reply):
+            captures.append(reply)
+            return reply
+        ports.on_dig = remember
+        with patch.dict(os.environ, environment(), clear=True):
+            result = self.execute(ports)
+        proof = result['selection']
+        self.assertEqual(proof['rank_order'], ['steps', 'z', 'y', 'x'])
+        self.assertEqual(proof['selected_rank'], [3, 2, 11, 19])
+        self.assertEqual(proof['eligible_targets'], 2)
+        self.assertEqual(proof['origins_examined'], proof['total_origins'])
+        self.assertEqual(proof['windows_examined'], proof['total_windows'])
+        self.assertEqual(proof['source'], result['source'])
+        self.assertEqual(proof['route_source']['root'], list(STAGING))
+        self.assertEqual(proof['route_source']['map_witness'], result['approach_source']['witness'])
+        self.assertEqual(proof['selected_window_witness'], result['window_witness'])
+        self.assertEqual(proof['selected_path_witness'], result['approach']['path_witness'])
+        self.assertEqual(proof['selected_native_witness'], hashlib.sha256(captures[-1]['raw']).hexdigest())
+        self.assertTrue(proof['minimum_for_observed_candidates'])
+        self.assertFalse(proof['atomic_snapshot_proven'])
+        self.assertFalse(proof['continuous_stability_proven'])
+        scan = hashlib.sha256(b'dfmcp-mining-approach-window-scan/1\0')
+        for index, observed in enumerate(captures[:-1]):
+            region = observed['observation']['region']
+            scan.update(struct.pack('>6I', index, *(region[key] for key in ('x', 'y', 'z', 'width', 'height'))))
+            scan.update(hashlib.sha256(observed['raw']).digest())
+        self.assertEqual(proof['scan_witness'], scan.hexdigest())
+        without_witness = {key: value for key, value in proof.items() if key != 'witness'}
+        raw = json.dumps(without_witness, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
+        self.assertEqual(proof['witness'], hashlib.sha256(
+            b'dfmcp-mining-approach-selection/1\0' + raw).hexdigest())
+
+        # A valid Dig-only change in a nonwinning window leaves the selected
+        # path and exact winner unchanged, but must change the complete scan proof.
+        changed = Ports(before=connected_map())
+        changed.on_dig = lambda reply: changed_dig_cells(reply, {(10, 10, 2): {'priority': 1234}})
+        with patch.dict(os.environ, environment(), clear=True):
+            other = self.execute(changed)
+            narrowed = self.execute(Ports(before=connected_map()), max_windows=4)
+        self.assertEqual(other['target'], result['target'])
+        self.assertEqual(other['approach'], result['approach'])
+        self.assertEqual(other['expected_witness'], result['expected_witness'])
+        self.assertNotEqual(other['selection']['scan_witness'], proof['scan_witness'])
+        self.assertNotEqual(other['selection']['witness'], proof['witness'])
+        self.assertEqual(narrowed['selection']['scan_witness'], proof['scan_witness'])
+        self.assertNotEqual(narrowed['selection']['witness'], proof['witness'])
+
+    def test_empty_complete_scan_has_no_minimum_or_winner_claim(self):
+        ports = Ports(before=connected_map())
+        ports.game.walls.clear()
+        with patch.dict(os.environ, environment(), clear=True):
+            result = self.execute(ports)
+        self.assertEqual(result['status'], 'no_eligible_target_observed')
+        self.assertTrue(result['entire_domain_examined'])
+        self.assertIsNone(result['target'])
+        self.assertEqual(len(ports.game.calls), result['total_windows'])
+        proof = result['selection']
+        self.assertEqual(proof['eligible_targets'], 0)
+        self.assertFalse(proof['minimum_for_observed_candidates'])
+        self.assertIsNone(proof['selected_rank'])
+        self.assertIsNone(proof['selected_native_witness'])
+        self.assertIsNone(proof['selected_path_witness'])
+        self.assertEqual(result['approach_source']['map_reads'], 2)
+        self.assertFalse(result['global_unreachability_proven'])
+
+    def test_ranking_preserves_semantic_scope_and_ordinary_mine_handoff(self):
+        from dig_locator_scope import LocatorScope
+        from test_dig_locator_scope import settings
+        config = settings()
+        # This protected point is outside the route observation but shares the
+        # nearer target's scheduling block. The farther target remains allowed.
+        config['protected'] = [[31, 0, 2, 31, 0, 2]]
+        scope = LocatorScope.decode(dig.canonical(config))
+        with patch.dict(os.environ, environment(), clear=True):
+            result = self.execute(Ports(before=connected_map()), scope=scope)
+        self.assertEqual(result['target'], FIRST)
+        self.assertEqual(result['approach']['steps'], 13)
+        self.assertEqual(result['mcp_target'], [11, 11, 2, 2, 2])
+        self.assertNotIn('confirm_plan', result)
+        self.assertEqual(result['selection']['eligible_targets'], 1)
+        self.assertEqual(result['selection']['route_source']['semantic_config_sha256'], scope.digest)
+        self.assertEqual(result['selection']['selected_native_witness'], result['native_dig_witness'])
+        self.assertGreater(result['rejected_origin_counts_by_blocker']['protected_scheduling_blocks'], 0)
+
+    def test_cli_partial_domain_refuses_before_any_native_contact(self):
+        base = ['--selection', 'shortest_approach', '--approach-from', *map(str, STAGING)]
+        for key, value in DOMAIN.items():
+            base.extend(['--' + key, str(value)])
+        for extra in (['--max-windows', '1'], ['--start-window', '1']):
+            output = StringIO()
+            with self.subTest(extra=extra), patch.dict(os.environ, environment(), clear=True), \
+                    patch.object(dig.socket, 'socket') as socket, redirect_stdout(output):
+                self.assertEqual(live.main(base + extra), 2)
+            socket.assert_not_called()
+            result = json.loads(output.getvalue())
+            self.assertFalse(result['ok'])
+            self.assertNotIn('selection', result)
+
+    def test_late_deadline_revocation_and_contradiction_discard_the_best(self):
+        for failure in ('deadline', 'authority', 'cell'):
+            ports = Ports(before=connected_map())
+            with self.subTest(failure=failure), patch.dict(os.environ, environment(), clear=True):
+                authority = live.Authority.load()
+                budget = live.Budget(60000, authority.guard)
+                def fail_late(reply):
+                    if len(ports.game.calls) == 3:
+                        if failure == 'deadline':
+                            budget.deadline = 0
+                        elif failure == 'authority':
+                            os.environ[live.OPT_IN] = '0'
+                        else:
+                            return changed_dig_cells(reply, {(25, 10, 2): {'temperature2': 10016}})
+                    return reply
+                ports.on_dig = fail_late
+                with self.assertRaises(dig.Rejected):
+                    live.run(DOMAIN, STAGING, authority, budget, selection='shortest_approach',
+                             map_factory=ports.map, dig_factory=ports.dig)
+            self.assertEqual(len(ports.game.calls), 3)
+            self.assertEqual(ports.events, ['map_open', 'map_closed', 'dig_open', 'dig_closed'])
+
+    def test_cli_shortest_selection_and_final_bracket_failure_use_only_reads(self):
+        for changed in (False, True):
+            observed = connected_map()
+            with self.subTest(changed=changed), JoinedPeer() as peer:
+                peer.maps = [observed, terrain_map(tick=101) if changed else observed]
+                command = [sys.executable, str(ROOT / 'scripts/locate_mining_approach.py'),
+                           '--selection', 'shortest_approach', '--approach-from', *map(str, STAGING)]
+                for key, value in DOMAIN.items():
+                    command.extend(['--' + key, str(value)])
+                process = subprocess.run(command, env=environment(peer.address),
+                                         capture_output=True, text=True, timeout=10)
+            self.assertEqual(process.returncode, 2 if changed else 0, process.stderr)
+            result = json.loads(process.stdout)
+            self.assertEqual(result['ok'], not changed)
+            self.assertEqual(sum(operation == 'ReadDesignation' for _, operation in peer.calls), 4)
+            self.assertTrue(all(operation in ('Handshake', 'ReadObservation', 'ReadDesignation')
+                                for _, operation in peer.calls))
+            if changed:
+                self.assertNotIn('target', result)
+                self.assertNotIn('selection', result)
+            else:
+                self.assertEqual(result['target'], TARGET)
+                self.assertEqual(result['approach']['steps'], 3)
+                self.assertEqual(result['selection']['coverage'], 'complete_requested_scan')
+                self.assertTrue(result['entire_domain_examined'])
             self.assertNotIn(TOKEN.decode(), process.stdout)
             self.assertNotIn(MAP_TOKEN.decode(), process.stdout)
 

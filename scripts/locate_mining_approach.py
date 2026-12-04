@@ -131,12 +131,14 @@ def _capture(factory, authority, region, budget):
 
 def run(domain, root, authority, budget, *, target_width=2, target_height=2,
         levels=1, max_windows=64, start_window=0, scope=None,
+        selection='first',
         map_factory=MapReadClient, dig_factory=DigReadClient):
     """Discover once, recheck both map endpoints, then publish a complete result."""
     dig.require(type(authority) is Authority and type(budget) is Budget,
                 'closed mining approach authority and budget required')
     options = (target_width, target_height, levels, max_windows, start_window)
-    locator.window_grid(domain, *options)
+    columns, rows, _, _ = locator.window_grid(domain, *options)
+    locator.validate_selection(selection, columns * rows * levels, max_windows, start_window)
     region = selected_region(domain, levels, root)
     dig.require(scope is None or type(scope) is LocatorScope, 'closed semantic scope required')
     if scope is not None:
@@ -146,7 +148,8 @@ def run(domain, root, authority, budget, *, target_width=2, target_height=2,
     approach = Approach(before, root, scope=scope, guard=budget.remaining)
     # Ineligible roots fail above without contacting the designation service.
     with dig_factory(authority, budget) as client:
-        result = locator.search(client, domain, *options, scope=scope, approach=approach)
+        result = locator.search(client, domain, *options, scope=scope, approach=approach,
+                                selection=selection)
     dig.require(client.closed, 'dig acquisition must close before the final map endpoint')
     after = _capture(map_factory, authority, region, budget)
     dig.require(before.manifest == after.manifest and before.raw == after.raw,
@@ -177,6 +180,7 @@ def main(argv=None):
     parser.add_argument('--levels', type=int, default=1)
     parser.add_argument('--max-windows', type=int, default=64)
     parser.add_argument('--start-window', type=int, default=0)
+    parser.add_argument('--selection', choices=locator.SELECTIONS, default='first')
     parser.add_argument('--timeout-ms', type=int, default=10000)
     parser.add_argument('--semantic-config', type=Path)
     args = parser.parse_args(argv)
@@ -188,7 +192,7 @@ def main(argv=None):
                      tuple(args.approach_from), authority, budget,
                      target_width=args.target_width, target_height=args.target_height,
                      levels=args.levels, max_windows=args.max_windows,
-                     start_window=args.start_window, scope=scope)
+                     start_window=args.start_window, scope=scope, selection=args.selection)
         output = dig.canonical(result)
         dig.require(len(output) <= dig.MAX_OUTPUT, 'complete mining approach output exceeds bound')
         budget.remaining()
