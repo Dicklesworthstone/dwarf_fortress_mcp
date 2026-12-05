@@ -10,6 +10,9 @@ use dfmcp_world::map_region::Region;
 #[path = "discovery_route_tests.rs"]
 mod route_tests;
 
+#[path = "discovery_ranked_tests.rs"]
+mod ranked_tests;
+
 fn fixture() -> (MapRegion, LiveOperationsObservation) {
     let tile = Tile {
         native_tiletype: 1,

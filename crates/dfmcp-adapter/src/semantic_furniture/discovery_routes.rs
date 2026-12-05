@@ -357,4 +357,9 @@ impl Model {
         self.coverage.work_units = self.budget.units;
         self.coverage
     }
+
+    /// Immutable source/policy identity for a complete ranking's decision chain.
+    pub(super) fn identity(&self) -> &RouteCoverage {
+        &self.coverage
+    }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Rank complete furniture delivery domains
+
+Add complete-domain shortest-delivery selection to the Rust furniture adapter,
+with bounded ranked pages and a witness for every candidate decision. Keep the
+existing pair-order API and ordinary fresh native planning unchanged. See
+[the functional increment](CHANGELOG.d/2026-12-05-ranked-furniture-adapter.md).
+
 ## Unreleased — Discover shortest mining approaches through MCP
 
 Expose complete-domain mining ranking through the existing semantic Mine query,

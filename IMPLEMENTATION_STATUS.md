@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Rank complete observed furniture delivery choices
+
+The Rust adapter now selects globally shortest observed furniture routes across
+an admitted complete item/target domain, with deterministic ranked pages and
+source/policy-bound full-scan witnesses. Existing pair-order discovery remains
+unchanged. Nine new regression groups are authored; formatting and whitespace
+checks pass, but execution was interrupted by dependency-cache and host failures.
+See [implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-05-ranked-furniture-adapter.md).
+
 ## Unreleased — Choose shortest mining approaches through MCP
 
 The existing Mine candidate query now accepts `selection="shortest_approach"`

@@ -21,6 +21,13 @@ pub use routes::{
     RouteRequest,
 };
 
+#[path = "discovery_ranked.rs"]
+mod ranked;
+pub use ranked::{
+    RankedDiscoveryPage, RankedDiscoveryRequest, SHORTEST_DELIVERY_POLICY, discover_ranked,
+    required_ranked_bytes,
+};
+
 pub const MAX_PAIRS_PER_PAGE: usize = 4096;
 pub const MAX_CANDIDATES_PER_PAGE: usize = 32;
 pub const MAX_ITEMS: usize = 65_536;
