@@ -691,3 +691,6 @@ fn route_query_schema_is_additive_closed_and_nonpaginated() -> Result<()> {
     );
     Ok(())
 }
+
+#[path = "spatial_furniture_sequence_tests.rs"]
+mod sequence;

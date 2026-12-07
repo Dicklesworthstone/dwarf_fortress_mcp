@@ -11,6 +11,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Instant;
 
+#[path = "spatial_furniture_sequence.rs"]
+mod sequence;
+
 const OBJECTIVE: &str = "total_modeled_route_steps_then_lexical_slot_item_ids";
 const MAX_ARTIFACT_BYTES: usize = 16_384;
 
@@ -43,6 +46,8 @@ enum Query {
         excluded_items: Vec<u32>,
         max_route_steps: Option<u32>,
         maximum_work: Option<u64>,
+        #[serde(default)]
+        sequence_deliveries: bool,
     },
 }
 
@@ -228,6 +233,16 @@ fn item_json(evidence: &furniture_supply::ItemEvidence) -> Value {
             "generation":handle.generation,"revision":handle.revision}})
 }
 
+fn request_json(request: &furniture::Request, world_folder: &str, site: u32) -> Value {
+    json!({"schema":"dfmcp.furniture-request/1","world_folder":world_folder,
+        "site":site,"excluded_items":request.excluded_items,
+        "slots":request.slots.iter().map(|slot| json!({
+            "name":slot.name,"kind":slot.kind.as_str(),"target":slot.target,"after":slot.after,
+            "material":slot.material.map(|(kind,index)|[kind,index]),"subtype":slot.subtype,
+            "max_distance":slot.max_distance
+        })).collect::<Vec<_>>()})
+}
+
 fn check(context: &OperationContext, started: Instant) -> Result<()> {
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     if started.elapsed().as_millis() >= u128::from(context.budget.max_wall_millis) {
@@ -278,6 +293,7 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
         excluded_items,
         max_route_steps,
         maximum_work,
+        sequence_deliveries,
     } = envelope.query;
     let maximum_work = maximum_work.unwrap_or(route::MAX_WORK);
     let options = route::Options {
@@ -296,27 +312,40 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
     }
     let mut remaining = context.clone();
     remaining.budget.max_wall_millis -= elapsed as u64;
-    let report = route::plan_with_check(
-        state,
-        &remaining,
-        &world_folder,
-        site,
-        &requested,
-        options,
-        &mut || check(context, started),
-    )?;
+    let sequenced = if sequence_deliveries {
+        Some(route::plan_sequenced_with_check(
+            state,
+            &remaining,
+            &world_folder,
+            site,
+            &requested,
+            options,
+            &mut || check(context, started),
+        )?)
+    } else {
+        None
+    };
+    let plain_report;
+    let report = if let Some(sequenced) = &sequenced {
+        &sequenced.original
+    } else {
+        plain_report = route::plan_with_check(
+            state,
+            &remaining,
+            &world_folder,
+            site,
+            &requested,
+            options,
+            &mut || check(context, started),
+        )?;
+        &plain_report
+    };
     if report.anchor != context.anchor {
         return Err(invariant(
             "route furniture report lost the enclosing anchor",
         ));
     }
-    let request = json!({"schema":"dfmcp.furniture-request/1","world_folder":world_folder,
-        "site":site,"excluded_items":report.request.excluded_items,
-        "slots":report.request.slots.iter().map(|slot| json!({
-            "name":slot.name,"kind":slot.kind.as_str(),"target":slot.target,"after":slot.after,
-            "material":slot.material.map(|(kind,index)|[kind,index]),"subtype":slot.subtype,
-            "max_distance":slot.max_distance
-        })).collect::<Vec<_>>()});
+    let request = request_json(&report.request, &world_folder, site);
     let request_digest = artifact_digest(&request, b"dfmcp-furniture-request/1\0")?;
     let operations = state
         .operations_observation()
@@ -498,6 +527,9 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
                 payload["assignments"] = json!(assignments);
             }
         }
+    }
+    if let Some(sequenced) = &sequenced {
+        sequence::apply(&mut payload, sequenced, &world_folder, site)?;
     }
     let maximum_bytes = maximum_output_bytes
         .min(context.budget.max_bytes)

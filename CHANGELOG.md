@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Deliver complete furniture layouts in a feasible order through MCP
+
+Add `sequence_deliveries` to the existing spatial furniture allocation query.
+Return a complete effective plan and prefix-specific route witnesses, preserve
+default query behavior, and withhold executable plans for blocked fixed item
+assignments. Document exact-item handoff to the native furniture workflow.
+See [the functional increment](CHANGELOG.d/2026-12-07-furniture-delivery-sequencing-mcp.md).
+
 ## Unreleased — Find complete furniture delivery orders in Rust
 
 Add opt-in fixed-selection delivery sequencing to the route allocator. Preserve

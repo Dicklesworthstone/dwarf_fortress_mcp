@@ -8,6 +8,12 @@ solver minimizes the sum of shortest modeled delivery routes across the whole
 layout, then breaks ties by the native item-ID vector in lexical slot-name order.
 Material-constrained slots participate in the same global assignment.
 
+Opt-in `sequence_deliveries=true` also checks whether those selected items can be
+delivered after earlier furniture targets become blocked in the captured model.
+It preserves a feasible canonical order or strengthens dependencies to enforce a
+complete feasible order. This prevents a near-door placement from silently
+blocking the selected deliveries farther inside.
+
 The query is available through the existing `fortress.query` tool in the
 [spatial/1.8 development runtime](LIVE_SPATIAL_CITIZENS.md). Schema mode advertises
 its closed request. It uses the current published observation, makes no native
@@ -68,6 +74,61 @@ stairs and return to the target's level. Cross-level item endpoints are not
 accepted by this query. A zero route limit allows only an item already at its
 target.
 
+## Account for earlier placements
+
+Add this boolean to the query object to request delivery sequencing:
+
+```json
+{"sequence_deliveries": true}
+```
+
+Omission or `false` preserves the existing output, request/plan artifacts and
+analysis identity. Explicit `null`, strings and numbers are refused. The opt-in
+uses the same observation and work allowance, with no additional native read.
+
+The initial globally selected items stay fixed. Sequencing removes each earlier
+placement's target from the captured graph, including when that target covers
+an item that has not yet been delivered. Every later route must still satisfy
+the original `max_route_steps`. This is a conservative target-removal model;
+it does not assert that every type of native furniture actually blocks walking.
+
+The planner first checks the batch executor's canonical order: after each step,
+choose the lexically first slot whose dependencies are satisfied. If that order
+works, the normalized request and exact plan remain byte-identical. Otherwise,
+the planner chooses a complete feasible order and adds dependency edges that
+force it. All original edges, items, targets, material/subtype selectors,
+exclusions and distance constraints remain intact. It never relaxes a caller's
+dependency to make a plan work.
+
+The deterministic policy is
+`preserve-canonical-else-reverse-feasible-sinks/1`. Its reverse phase chooses
+dependency sinks that remain deliverable when every other remaining target is
+blocked. It requires at most `N*(N+1)/2` reverse route probes; the initial check
+and complete forward replay add at most `2*N`. The final order is replayed
+forward before publication. The search is complete for the fixed selected
+items and this monotone target-removal model; it does not search alternative
+item assignments.
+
+Opted-in results add `delivery_sequence`:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `preserved`, `reordered`, `blocked`, or `not_attempted` when initial allocation already returned shortage/unestablished targets |
+| `original_request`, `original_request_digest`, `original_plan_digest` | Complete normalized input constraints and identity before sequencing; the plan digest is null when no initial assignment exists |
+| `effective_request_digest` | Identity of top-level `request`, including any additional dependency edges |
+| `original_order`, `order` | Original canonical order and the complete accepted delivery order |
+| `routes` | One complete prefix-route record per accepted step, with exact item/source/target, route steps, blocked-target count/digest and path witness |
+| `total_delivery_route_steps` | Sum of forward routes after earlier targets are removed |
+| `blockage` | Remaining slots and infeasible final-step candidates when no order exists for the fixed selections |
+| `witness_digest` | Commitment to the complete sequence report, including both request identities, order, all prefix witnesses, outcome and work accounting |
+
+When order changes, top-level `request` and `plan` are the **effective** artifacts.
+Keep that pair together, and retain `delivery_sequence.original_request` for
+inspection. The initial `assignments` and `total_route_steps` remain the globally
+optimal assignment and cost in the original graph. Prefix routes may be longer;
+the sequencer does not minimize their total. These two costs have different
+meanings and are reported separately.
+
 ## Interpret the complete result
 
 The result is atomic and never returns an executable subset of the requested
@@ -78,6 +139,15 @@ layout.
 | `allocated` | Every slot has a distinct eligible item and an accepted modeled route; `model_feasible=true` | Complete `plan`, `plan_digest` and assignments; null shortage |
 | `shortage` | All targets are supported, but the complete observed candidate graph cannot fill the layout; `model_feasible=false` | Complete competing-slot shortage with all neighboring candidate IDs/evidence; no plan or assignments |
 | `target_unestablished` | At least one target is outside the captured region, hidden, unallocated or excluded by the route policy | Named `unestablished_targets`; null feasibility, maximum assignable count, compatible counts, shortage and plan |
+| `delivery_order_blocked` | The initial assignment exists, but those fixed selected items cannot satisfy any order respecting the original dependencies in the target-removal model | Initial assignments/cost remain diagnostic; null plan, plan digest and shortage; no partial sequence routes |
+
+For opted-in results, `model_feasibility_scope="initial_observed_candidate_graph"`
+makes the initial matching claim explicit. A `delivery_order_blocked` result can
+therefore retain `model_feasible=true` and a full maximum-assignable count while
+`delivery_sequence.candidate_model_sequence_proven=false`. This does not claim
+that another item assignment cannot work. Inspect the result status and plan
+before attempting the handoff. An initial shortage or unestablished target
+retains its original status and reports sequencing as `not_attempted`.
 
 An allocated response includes `total_route_steps`, a route-step count for each
 assignment and a `route` object containing source and target coordinates, the
@@ -98,7 +168,9 @@ turning that partial count into a placement plan.
 The result includes the normalized `dfmcp.furniture-request/1` and its existing
 ASCII-canonical digest. The separate `analysis_digest` binds the session, full
 anchor, enclosing source, map digest, normalized request, route and supply
-policies, objective and effective work/route limits. A citizen-only change still
+policies, objective and effective work/route limits. Opted-in analysis additionally
+binds the original and effective request/plan identities, sequencing policy,
+model, outcome, order and complete sequence witness. A citizen-only change still
 changes the enclosing source identity and path witnesses. A change to terrain outside the selected
 path changes the map identity and path witness. Disappearance and reappearance
 of a native item retain the enclosing state's generation history.
@@ -133,11 +205,22 @@ becoming a complete candidate-shortage claim.
 ## Exact placement handoff
 
 Save the complete returned `plan` object for the existing
-[furniture batch workflow](FURNITURE_BATCHES.md), retaining the request, source,
-canonical item handles and route witnesses for review. The artifact is the
+[furniture batch workflow](FURNITURE_BATCHES.md), retaining the original/effective
+request, source, canonical item handles and route witnesses for review. In the
+[native batch MCP host](FURNITURE_BATCH_MCP.md), pass that exact complete object
+as the JSON-string **`furniture_plan`** argument to `fortress.open_session`.
+That branch imports the selected items and strengthened dependencies unchanged.
+The artifact is the
 existing `dfmcp.furniture-plan/1`: its digest agrees with the established Python
 codec, including non-ASCII world names in the normalized request. Placement
 dependencies remain intact.
+
+Passing only `furniture_request`, or a `room_request` containing it, performs a
+**new geometric allocation** from a fresh operations capture. It can choose
+different items and does not preserve this selected-item sequence proof.
+Those intake arguments are mutually exclusive with `furniture_plan`; a request
+alone cannot import the exact returned sequence. Retain the request and evidence
+for review alongside the exact plan handoff.
 
 The artifact records exact items, targets and dependencies. It does not carry
 route, material or distance constraints as future effect preconditions. Each
@@ -147,15 +230,19 @@ prepared MCP plan, effect authority or production admission. Follow
 [`FURNITURE_COMPLETION.md`](FURNITURE_COMPLETION.md) to monitor the complete
 original layout after its placements have registered.
 
-Routes are evaluated in the current observation. A selected route may cross
-another slot's future furniture location, and later construction can block it.
-`future_routes_preserved=false` makes this limitation explicit; dependencies
-retain placement order without proving that every later route will remain open.
+Ordinary routes are evaluated in the current observation. Sequenced routes also
+account for earlier declared placement targets within that same captured model.
+Other future changes and actual game behavior can still block a route.
+`future_routes_preserved=false` and
+`delivery_sequence.future_routes_guaranteed=false` retain this limitation;
+modeled sequencing is not a promise of future native reachability.
 
 ## Shared work and whole-response budgets
 
 One work allowance covers complete-source admission, inventory classification,
-route searches, global matching and selected path witnesses. `maximum_work` can
+route searches, global matching, optional sequencing and complete forward path
+witnesses. The allowance is never renewed between allocation and sequencing.
+`maximum_work` can
 lower the 10,000,000-unit ceiling. The normalized request and plan artifacts must
 each fit 16 KiB. No full slot-by-inventory or slot-by-terrain matrix is retained;
 bounded per-slot route choices feed the exact global matcher.
@@ -168,8 +255,9 @@ token allowance after the required Agent Turn, active work and response metadata
 have been reserved. Reducing the response allowance cannot enlarge the source
 allowance.
 
-`limit` and `continuation` are not accepted. If a complete assignment, shortage
-or unknown-target response cannot fit, the query refuses without a partial plan.
+`limit` and `continuation` are not accepted. If a complete assignment, shortage,
+unknown-target response or full sequence certificate cannot fit, the query
+refuses without a partial plan or partial sequence.
 The caller can request a smaller complete layout or increase a permitted output
 budget and retry against the same published source.
 
@@ -181,7 +269,10 @@ targets and bounded authority/work. MCP query tests exercise the actual closed
 parser and presenter against decoded coherent spatial/citizen observations:
 global material competition, source and terrain identity, exact artifact digest
 parity, item generation reuse, explicit unknown targets and independent source
-and response allowances. The geometric solver's independent exhaustive graph
+and response allowances. Sequencing tests exercise blocked corridors, original
+dependency conflicts, exact native batch decoder/order compatibility, longer
+post-placement routes, complete 32-step certificates, original/effective digest
+binding and shared work/output cutoffs. The geometric solver's independent exhaustive graph
 oracle remains applicable to the shared exact matcher.
 
 These are development component checks. Their results do not establish full

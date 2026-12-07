@@ -1,5 +1,15 @@
 # Implementation Status
 
+## Unreleased — Deliver complete furniture layouts through the spatial MCP query
+
+The existing route-allocation query now accepts `sequence_deliveries: true`.
+It preserves a feasible plan or returns a complete reordered exact-item plan
+with prefix-specific delivery witnesses; blocked selections expose no executable
+plan. Omitted/false queries retain their exact predecessor output. All 177
+original-source Rust component tests pass on the December 7 nightly, including
+the independent predecessor comparison. Full workspace, transport and live-game
+qualification remain open. See [implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-07-furniture-delivery-sequencing-mcp.md).
+
 ## Unreleased — Sequence complete furniture deliveries in Rust
 
 The route allocator now has an opt-in complete delivery sequencer. It preserves

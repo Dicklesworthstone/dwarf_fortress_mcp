@@ -25,10 +25,14 @@
       "default": 16383,
       "description": "Independent inclusive ceiling on each shortest observed route. Zero accepts a source already at its target. Omission or null uses 16383."
     },
+    "sequence_deliveries": {
+      "type": "boolean", "default": false,
+      "description": "Opt in to sequencing the fixed selected items after conservatively removing each earlier placement target from the captured route graph. Preserves a feasible canonical order, otherwise adds dependencies enforcing a complete feasible order without changing items or original constraints. A blocked fixed-item order returns diagnostic assignments but no plan or inventory-shortage claim. Null is refused; omitted or false preserves existing result and artifact bytes."
+    },
     "maximum_work": {
       "type": ["integer", "null"], "minimum": 1, "maximum": 10000000,
       "default": 10000000,
-      "description": "Shared work ceiling for complete inventory classification, route search, global matching and selected path witnesses. Omission or null uses 10000000."
+      "description": "Shared work ceiling for complete inventory classification, route search, global matching, selected path witnesses and optional delivery sequencing/replay. Omission or null uses 10000000."
     }
   },
   "description": "Atomic read-only allocation over the current complete citizen-inclusive spatial observation. Selects distinct exact furniture items for every requested slot by minimum total modeled route steps, then lexical slot/item IDs, or returns a complete scoped shortage. An unsupported, hidden or uncaptured target produces target_unestablished with no feasibility or shortage claim. Requires current Query authority and matching world/site; an enclosing expected_anchor may pin the exact observation. Includes complete-source identity, canonical item handles and selected route witnesses. Returns an existing furniture-plan/1 artifact only for a complete assignment; it reserves no items, proves no native pathfinding or placement and requires fresh placement review. No pagination or partial plan is supported. Operations-only and historical profiles do not support this query."

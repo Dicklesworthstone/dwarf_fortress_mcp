@@ -97,6 +97,12 @@ partial plan; hidden, unsupported or uncaptured targets remain explicitly
 unestablished. The query grants no effect or reservation and requires fresh
 placement review. It is available only on the current spatial/1.8 observation;
 the historical allowlist and operations-only query surface do not admit it.
+Its explicit `sequence_deliveries=true` option keeps the selected items fixed
+while checking complete delivery order after earlier placement targets become
+blocked in the captured model. It preserves a feasible order or strengthens
+dependencies; a blocked fixed-item sequence returns diagnostics without an
+executable plan. Import successful exact plans through the batch host's
+`furniture_plan` input, since request-only intake allocates again.
 
 For example, an agent can traverse an observed citizen assignment from the same anchor:
 
