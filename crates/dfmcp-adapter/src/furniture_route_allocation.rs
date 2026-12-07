@@ -20,9 +20,14 @@ use dfmcp_world::map_region::{Cell, MAX_ROUTE_WORK, MapRegion};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
+mod sequence;
 mod source;
 
 pub use dfmcp_world::map_region::ROUTE_POLICY;
+pub use sequence::{
+    DeliveryBlockage, DeliveryRoute, DeliverySequence, DeliveryStatus, SEQUENCE_MODEL,
+    SEQUENCE_POLICY, SEQUENCE_SCOPE,
+};
 
 pub const POLICY: &str = "dfmcp.route-furniture-allocation/1";
 pub const PATH_POLICY: &str = "target-rooted-bfs-stable-tile-index/1";
@@ -96,6 +101,18 @@ pub struct Report {
     pub candidate_count: usize,
     pub source_records: usize,
     pub source_bytes: u64,
+    pub work_units: u64,
+}
+
+/// Initial allocation evidence and a separately modeled complete delivery order.
+/// A blocked sequence retains diagnostic selections, never an executable plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SequencedReport {
+    pub original: Report,
+    pub effective_request: Request,
+    /// Absent when the initial allocation was short or a target unestablished.
+    pub delivery_sequence: Option<DeliverySequence>,
+    /// Cumulative admission, allocation, sequencing and witness work.
     pub work_units: u64,
 }
 
@@ -336,6 +353,82 @@ pub fn plan_with_check<S: SpatialStateView + OperationsStateView + ?Sized>(
 ) -> Result<Report> {
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     let mut work = Work::new(options.maximum_work, context.budget.max_wall_millis, check)?;
+    plan_with_work(state, context, folder, site, requested, options, &mut work)
+}
+
+/// Preserve the initial selected items and find a complete dependency-respecting
+/// delivery order after conservatively deleting every earlier placement target.
+/// This opt-in model grants no placement or future native routing authority.
+pub fn plan_sequenced<S: SpatialStateView + OperationsStateView + ?Sized>(
+    state: &S,
+    context: &OperationContext,
+    folder: &str,
+    site: u32,
+    requested: &Request,
+    options: Options,
+) -> Result<SequencedReport> {
+    plan_sequenced_with_check(
+        state,
+        context,
+        folder,
+        site,
+        requested,
+        options,
+        &mut || Ok(()),
+    )
+}
+
+/// One owner check, work allowance and nonrenewing deadline spans initial source
+/// admission, allocation, complete delivery search and forward path witnesses.
+pub fn plan_sequenced_with_check<S: SpatialStateView + OperationsStateView + ?Sized>(
+    state: &S,
+    context: &OperationContext,
+    folder: &str,
+    site: u32,
+    requested: &Request,
+    options: Options,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<SequencedReport> {
+    context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
+    let mut work = Work::new(options.maximum_work, context.budget.max_wall_millis, check)?;
+    let original = plan_with_work(state, context, folder, site, requested, options, &mut work)?;
+    let (effective_request, delivery_sequence) = if original
+        .allocation
+        .as_ref()
+        .is_some_and(|a| a.shortage.is_none())
+    {
+        let map = &state
+            .spatial_observation()
+            .ok_or_else(|| invariant("sequenced furniture source disappeared"))?
+            .terrain()
+            .map;
+        let (effective, sequence) = sequence::sequence(map, &original, &mut work)?;
+        context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
+        work.charge(1)?;
+        work.checkpoint()?;
+        (effective, Some(sequence))
+    } else {
+        // Keep the original unknown/shortage outcome and accounting. No
+        // order can be certified without a complete initial assignment.
+        (original.request.clone(), None)
+    };
+    Ok(SequencedReport {
+        original,
+        effective_request,
+        delivery_sequence,
+        work_units: work.used,
+    })
+}
+
+fn plan_with_work<S: SpatialStateView + OperationsStateView + ?Sized>(
+    state: &S,
+    context: &OperationContext,
+    folder: &str,
+    site: u32,
+    requested: &Request,
+    options: Options,
+    work: &mut Work<'_>,
+) -> Result<Report> {
     if options.max_route_steps > MAX_ROUTE_STEPS {
         return Err(invalid(
             "furniture route step bound exceeds the captured map ceiling",
@@ -377,7 +470,7 @@ pub fn plan_with_check<S: SpatialStateView + OperationsStateView + ?Sized>(
     }
     // All records and backing fact values count, even for a one-slot request.
     // This uses the source allowance; hosts reserve output bytes separately.
-    let source_cost = source::preflight(snapshot, context, &mut work)?;
+    let source_cost = source::preflight(snapshot, context, work)?;
     // Privately published source codecs additionally enforce raw byte ceilings.
     work.charge(
         (observation.items.len() + observation.attachments.len() + map.cells.len()) as u64,
@@ -440,7 +533,7 @@ pub fn plan_with_check<S: SpatialStateView + OperationsStateView + ?Sized>(
             &request,
             &candidates,
             options.max_route_steps,
-            &mut work,
+            work,
         )?)
     } else {
         None
@@ -493,7 +586,7 @@ pub fn plan_with_check<S: SpatialStateView + OperationsStateView + ?Sized>(
         map_digest,
     };
     let routes = if let Some(result) = &allocation {
-        selected_routes(map, &request, result, &items, pin, &mut work)?
+        selected_routes(map, &request, result, &items, pin, work)?
     } else {
         BTreeMap::new()
     };

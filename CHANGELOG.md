@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Find complete furniture delivery orders in Rust
+
+Add opt-in fixed-selection delivery sequencing to the route allocator. Preserve
+valid existing orderings, compile stronger dependencies when needed, and explain
+blocked selections without inventing an inventory shortage. See [the functional
+increment](CHANGELOG.d/2026-12-07-furniture-delivery-sequencing-adapter.md).
+
 ## Unreleased — Allocate complete furniture layouts by observed delivery routes
 
 Add `furniture_route_allocation` to current spatial MCP queries. Choose a global

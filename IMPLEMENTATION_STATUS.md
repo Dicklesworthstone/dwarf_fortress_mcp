@@ -1,5 +1,18 @@
 # Implementation Status
 
+## Unreleased — Sequence complete furniture deliveries in Rust
+
+The route allocator now has an opt-in complete delivery sequencer. It preserves
+the selected items, original constraints and an already feasible canonical
+order; otherwise it strengthens dependencies to avoid obstructions caused by
+earlier placements. A blocked fixed selection returns no complete delivery
+certificate. Source admission, allocation, ordering and forward witnesses share
+one work allowance and deadline. All 63 actual-source adapter component tests
+pass on the December 7 nightly, including 13 new sequencing groups and 500
+independent ordering-oracle cases. Full workspace, transport and live-game
+qualification remain open. See [implementation and evidence
+scope](IMPLEMENTATION_STATUS.d/2026-12-07-furniture-delivery-sequencing-adapter.md).
+
 ## Unreleased — Allocate whole furniture layouts through observed routes
 
 The current spatial/1.8 MCP query now selects distinct furniture for an entire
