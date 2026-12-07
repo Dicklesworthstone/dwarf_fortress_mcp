@@ -209,6 +209,14 @@ fn render(
     let complete =
         placed && goal.is_some_and(|g| g["semantic_completion_proven"].as_bool() == Some(true));
     let original = digest(&view["original_plan"]["plan_digest"]);
+    // Candidate discovery ends when this opening can no longer inspect its
+    // source. Raw inventory pages remain readable after retaining a plan.
+    let discovery_available = verified
+        && !uncertain
+        && original.is_none()
+        && matches!(mode, Some("control" | "reconcile"));
+    let continuation_available =
+        verified && (view["observation"]["kind"] != "furniture_candidates" || discovery_available);
     let clock_offers = clock_presentation::offers(clock_presentation::Context {
         view,
         clock: clock.as_ref(),
@@ -299,13 +307,22 @@ fn render(
             recommendations.push(next("observe_original_construction","fortress.wait",
                 "Acquire one bounded receipt-linked construction sample at the original cadence; this call does not advance game time.",false,
                 json!({"session_id":session.map(|s|s.to_string())})));
-        } else if original.is_none()
-            && mode != Some("offline")
+        } else if discovery_available
+            && view["observation"]["kind"] == "furniture_candidates"
             && view["observation"]["schema"] == "dfmcp.furniture-candidates/2"
             && view["observation"]["next_query"].is_object()
         {
             recommendations.push(next("inspect_next_ranked_furniture_choices","fortress.query",
                 "Inspect the next ranked alternatives using the complete source-bound query. Candidates still need an explicit deadline and fresh ordinary furniture planning before placement.",false,
+                json!({"session_id":session.map(|s|s.to_string()),
+                    "query":view["observation"]["next_query"].to_string()})));
+        } else if discovery_available
+            && view["observation"]["kind"] == "furniture_candidates"
+            && view["observation"]["schema"] == "dfmcp.furniture-candidates/1"
+            && view["observation"]["next_query"].is_object()
+        {
+            recommendations.push(next("continue_furniture_discovery","fortress.query",
+                "Continue the bounded pair-order search with the exact returned query; an empty partial page does not prove absence.",false,
                 json!({"session_id":session.map(|s|s.to_string()),
                     "query":view["observation"]["next_query"].to_string()})));
         } else if original.is_none() && view["observation"].is_null() && mode != Some("offline") {
@@ -459,7 +476,7 @@ fn render(
             "complete_domains":if verified{vec!["this_runtime_original_goal_custody"]}else{vec![]},
             "partial_domains":["canonical spatial item selection","receipt-linked selected construction","original-bound finite clock journal"],
             "omitted_domains":["other controllers","multi-step furnishing","automatic chaining of runs","named fortress lineage of clock source","checkpoint and restore","continuous goal truth"],
-            "continuation":if verified{view["observation"]["next_query"].clone()}else{Value::Null}}))
+            "continuation":if continuation_available{view["observation"]["next_query"].clone()}else{Value::Null}}))
         .references(vec![identity]);
     if let Some(id) = session {
         turn = turn.session_id(id.to_string());

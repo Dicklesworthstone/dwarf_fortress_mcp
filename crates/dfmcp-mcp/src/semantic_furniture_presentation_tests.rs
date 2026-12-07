@@ -444,8 +444,9 @@ fn ranked_candidates_cannot_survive_as_current_guidance_after_error_close_or_out
         assert!(
             out["agent_turn"]["recommendations"]
                 .as_array()
-                .is_some_and(|items| items.iter().all(|next| next["recommendation_id"]
-                    != "inspect_next_ranked_furniture_choices")),
+                .is_some_and(|items| items.iter().all(
+                    |next| next["recommendation_id"] != "inspect_next_ranked_furniture_choices"
+                )),
             "case {case}"
         );
         if case != 1 {
@@ -775,6 +776,200 @@ fn closing_a_clock_session_preserves_running_identity_without_offering_further_a
             "1".repeat(64)
         );
         assert!(out["agent_turn"]["briefing"]["semantic_completion_proven_at_anchor"].is_null());
+    }
+    Ok(())
+}
+
+fn legacy_choices() -> Value {
+    let mut view = ranked_choices();
+    view["observation"]["schema"] = json!("dfmcp.furniture-candidates/1");
+    view["observation"]["selection"] = Value::Null;
+    view["observation"]["next_query"] = json!({
+        "mode":"furniture_candidates","expected_observation":"a".repeat(64),
+        "kind":"bed","item":"42","target":[12,12,5],"offset":3,
+        "route":{"max_steps":100,"max_work":100000},"limit":1,"max_pairs":256
+    });
+    view
+}
+
+fn discovery_packet(
+    view: Value,
+    mode: Option<&str>,
+    retained: Option<Value>,
+    uncertain: bool,
+) -> Result<Value, serde_json::Error> {
+    serde_json::from_str(&packet(
+        "fortress.query",
+        Some(SessionId::new(77)),
+        None,
+        mode,
+        Some(RequestId::new(8)),
+        None,
+        view,
+        retained,
+        uncertain,
+    ))
+}
+
+fn is_candidate_continuation(next: &Value) -> bool {
+    matches!(
+        next["recommendation_id"].as_str(),
+        Some("inspect_next_ranked_furniture_choices" | "continue_furniture_discovery")
+    )
+}
+
+#[test]
+fn candidate_continuations_preserve_exact_queries_and_inventory_read_semantics()
+-> Result<(), serde_json::Error> {
+    for (view, id) in [
+        (ranked_choices(), "inspect_next_ranked_furniture_choices"),
+        (legacy_choices(), "continue_furniture_discovery"),
+    ] {
+        for mode in ["control", "reconcile"] {
+            let expected = view["observation"]["next_query"].clone();
+            let out = discovery_packet(view.clone(), Some(mode), None, false)?;
+            let next = &out["agent_turn"]["recommendations"][0];
+            assert_eq!(next["recommendation_id"], id);
+            assert_eq!(next["tool"], "fortress.query");
+            assert_eq!(next["requires_confirmation"], false);
+            assert_eq!(
+                next["arguments"]["session_id"],
+                "0000000000000000000000000000004d"
+            );
+            let encoded: String = serde_json::from_value(next["arguments"]["query"].clone())?;
+            assert_eq!(serde_json::from_str::<Value>(&encoded)?, expected);
+            assert_eq!(out["agent_turn"]["coverage"]["continuation"], expected);
+            assert!(next["arguments"].get("deadline_tick").is_none());
+            assert!(next["arguments"].get("confirmed").is_none());
+            assert_eq!(out["agent_turn"]["briefing"]["mutation_admissible"], false);
+        }
+    }
+
+    // Raw item inspection is still legal after this runtime retains a plan,
+    // including the existing uncertain-effect read path and untagged pages.
+    for tagged in [false, true] {
+        for uncertain in [false, true] {
+            let mut view = source();
+            view["effect_uncertain"] = json!(uncertain);
+            let query = json!({"mode":"items","expected_observation":"a".repeat(64),
+                "offset":2,"limit":1});
+            view["observation"] = json!({"items":[],"next_query":query});
+            if tagged {
+                view["observation"]["kind"] = json!("items");
+            }
+            let out = discovery_packet(view, Some("control"), None, uncertain)?;
+            assert_eq!(out["agent_turn"]["coverage"]["continuation"], query);
+            assert!(
+                out["agent_turn"]["recommendations"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(|next| !is_candidate_continuation(next)))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unavailable_candidate_discovery_withdraws_both_guidance_and_coverage()
+-> Result<(), serde_json::Error> {
+    for base in [ranked_choices(), legacy_choices()] {
+        for case in 0..9 {
+            let mut view = base.clone();
+            let mut mode = Some("control");
+            let mut retained = None;
+            let mut uncertain = false;
+            match case {
+                0 => view["retained_state_currently_verified"] = json!(false),
+                1 => {
+                    retained = Some(view);
+                    view = json!({"ok":false,"error":{"code":"capability_denied"}});
+                }
+                2 => view["effect_uncertain"] = json!(true),
+                3 => uncertain = true,
+                4 => view["session_closed"] = json!(true),
+                5 => mode = Some("offline"),
+                6 => mode = None,
+                7 => view["original_plan"] = source()["original_plan"].clone(),
+                _ => view["placement_may_have_started"] = json!(true),
+            }
+            let out = discovery_packet(view, mode, retained, uncertain)?;
+            assert!(
+                out["agent_turn"]["coverage"]["continuation"].is_null(),
+                "case {case}"
+            );
+            assert!(
+                out["agent_turn"]["recommendations"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(|next| !is_candidate_continuation(next))),
+                "case {case}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_legacy_pages_continue_without_claiming_absence_and_terminal_pages_stop()
+-> Result<(), serde_json::Error> {
+    let mut view = legacy_choices();
+    view["observation"]["candidates"] = json!([]);
+    view["observation"]["entire_pair_domain_examined"] = json!(false);
+    let expected = view["observation"]["next_query"].clone();
+    let out = discovery_packet(view, Some("control"), None, false)?;
+    assert_eq!(out["result"]["observation"]["candidates"], json!([]));
+    assert_eq!(
+        out["result"]["observation"]["entire_pair_domain_examined"],
+        false
+    );
+    assert_eq!(
+        out["agent_turn"]["recommendations"][0]["recommendation_id"],
+        "continue_furniture_discovery"
+    );
+    assert_eq!(out["agent_turn"]["coverage"]["continuation"], expected);
+
+    for mut terminal in [ranked_choices(), legacy_choices()] {
+        terminal["observation"]["complete"] = json!(true);
+        terminal["observation"]["next_query"] = Value::Null;
+        terminal["observation"]["candidates"] = json!([]);
+        let out = discovery_packet(terminal, Some("control"), None, false)?;
+        assert!(out["agent_turn"]["coverage"]["continuation"].is_null());
+        assert!(
+            out["agent_turn"]["recommendations"]
+                .as_array()
+                .is_some_and(|items| items.iter().all(|next| !is_candidate_continuation(next)))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn discovery_output_overflow_withdraws_the_entire_candidate_page_and_continuation()
+-> Result<(), serde_json::Error> {
+    for mut view in [ranked_choices(), legacy_choices()] {
+        view["observation"]["extra"] = json!("x".repeat(RESPONSE_RESERVE as usize));
+        let encoded = packet(
+            "fortress.query",
+            Some(SessionId::new(77)),
+            None,
+            Some("control"),
+            Some(RequestId::new(8)),
+            None,
+            view,
+            None,
+            false,
+        );
+        assert!(encoded.len() as u64 <= RESPONSE_RESERVE);
+        let out: Value = serde_json::from_str(&encoded)?;
+        assert_eq!(out["result"]["error"]["code"], "budget_exceeded");
+        assert!(out["result"]["observation"].is_null());
+        assert!(out["retained_reference"]["observation"].is_null());
+        assert!(out["agent_turn"]["coverage"]["continuation"].is_null());
+        assert!(
+            out["agent_turn"]["recommendations"]
+                .as_array()
+                .is_some_and(|items| items.iter().all(|next| !is_candidate_continuation(next)))
+        );
+        assert_eq!(out["agent_turn"]["briefing"]["mutation_admissible"], false);
     }
     Ok(())
 }

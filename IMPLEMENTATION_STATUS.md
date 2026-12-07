@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Keep furniture discovery guidance usable
+
+Candidate continuations now require a verified online discovery owner with no
+uncertain effect or retained original goal. Raw inventory pagination retains
+its existing read semantics. Legacy candidate pages carry exact next-query
+guidance, including empty intermediate pages. All 162 Python schema cases and
+scoped latest-nightly formatting pass; current Rust execution remains pending.
+See [implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-07-furniture-discovery-guidance.md).
+
 ## Unreleased — Expose shortest furniture delivery through MCP
 
 The existing furniture candidate query now offers complete-domain

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Preserve usable furniture discovery continuations
+
+Withdraw candidate continuations when discovery is unavailable, retain valid
+inventory pagination after original-plan ownership, and guide agents through
+empty legacy candidate pages using their exact returned query. See [the
+functional increment](CHANGELOG.d/2026-12-07-furniture-discovery-guidance.md).
+
 ## Unreleased — Discover shortest furniture delivery through MCP
 
 Expose ranked original-source furniture candidates through the existing query,
