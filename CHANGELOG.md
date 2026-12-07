@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Connect shortest furniture delivery to the original runtime
+
+Add complete-domain ranked discovery with source-bound continuations, current
+policy revalidation and ordinary fresh Plan/Commit handoff. Apply complete-source
+entity budgets to legacy and ranked queries. See [the functional increment](CHANGELOG.d/2026-12-07-ranked-furniture-runtime.md).
+
 ## Unreleased — Rank complete furniture delivery domains
 
 Add complete-domain shortest-delivery selection to the Rust furniture adapter,

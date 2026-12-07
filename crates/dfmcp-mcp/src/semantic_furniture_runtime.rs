@@ -40,6 +40,7 @@ mod advancement;
 pub mod clock;
 mod discovery;
 pub mod native;
+mod ranked_discovery;
 use clock::{Clock, ClockTarget, ClockView, RunRequest};
 pub mod policy;
 pub mod request;

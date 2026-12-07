@@ -49,6 +49,20 @@ impl<S: Shell> Runtime<S> {
             .ok_or_else(|| invalid("typed furniture discovery source is absent"))?;
         let map = &raw.spatial().terrain().map;
         let observed = raw.spatial().operations();
+        // Qualified spatial evidence includes the citizen roster. The caller
+        // may narrow its allowance after acquisition, so admit all source
+        // entities before policy validation or complete-source hashing.
+        let entities = 2usize
+            .saturating_add(map.cells.len())
+            .saturating_add(observed.items.len())
+            .saturating_add(observed.jobs.jobs.len())
+            .saturating_add(observed.buildings.len())
+            .saturating_add(raw.citizens().len());
+        if entities > c.budget.max_entities as usize {
+            return Err(exhausted(
+                "complete furniture source exceeds the current entity allowance",
+            ));
+        }
         let mut work = Work::new(c)?;
         let output = work.reserve(VIEW_BYTES)?;
         let policy = self.shell.discovery_policy(&work.current()?)?;

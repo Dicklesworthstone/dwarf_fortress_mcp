@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Rank original furniture choices under exact source custody
+
+The original furniture runtime now publishes complete-domain shortest-delivery
+pages with exact source/session/policy continuations and fresh-plan handoff.
+Legacy and ranked queries admit the full citizen-bearing source against narrowed
+entity budgets. All 26 actual-source adapter discovery groups pass; new runtime
+regressions are authored and reviewed, with execution pending at this checkpoint.
+Public MCP exposure follows separately. See [implementation and validation scope](IMPLEMENTATION_STATUS.d/2026-12-07-ranked-furniture-runtime.md).
+
 ## Unreleased — Rank complete observed furniture delivery choices
 
 The Rust adapter now selects globally shortest observed furniture routes across

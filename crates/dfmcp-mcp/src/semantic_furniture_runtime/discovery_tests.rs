@@ -2,6 +2,9 @@ use super::*;
 use dfmcp_adapter::semantic_furniture::discovery::DiscoveryRequest;
 use dfmcp_world::map_region::{Cell as MapCell, MapRegion, Region, Shape, Tile};
 
+#[path = "discovery_ranked_tests.rs"]
+mod ranked_tests;
+
 fn request() -> DiscoveryRequest {
     DiscoveryRequest {
         kind: BuildKind::Bed,
@@ -171,7 +174,7 @@ fn discovery_rechecks_source_authority_budget_and_exact_anchor() -> Result<()> {
     let mut runtime = host.runtime(Mode::Control)?;
     let seal = observe(&mut runtime)?;
     let original = host.native_disk.durable();
-    for gate in 0..6 {
+    for gate in 0..7 {
         let mut c = runtime.context(gate == 4)?;
         match gate {
             0 => host.evidence.borrow_mut().permitted = false,
@@ -181,6 +184,15 @@ fn discovery_rechecks_source_authority_budget_and_exact_anchor() -> Result<()> {
                 .grants
                 .retain(|grant| grant.capability != Capability::Observe),
             5 => c.anchor.tick = GameTick(c.anchor.tick.get() + 1),
+            6 => {
+                let raw = host.evidence.borrow().observation.clone();
+                let operations = raw.spatial().operations();
+                c.budget.max_entities = (1
+                    + raw.spatial().terrain().map.cells.len()
+                    + operations.items.len()
+                    + operations.jobs.jobs.len()
+                    + operations.buildings.len()) as u32;
+            }
             _ => {}
         }
         assert!(

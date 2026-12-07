@@ -69,6 +69,12 @@ struct Host {
     original_archive_ack_lost: Rc<Cell<bool>>,
     recovery: Option<Recovery>,
     policy: Rc<Cell<bool>>,
+    discovery_override:
+        Rc<RefCell<Option<dfmcp_adapter::semantic_furniture::discovery::DiscoveryPolicy>>>,
+    discovery_late_override:
+        Rc<RefCell<Option<dfmcp_adapter::semantic_furniture::discovery::DiscoveryPolicy>>>,
+    environment_calls: Rc<Cell<usize>>,
+    environment_fail_at: Rc<Cell<Option<usize>>>,
     open_calls: Rc<Cell<usize>>,
     clock: Option<runtime_clock_tests::ClockResources>,
 }
@@ -93,6 +99,10 @@ impl Host {
             original_archive_ack_lost: Rc::new(Cell::new(false)),
             recovery: None,
             policy: Rc::new(Cell::new(true)),
+            discovery_override: Rc::new(RefCell::new(None)),
+            discovery_late_override: Rc::new(RefCell::new(None)),
+            environment_calls: Rc::new(Cell::new(0)),
+            environment_fail_at: Rc::new(Cell::new(None)),
             open_calls: Rc::new(Cell::new(0)),
             clock: None,
         })
@@ -183,6 +193,14 @@ impl Shell for Host {
         self.recovery
     }
     fn check_environment(&self) -> Result<()> {
+        let calls = self.environment_calls.get() + 1;
+        self.environment_calls.set(calls);
+        if self.environment_fail_at.get() == Some(calls) {
+            return Err(DfmcpError::new(
+                ErrorCode::CancellationRequested,
+                "injected query interruption",
+            ));
+        }
         Ok(())
     }
     fn placement_enabled(&self) -> bool {
@@ -263,6 +281,13 @@ impl Shell for Host {
         c.authorize(Capability::Observe, RiskTier::ReadOnly, &[], None)?;
         if !self.policy.get() {
             return Err(denied("test discovery policy revoked"));
+        }
+        let selected = self.discovery_override.borrow().clone();
+        if let Some(changed) = self.discovery_late_override.borrow_mut().take() {
+            *self.discovery_override.borrow_mut() = Some(changed);
+        }
+        if let Some(policy) = selected {
+            return Ok(policy);
         }
         let [x, y, z] = self.binding.dimensions();
         Ok(
