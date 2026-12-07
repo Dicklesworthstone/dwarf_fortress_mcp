@@ -8,7 +8,9 @@ use crate::semantic_furniture_runtime::{
     NativeRuntime, Request, View, digest,
 };
 use dfmcp_adapter::build_placement::BuildKind;
-use dfmcp_adapter::semantic_furniture::discovery::{DiscoveryRequest, RouteRequest};
+use dfmcp_adapter::semantic_furniture::discovery::{
+    DiscoveryRequest, RankedDiscoveryRequest, RouteRequest,
+};
 use dfmcp_core::{
     DfmcpError, Digest32, ErrorCode, OperationContext, RequestId, Result, SessionId, WorkBudget,
 };
@@ -54,6 +56,11 @@ enum Action {
     FurnitureCandidates {
         seal: Digest32,
         request: DiscoveryRequest,
+    },
+    RankedFurnitureCandidates {
+        seal: Digest32,
+        request: RankedDiscoveryRequest,
+        expected_selection: Option<Digest32>,
     },
     Plan(Request),
     PlanRun(RunRequest),
@@ -101,6 +108,11 @@ impl Action {
             Self::FurnitureCandidates { seal, request } => {
                 runtime.furniture_candidates(seal, request, c)
             }
+            Self::RankedFurnitureCandidates {
+                seal,
+                request,
+                expected_selection,
+            } => runtime.ranked_furniture_candidates(seal, request, expected_selection, c),
             Self::Plan(request) => runtime.plan(request, c),
             Self::PlanRun(request) => runtime.prepare_run(request, c),
             Self::Commit { seal, confirmed } => runtime.commit(seal, confirmed, c),
@@ -525,7 +537,7 @@ pub fn fortress_observe(session_id: String) -> String {
 }
 
 #[tool(
-    description = "Inspect the original plan, paired review and anchored construction history. Optional closed JSON mode=items with expected_observation,offset,limit pages canonical items. mode=furniture_candidates additionally requires kind bed/chair/table and max_pairs 1..4096, with optional canonical item and target [x,y,z] filters. Optional route={max_steps:0..16383,max_work:1..1000000} requires a bounded observed item-to-target route. Returns conservative item/target choices and a complete next_query. Every page binds the exact retained observation; candidates still require ordinary planning and fresh native review. No native calls."
+    description = "Inspect the original plan, paired review and anchored construction history. Optional closed JSON mode=items with expected_observation,offset,limit pages canonical items. mode=furniture_candidates additionally requires kind bed/chair/table and max_pairs 1..4096, with optional canonical item and target [x,y,z] filters. Optional route={max_steps:0..16383,max_work:1..1000000} requires a bounded observed item-to-target route. Add selection=shortest_delivery to rank the complete bounded pair domain by route steps then target z/y/x and item ID; this requires route and uses rank_offset instead of offset. Follow next_query with its expected_selection pin for ranked continuations. Every page binds the exact retained observation; candidates still require ordinary planning and fresh native review. No native calls."
 )]
 pub fn fortress_query(session_id: String, query: Option<String>) -> String {
     with_session(session_id, "fortress.query", None, || {
@@ -550,10 +562,33 @@ enum Query {
         target: Option<[u32; 3]>,
         #[serde(default)]
         route: Option<RouteInput>,
-        offset: usize,
+        #[serde(default, deserialize_with = "present_value")]
+        offset: Option<usize>,
         limit: usize,
         max_pairs: usize,
+        #[serde(default, deserialize_with = "present_value")]
+        selection: Option<CandidateSelection>,
+        #[serde(default, deserialize_with = "present_value")]
+        rank_offset: Option<usize>,
+        #[serde(default, deserialize_with = "present_value")]
+        expected_selection: Option<String>,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum CandidateSelection {
+    ShortestDelivery,
+}
+
+// The new selection fields may be omitted, but explicit null is not a policy
+// or a continuation. Legacy optional item, target and route keep their meaning.
+fn present_value<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -602,6 +637,9 @@ fn query_action(raw: Option<&str>) -> Result<Action> {
             offset,
             limit,
             max_pairs,
+            selection,
+            rank_offset,
+            expected_selection,
         } => {
             let kind = match kind.as_str() {
                 "bed" => BuildKind::Bed,
@@ -628,15 +666,62 @@ fn query_action(raw: Option<&str>) -> Result<Action> {
                     Ok(dfmcp_core::EntityId::new(value))
                 })
                 .transpose()?;
+            let route = route.map(|route| RouteRequest {
+                max_steps: route.max_steps,
+                max_work: route.max_work,
+            });
+            if let Some(CandidateSelection::ShortestDelivery) = selection {
+                if offset.is_some() {
+                    return Err(error(
+                        ErrorCode::InvalidRequest,
+                        "ranked furniture uses rank_offset, never a pair offset",
+                    ));
+                }
+                let route = route.ok_or_else(|| {
+                    error(
+                        ErrorCode::InvalidRequest,
+                        "shortest furniture selection requires an observed route",
+                    )
+                })?;
+                let request = RankedDiscoveryRequest {
+                    kind,
+                    item,
+                    target,
+                    route,
+                    rank_offset: rank_offset.map_or(0, |value| value),
+                    limit,
+                    max_pairs,
+                };
+                request.validate()?;
+                if (request.rank_offset > 0) != expected_selection.is_some() {
+                    return Err(error(
+                        ErrorCode::InvalidRequest,
+                        "ranked continuation requires expected_selection exactly when rank_offset is nonzero",
+                    ));
+                }
+                return Ok(Action::RankedFurnitureCandidates {
+                    seal: digest(&expected_observation)?,
+                    request,
+                    expected_selection: expected_selection.as_deref().map(digest).transpose()?,
+                });
+            }
+            if rank_offset.is_some() || expected_selection.is_some() {
+                return Err(error(
+                    ErrorCode::InvalidRequest,
+                    "rank_offset and expected_selection require shortest_delivery selection",
+                ));
+            }
             let request = DiscoveryRequest {
                 kind,
                 item,
                 target,
-                route: route.map(|route| RouteRequest {
-                    max_steps: route.max_steps,
-                    max_work: route.max_work,
-                }),
-                offset,
+                route,
+                offset: offset.ok_or_else(|| {
+                    error(
+                        ErrorCode::InvalidRequest,
+                        "pair-ordered furniture requires offset",
+                    )
+                })?,
                 limit,
                 max_pairs,
             };
@@ -806,7 +891,7 @@ pub fn run_stdio() {
         .tool(FortressPlan).tool(FortressCommit).tool(FortressWait)
         .tool(FortressCancel).tool(FortressCheckpoint).tool(FortressRestore)
         .tool(FortressExplain).tool(FortressDoctor)
-        .instructions("Explicitly unadmitted original furniture construction runtime. Open, observe, query furniture_candidates for source-bound item/target choices or items for raw inventory, plan one bed/chair/table, review the paired seal, confirm one placement, then wait for the original construction goal. Optional finite runs need nonzero negotiated ticks, independent clock authority, plan(kind=run), and separate confirmation with scope=run. Wait never starts or chains runs. One retained goal; no automatic redispatch. Keep complete original and clock journal recovery handoffs outside private custody. Placement is historical; current receipt-linked construction and original temporal achievement are separate proof claims. Operator development source acceptance is not compatibility admission.")
+        .instructions("Explicitly unadmitted original furniture construction runtime. Open, observe, query furniture_candidates for source-bound item/target choices or items for raw inventory; selection=shortest_delivery with mandatory route ranks the complete bounded pair domain. Plan one bed/chair/table, review the paired seal, confirm one placement, then wait for the original construction goal. Optional finite runs need nonzero negotiated ticks, independent clock authority, plan(kind=run), and separate confirmation with scope=run. Wait never starts or chains runs. One retained goal; no automatic redispatch. Keep complete original and clock journal recovery handoffs outside private custody. Placement is historical; current receipt-linked construction and original temporal achievement are separate proof claims. Operator development source acceptance is not compatibility admission.")
         .build();
     crate::run_modern_stdio(server);
 }
@@ -1154,6 +1239,142 @@ mod tests {
         let cancelled = cancel_action(Some("run"))?;
         assert!(cancelled.may_control_clock());
         assert!(!cancelled.may_place());
+        Ok(())
+    }
+
+    #[test]
+    fn shortest_delivery_intake_separates_ranked_pages_from_pair_offsets() -> Result<()> {
+        let query = json!({"mode":"furniture_candidates","selection":"shortest_delivery",
+            "expected_observation":Digest32::of_bytes(b"ranked furniture source").to_hex(),
+            "kind":"bed","limit":16,"max_pairs":256,
+            "route":{"max_steps":100,"max_work":100000}});
+        let first = query_action(Some(&query.to_string()))?;
+        assert!(matches!(
+            &first,
+            Action::RankedFurnitureCandidates {
+                request: RankedDiscoveryRequest {
+                    kind: BuildKind::Bed,
+                    rank_offset: 0,
+                    limit: 16,
+                    max_pairs: 256,
+                    route: RouteRequest {
+                        max_steps: 100,
+                        max_work: 100000
+                    },
+                    item: None,
+                    target: None
+                },
+                expected_selection: None,
+                ..
+            }
+        ));
+        assert!(!first.may_place());
+        assert!(!first.may_control_clock());
+        let mut next = query.clone();
+        next["rank_offset"] = json!(16);
+        next["expected_selection"] =
+            json!(Digest32::of_bytes(b"complete selection").to_hex());
+        next["item"] = json!("2199023255563");
+        next["target"] = json!([12, 12, 5]);
+        assert!(matches!(
+            query_action(Some(&next.to_string()))?,
+            Action::RankedFurnitureCandidates {
+                request: RankedDiscoveryRequest {
+                    rank_offset: 16,
+                    item: Some(_),
+                    target: Some([12, 12, 5]),
+                    ..
+                },
+                expected_selection: Some(_),
+                ..
+            }
+        ));
+        for field in ["route", "rank_offset", "expected_selection", "limit", "max_pairs"] {
+            let mut changed = next.clone();
+            changed
+                .as_object_mut()
+                .ok_or_else(|| error(ErrorCode::InternalInvariantViolation, "query fixture"))?
+                .remove(field);
+            assert!(
+                query_action(Some(&changed.to_string())).is_err(),
+                "missing {field}"
+            );
+        }
+        for (field, value) in [
+            ("offset", json!(0)),
+            ("offset", Value::Null),
+            ("rank_offset", json!(4097)),
+            ("rank_offset", json!(-1)),
+            ("rank_offset", json!(1.0)),
+            ("rank_offset", Value::Null),
+            ("expected_selection", json!("0".repeat(64))),
+            ("expected_selection", json!("A".repeat(64))),
+            ("expected_selection", Value::Null),
+            ("selection", json!("first")),
+            ("selection", Value::Null),
+            ("route", Value::Null),
+            ("route", json!({"max_steps":16384,"max_work":100000})),
+            ("route", json!({"max_steps":100,"max_work":1000001})),
+            ("route", json!({"max_steps":100,"max_work":0})),
+            ("item", json!("01")),
+            ("item", json!("18446744073709551616")),
+            ("item", json!(42)),
+            ("target", json!([0,12,5])),
+            ("kind", json!("door")),
+            ("max_pairs", json!(4097)),
+            ("limit", json!(33)),
+            ("path", json!("client-path")),
+            ("native_item_id", json!(42)),
+            ("scope", json!([0,0,0,63,63,7])),
+            ("policy", json!("permissive")),
+        ] {
+            let mut changed = next.clone();
+            changed[field] = value;
+            assert!(query_action(Some(&changed.to_string())).is_err(), "{field}");
+        }
+        let mut first_with_pin = query.clone();
+        first_with_pin["expected_selection"] = next["expected_selection"].clone();
+        assert!(query_action(Some(&first_with_pin.to_string())).is_err());
+        let mut legacy = query.clone();
+        legacy
+            .as_object_mut()
+            .ok_or_else(|| error(ErrorCode::InternalInvariantViolation, "query fixture"))?
+            .remove("selection");
+        assert!(
+            query_action(Some(&legacy.to_string())).is_err(),
+            "legacy still requires offset"
+        );
+        legacy["offset"] = json!(0);
+        assert!(matches!(
+            query_action(Some(&legacy.to_string()))?,
+            Action::FurnitureCandidates { .. }
+        ));
+        for (key, value) in [
+            ("rank_offset", json!(0)),
+            ("expected_selection", next["expected_selection"].clone()),
+        ] {
+            let mut changed = legacy.clone();
+            changed[key] = value;
+            assert!(query_action(Some(&changed.to_string())).is_err(), "legacy {key}");
+        }
+        for field in [
+            "mode",
+            "selection",
+            "rank_offset",
+            "expected_selection",
+            "route",
+            "item",
+            "target",
+        ] {
+            let duplicate = next
+                .to_string()
+                .replacen('{', &format!("{{\"{field}\":{},", next[field]), 1);
+            assert!(query_action(Some(&duplicate)).is_err(), "duplicate {field}");
+        }
+        let mut zero = query.clone();
+        zero["route"] = json!({"max_steps":0,"max_work":1});
+        zero["rank_offset"] = json!(0);
+        assert!(query_action(Some(&zero.to_string())).is_ok());
         Ok(())
     }
 

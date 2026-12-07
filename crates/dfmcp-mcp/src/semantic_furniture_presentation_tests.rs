@@ -336,6 +336,125 @@ fn offers_clock(packet: &Value, tool: &str) -> bool {
         })
 }
 
+fn ranked_choices() -> Value {
+    let mut view = source();
+    for field in [
+        "original_plan",
+        "review",
+        "recovery",
+        "native_state",
+        "native_phase",
+    ] {
+        view[field] = Value::Null;
+    }
+    view["prepared_in_this_opening"] = json!(false);
+    view["native_needs_query"] = json!(false);
+    view["observation"] = json!({"kind":"furniture_candidates","schema":"dfmcp.furniture-candidates/2",
+        "seal":"a".repeat(64),"entire_pair_domain_examined":true,"complete":false,
+        "selection":{"witness":"b".repeat(64),"scan_witness":"c".repeat(64),
+            "native_pathfinding_proven":false,"continuous_stability_proven":false},
+        "candidates":[{"rank":0,"route":{"steps":0,"path_witness":"d".repeat(64)},
+            "plan_selection":{"expected_observation":"a".repeat(64),"kind":"bed","item":"42","target":[12,12,5]}}],
+        "next_query":{"mode":"furniture_candidates","selection":"shortest_delivery",
+            "expected_observation":"a".repeat(64),"expected_selection":"b".repeat(64),
+            "kind":"bed","item":"42","target":[12,12,5],"rank_offset":1,
+            "route":{"max_steps":100,"max_work":100000},"limit":1,"max_pairs":256}});
+    view
+}
+
+#[test]
+fn ranked_candidate_packet_preserves_the_exact_query_and_requires_ordinary_planning()
+-> Result<(), serde_json::Error> {
+    let view = ranked_choices();
+    let query = view["observation"]["next_query"].clone();
+    let out = run("fortress.query", view, None, false)?;
+    let next = &out["agent_turn"]["recommendations"][0];
+    assert_eq!(next["tool"], "fortress.query");
+    assert_eq!(next["requires_confirmation"], false);
+    let encoded: String = serde_json::from_value(next["arguments"]["query"].clone())?;
+    assert_eq!(serde_json::from_str::<Value>(&encoded)?, query);
+    assert_eq!(out["agent_turn"]["coverage"]["continuation"], query);
+    assert_eq!(
+        out["result"]["observation"]["selection"]["native_pathfinding_proven"],
+        false
+    );
+    assert!(
+        out["agent_turn"]["active_work"]["pending_plans"]
+            .as_array()
+            .is_some_and(|plans| plans.is_empty())
+    );
+    assert!(
+        out["agent_turn"]["active_work"]["confirmations"]
+            .as_array()
+            .is_some_and(|gates| gates.is_empty())
+    );
+    assert_eq!(out["agent_turn"]["briefing"]["mutation_admissible"], false);
+    let mut terminal = ranked_choices();
+    terminal["observation"]["complete"] = json!(true);
+    terminal["observation"]["next_query"] = Value::Null;
+    let out = run("fortress.query", terminal, None, false)?;
+    assert!(out["agent_turn"]["coverage"]["continuation"].is_null());
+    assert!(
+        out["agent_turn"]["recommendations"]
+            .as_array()
+            .is_some_and(|next| next.is_empty())
+    );
+    Ok(())
+}
+
+#[test]
+fn ranked_candidates_cannot_survive_as_current_guidance_after_error_close_or_output_failure()
+-> Result<(), serde_json::Error> {
+    for case in 0..4 {
+        let view = ranked_choices();
+        let out = match case {
+            0 => run(
+                "fortress.query",
+                json!({"ok":false,"retained_state_currently_verified":false}),
+                Some(view),
+                false,
+            )?,
+            1 => run("fortress.query", view, None, true)?,
+            2 => {
+                let mut closed = view;
+                closed["session_closed"] = json!(true);
+                run("fortress.cancel", closed, None, false)?
+            }
+            _ => {
+                let mut oversized = view;
+                oversized["observation"]["oversized"] =
+                    json!("x".repeat(RESPONSE_RESERVE as usize));
+                let encoded = packet(
+                    "fortress.query",
+                    Some(SessionId::new(77)),
+                    None,
+                    Some("control"),
+                    None,
+                    None,
+                    oversized,
+                    None,
+                    false,
+                );
+                assert!(encoded.len() as u64 <= RESPONSE_RESERVE);
+                let out: Value = serde_json::from_str(&encoded)?;
+                assert_eq!(out["result"]["error"]["code"], "budget_exceeded");
+                out
+            }
+        };
+        assert!(
+            out["agent_turn"]["recommendations"]
+                .as_array()
+                .is_some_and(|items| items.iter().all(|next| next["recommendation_id"]
+                    != "inspect_next_ranked_furniture_choices")),
+            "case {case}"
+        );
+        if case != 1 {
+            assert!(out["agent_turn"]["coverage"]["continuation"].is_null());
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn viable_incomplete_construction_proposes_only_a_bounded_original_cadence_run()
 -> Result<(), serde_json::Error> {

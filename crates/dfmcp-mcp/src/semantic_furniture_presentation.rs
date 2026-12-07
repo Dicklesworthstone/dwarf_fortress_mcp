@@ -299,6 +299,15 @@ fn render(
             recommendations.push(next("observe_original_construction","fortress.wait",
                 "Acquire one bounded receipt-linked construction sample at the original cadence; this call does not advance game time.",false,
                 json!({"session_id":session.map(|s|s.to_string())})));
+        } else if original.is_none()
+            && mode != Some("offline")
+            && view["observation"]["schema"] == "dfmcp.furniture-candidates/2"
+            && view["observation"]["next_query"].is_object()
+        {
+            recommendations.push(next("inspect_next_ranked_furniture_choices","fortress.query",
+                "Inspect the next ranked alternatives using the complete source-bound query. Candidates still need an explicit deadline and fresh ordinary furniture planning before placement.",false,
+                json!({"session_id":session.map(|s|s.to_string()),
+                    "query":view["observation"]["next_query"].to_string()})));
         } else if original.is_none() && view["observation"].is_null() && mode != Some("offline") {
             recommendations.push(next(
                 "observe_furniture_basis",

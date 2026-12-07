@@ -133,6 +133,9 @@ input cannot supply that exception or remove a sealed checkpoint requirement.
    `{"mode":"furniture_candidates","expected_observation":"<exact seal>","kind":"bed","offset":0,"limit":16,"max_pairs":256}`
    to find conservative item/target choices in the retained observation. Each
    choice includes a `plan_selection` to which you add the intended deadline.
+   To compare the complete bounded domain by observed delivery distance, use
+   `selection="shortest_delivery"` with explicit route limits and
+   `rank_offset` instead of `offset`, as described below.
    For raw inventory, the existing
    `{"mode":"items","expected_observation":"<exact seal>","offset":0,"limit":32}`
    query still pages canonical decimal item identities. A caller cannot submit
@@ -258,8 +261,9 @@ from that same observation. It excludes observed heat, occupancy and jobs, tiles
 outside the operator scope, and protected tiles. Each target uses a bounded
 breadth-first search rooted at the target, with stable flattened-tile neighbor
 ordering. The returned item-to-target path is the reverse of that selected
-target-rooted path. Candidate ordering remains target z/y/x then item ID;
-enabling routes does not introduce distance ranking.
+target-rooted path. Without an explicit selection policy, candidate ordering
+remains target z/y/x then item ID. The opt-in shortest-delivery query described
+below compares delivery distances across the complete bounded pair domain.
 
 Each candidate adds `route.steps` and `route.path_witness`. The witness covers
 the complete path, exact item and target, complete Operations source, map and
@@ -277,6 +281,86 @@ does not establish all native item wear, flags and references, construction
 support, native hauling routes, worker availability or current conditions after the
 capture. The existing native preparation and separate paired review still check
 the exact selected item and target before placement.
+
+### Comparing every observed furniture delivery
+
+Add `selection="shortest_delivery"` to the existing query to find the shortest
+eligible delivery in the complete bounded pair domain. This mode uses
+`rank_offset`, defaulting to zero, and requires a non-null `route` object.
+Omit the ordinary pair `offset`:
+
+```json
+{
+  "mode": "furniture_candidates",
+  "selection": "shortest_delivery",
+  "expected_observation": "<exact observation seal>",
+  "kind": "bed",
+  "route": {"max_steps": 256, "max_work": 1000000},
+  "rank_offset": 0,
+  "limit": 16,
+  "max_pairs": 4096
+}
+```
+
+Optional `item` and `target` retain their ordinary filtering semantics.
+`limit` remains 1–32, `max_pairs` remains 1–4096, and `rank_offset` accepts
+0–4096 within the actual eligible result domain. Explicit null selection, rank
+offset or continuation pin is rejected. The legacy candidate query still
+requires `offset` and accepts a null route; the inventory query is unchanged.
+
+The complete filtered item/target pair domain must fit `max_pairs` before
+route ranking begins. Every pair is evaluated before any result is published,
+including when the first pair has a zero-step route. The one `route.max_work`
+allowance pays for the entire route comparison and selected path witnesses; it
+is not reset per target or pair. Insufficient work, cancellation, changed
+authority or a late source/policy failure withdraws the complete result.
+Use an explicit item or target filter when the retained pair domain is too large.
+
+Successful responses use `schema="dfmcp.furniture-candidates/2"`. Eligible
+pairs are ordered by `(route_steps, target_z, target_y, target_x, native_item_id)`,
+with deterministic path ties under the existing target-rooted route policy.
+This compares every eligible pair in the admitted domain, including pairs
+outside the returned result page.
+
+| Field | Meaning |
+| --- | --- |
+| `rank_offset` | Number of eligible ranked candidates preceding this page. |
+| `examined` and `total_pairs` | Complete pair-domain accounting, separate from result-page size. |
+| `eligible_pairs` | Total pairs that satisfy local placement and route filtering. |
+| `candidates[].rank` | Absolute position in the complete delivery ordering. |
+| `complete` | This page reaches the end of the eligible ranked results. |
+| `entire_pair_domain_examined` | True after the successful complete-domain comparison, including later pages. |
+| `selection.minimum_included` | True only when this page starts at rank zero and the domain has an eligible candidate. |
+| `selection.scan_witness` | Binds the adapter's complete source, policy, filters and ordered pair decisions. |
+| `selection.witness` | Binds continuation to this session, observation, scan and exact request limits. |
+
+`selection.coverage` is `complete_observed_pair_domain` and
+`selection.page_scope` is `eligible_candidate_ranks`. An empty eligible
+domain is a complete result with no minimum candidate. These coverage claims
+apply only to the captured region and the supplied filters.
+
+For a later page, submit the complete returned `next_query` unchanged. It
+preserves `selection`, route limits, optional filters, `limit`, `max_pairs`,
+`expected_observation` and the next `rank_offset`, and adds
+`expected_selection` equal to the returned `selection.witness`.
+The pin must be a nonzero lowercase 64-character hexadecimal digest. It is
+required exactly when `rank_offset > 0` and forbidden on the first page.
+Changing the session, source, policy, filters or limits invalidates the pin;
+an old result cannot authorize continuation after refresh. An offset equal to
+the eligible count returns the terminal empty page with the exact existing
+pin. A terminal page has no `next_query`. The Agent Turn recommends the returned
+next query only while the ranked result has verified current source evidence.
+
+Every ranked candidate still carries its ordinary `plan_selection`. Add the
+intended future deadline and submit that selection to the existing
+`fortress.plan`; the fresh native review and separate confirmed
+`fortress.commit` remain the placement workflow. Ranking does not retain an
+original goal, reserve an item or perform native I/O. The returned
+`native_pathfinding_proven` and `continuous_stability_proven` flags remain
+false. Minimum modeled route length does not prove native hauling behavior or
+continued eligibility after the retained capture.
+
+### Continuing the original construction goal
 
 `wait` reconciles retained clock work before attempting a paused construction
 sample. It does not unpause the fortress, start or extend a clock run, repeat

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Discover shortest furniture delivery through MCP
+
+Expose ranked original-source furniture candidates through the existing query,
+with exact continuation witnesses, closed schema validation and current Agent
+Turn guidance. Selected choices enter ordinary fresh planning and confirmation.
+See [the functional increment](CHANGELOG.d/2026-12-07-ranked-furniture-mcp.md).
+
 ## Unreleased — Connect shortest furniture delivery to the original runtime
 
 Add complete-domain ranked discovery with source-bound continuations, current

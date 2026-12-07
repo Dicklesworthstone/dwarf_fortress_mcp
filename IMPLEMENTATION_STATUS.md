@@ -1,5 +1,15 @@
 # Implementation Status
 
+## Unreleased — Expose shortest furniture delivery through MCP
+
+The existing furniture candidate query now offers complete-domain
+`shortest_delivery` selection with exact ranked continuation pins and Agent Turn
+guidance. Legacy pair-order queries retain their contract. Reconstructed sources
+are independently reviewed; all 162 reconstructed schema cases pass a JavaScript
+evaluator, while exact Python and new MCP Rust execution remain pending after
+executor loss. The unchanged adapter has 26 passing actual-source discovery
+groups. See [implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-07-ranked-furniture-mcp.md).
+
 ## Unreleased — Rank original furniture choices under exact source custody
 
 The original furniture runtime now publishes complete-domain shortest-delivery

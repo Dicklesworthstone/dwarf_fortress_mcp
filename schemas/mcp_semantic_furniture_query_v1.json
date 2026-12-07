@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Retained original-furniture query",
-  "description": "The optional JSON query string is limited to 2048 UTF-8 bytes. Duplicate fields, non-integer numeric forms, u64 identity overflow and offsets outside the retained domain are rejected by Rust. Candidates use retained spatial evidence only and require fresh native planning; neither mode authorizes placement.",
+  "description": "The optional JSON query string is limited to 2048 UTF-8 bytes. Duplicate fields, non-integer numeric forms, u64 identity overflow and offsets outside the retained domain are rejected by Rust. Default candidates scan target/item order; selection=shortest_delivery compares the complete bounded pair domain by observed route length. Candidates use retained spatial evidence only and require fresh native planning; no query authorizes placement.",
   "$defs": {
     "seal": {"type": "string", "pattern": "^(?!0{64}$)[0-9a-f]{64}$"},
     "target": {
@@ -47,6 +47,29 @@
         "limit": {"type": "integer", "minimum": 1, "maximum": 32},
         "max_pairs": {"type": "integer", "minimum": 1, "maximum": 4096}
       }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "expected_observation", "kind", "selection", "route", "limit", "max_pairs"],
+      "properties": {
+        "mode": {"const": "furniture_candidates"},
+        "expected_observation": {"$ref": "#/$defs/seal"},
+        "kind": {"enum": ["bed", "chair", "table"]},
+        "selection": {"const": "shortest_delivery"},
+        "item": {"type": ["string", "null"], "pattern": "^[1-9][0-9]{0,19}$"},
+        "target": {"anyOf": [{"$ref": "#/$defs/target"}, {"type": "null"}]},
+        "route": {"$ref": "#/$defs/route"},
+        "rank_offset": {"type": "integer", "minimum": 0, "maximum": 4096, "default": 0},
+        "expected_selection": {"$ref": "#/$defs/seal"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 32},
+        "max_pairs": {"type": "integer", "minimum": 1, "maximum": 4096}
+      },
+      "if": {
+        "required": ["rank_offset"],
+        "properties": {"rank_offset": {"minimum": 1}}
+      },
+      "then": {"required": ["expected_selection"]},
+      "else": {"not": {"required": ["expected_selection"]}}
     }
   ]
 }
