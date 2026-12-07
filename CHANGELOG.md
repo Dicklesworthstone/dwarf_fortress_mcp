@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Launch original mining and furnishing from the primary CLI
+
+Expose the existing mining and furniture gameplay workflows through standard
+profile selection, preserving exact startup checks, native reviews and separate
+effect/clock authority. See [the functional increment](CHANGELOG.d/2026-12-07-primary-gameplay-cli.md).
+
 ## Unreleased — Preserve usable furniture discovery continuations
 
 Withdraw candidate continuations when discovery is unavailable, retain valid

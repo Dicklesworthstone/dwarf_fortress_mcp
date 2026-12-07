@@ -32,14 +32,27 @@ Unknown terrain cannot become a proven floor, an effect input or a safe path.
 
 ## Operator setup
 
-The source entry point is:
+After supplying the operator environment below, start the runtime through the
+standard executable:
+
+```bash
+cargo run --locked -p dwarf-fortress-mcp --bin dwarf-fortress-mcp -- serve-gameplay-dev mine
+```
+
+The primary CLI checks the existing exact opt-in and closed environment before
+starting stdio. It preserves the original runtime, dotted `fortress.*` wire
+names and separate designation/clock authority. Profile selection does not
+create source acceptance, custody or a control grant. Unknown profiles and
+extra startup arguments refuse before stdio.
+
+The dedicated source entry point remains available:
 
 ```bash
 cargo run --locked -p dfmcp-mcp --bin dfmcp-live-semantic-dig-dev-server
 ```
 
-The build environment needs the repository's exact pinned dependencies. This
-command identifies the entry point; it is not a full-server qualification claim.
+The build environment needs the repository's exact pinned dependencies. These
+commands identify entry points; they are not full-server qualification claims.
 Private filesystem custody is implemented for Linux x86_64 and aarch64.
 
 Only these `DFMCP_*` environment names are accepted:

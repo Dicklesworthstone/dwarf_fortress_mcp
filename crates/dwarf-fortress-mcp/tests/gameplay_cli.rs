@@ -41,7 +41,7 @@ fn standard_gameplay_cli_routes_existing_modern_profiles_and_refusals()
     let stdout = String::from_utf8(output.stdout)?;
     let report: serde_json::Value =
         serde_json::from_str(stdout.lines().last().ok_or("missing CLI counters")?)?;
-    assert_eq!(report["tests"], 3);
+    assert_eq!(report["tests"], 4);
     assert_eq!(report["failed"], 0);
     assert_eq!(report["errors"], 0);
     assert_eq!(report["skipped"], 0);

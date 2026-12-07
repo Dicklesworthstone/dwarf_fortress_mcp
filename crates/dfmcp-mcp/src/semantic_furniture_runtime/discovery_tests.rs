@@ -91,6 +91,50 @@ fn host_with_observed_floor() -> Result<Host> {
     )?;
     Ok(host)
 }
+fn replace_observation(
+    host: &Host,
+    operations: &LiveOperationsObservation,
+    terrain: &dfmcp_adapter::live_map::LiveMapObservation,
+) -> Result<()> {
+    let original = host.evidence.borrow().observation.clone();
+    let mut spatial = b"DFMS1600".to_vec();
+    for part in [
+        operations.encode_profile(OperationsProfile::PagedV1_4)?,
+        terrain.encode_payload()?,
+    ] {
+        spatial.extend_from_slice(&(part.len() as u32).to_be_bytes());
+        spatial.extend_from_slice(&part);
+    }
+    let original_bytes = original.encode_payload()?;
+    let base_length = u32::from_be_bytes(
+        original_bytes[8..12]
+            .try_into()
+            .map_err(|_| invalid("fixture spatial extent"))?,
+    ) as usize;
+    let mut payload = b"DFMS1800".to_vec();
+    payload.extend_from_slice(&(spatial.len() as u32).to_be_bytes());
+    payload.extend_from_slice(&spatial);
+    payload.extend_from_slice(&original_bytes[12 + base_length..]);
+    host.evidence.borrow_mut().observation = LiveSpatialCitizenObservation::decode_payload(
+        &payload,
+        terrain.bridge_generation,
+        terrain.df_version.clone(),
+        terrain.dfhack_version.clone(),
+    )?;
+    Ok(())
+}
+
+fn change_retained_temperature(host: &Host) -> Result<()> {
+    let original = host.evidence.borrow().observation.clone();
+    let mut terrain = original.spatial().terrain().clone();
+    let Some(MapCell::Visible(tile)) = terrain.map.cells.first_mut() else {
+        return Err(invalid("fixture visible tile"));
+    };
+    assert_eq!(tile.temperature_1, 10015);
+    tile.temperature_1 = 10016;
+    replace_observation(host, original.spatial().operations(), &terrain)
+}
+
 fn observe(runtime: &mut Runtime<Host>) -> Result<Digest32> {
     let c = runtime.context(false)?;
     runtime.observe(&c)?;
@@ -223,6 +267,11 @@ fn pages_preserve_filters_and_old_or_fenced_observations_are_refused() -> Result
     let host = host_with_observed_floor()?;
     let mut runtime = host.runtime(Mode::Control)?;
     let old = observe(&mut runtime)?;
+    let heartbeat = observe(&mut runtime)?;
+    assert_eq!(old, heartbeat);
+    let c = runtime.context(false)?;
+    assert!(runtime.furniture_candidates(old, request(), &c).is_ok());
+    change_retained_temperature(&host)?;
     let new = observe(&mut runtime)?;
     assert_ne!(old, new);
     let c = runtime.context(false)?;

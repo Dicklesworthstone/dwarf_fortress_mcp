@@ -57,7 +57,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 /// An operator chooses one guarded runtime before stdio starts.
 /// Profile selection never changes environment or grants authority.
 fn serve_gameplay_dev(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
-    const USAGE: &str = "usage: dwarf-fortress-mcp serve-gameplay-dev <tree|workshop|workshop-production|native-resource-project|manager|manager-v1-23|bounded-clock|finite-bed|labor-order>";
+    const USAGE: &str = "usage: dwarf-fortress-mcp serve-gameplay-dev <tree|workshop|workshop-production|native-resource-project|manager|manager-v1-23|bounded-clock|finite-bed|labor-order|mine|furniture>";
     let profile = args.next().ok_or(USAGE)?;
     if args.next().is_some() {
         return Err(USAGE.into());
@@ -72,6 +72,14 @@ fn serve_gameplay_dev(mut args: impl Iterator<Item = String>) -> Result<(), Box<
         "bounded-clock" => dfmcp_mcp::live_run_server::run_stdio(),
         "finite-bed" => dfmcp_mcp::live_semantic_work_orders_server::run_stdio(),
         "labor-order" => dfmcp_mcp::live_production_server::run_stdio(),
+        "mine" => {
+            dfmcp_mcp::semantic_dig_runtime::Config::validate_environment()?;
+            dfmcp_mcp::live_semantic_dig_server::run_stdio();
+        }
+        "furniture" => {
+            dfmcp_mcp::semantic_furniture_runtime::Config::validate_environment()?;
+            dfmcp_mcp::live_semantic_furniture_server::run_stdio();
+        }
         _ => return Err(USAGE.into()),
     }
     // Serving owns the process until exit. A returning entry refused startup.
@@ -155,7 +163,7 @@ COMMANDS:
     bridge      Authenticate to dfmcp_bridge and publish one canonical live read
     serve       Run the deterministic laboratory MCP server
     serve-live  Run the authenticated read-only live MCP server
-    serve-gameplay-dev <tree|workshop|workshop-production|native-resource-project|manager|manager-v1-23|bounded-clock|finite-bed|labor-order>
+    serve-gameplay-dev <tree|workshop|workshop-production|native-resource-project|manager|manager-v1-23|bounded-clock|finite-bed|labor-order|mine|furniture>
                 Run one guarded, unadmitted gameplay development profile
     replay      Re-execute a laboratory replay bundle and report the first divergence
     evaluate    Score a policy on a laboratory scenario: evaluate <scenario> <policy> <ticks>
@@ -189,8 +197,10 @@ STATUS:
     two-step plan. `workshop-production` keeps a staged session from the original
     workshop into combined production, with separate reviews and exact donor
     recovery. `native-resource-project` adds a fixed stock objective and durable
-    parent stage/stop custody. Development execution requires independent
-    native qualification.
+    parent stage/stop custody. `mine` and `furniture` expose one original
+    excavation or exact-item furnishing goal, including retained-source target
+    discovery, separately reviewed effects and original completion monitoring.
+    Development execution requires independent native qualification.
 ",
         version = env!("CARGO_PKG_VERSION")
     );
@@ -208,7 +218,7 @@ transport: mcp/2026-07-28 (modern-only) over stdio via the owned fastmcp_rust si
 server_modes:
   laboratory: serve
   authenticated_live_read_only: serve-live
-  unadmitted_gameplay_development: serve-gameplay-dev <tree|workshop|workshop-production|native-resource-project|manager|manager-v1-23|bounded-clock|finite-bed|labor-order>
+  unadmitted_gameplay_development: serve-gameplay-dev <tree|workshop|workshop-production|native-resource-project|manager|manager-v1-23|bounded-clock|finite-bed|labor-order|mine|furniture>
 bridge_read_protocol: dfmcp.bridge.v1 over DFHack native protobuf RPC
 bridge_read_methods:
   - Handshake

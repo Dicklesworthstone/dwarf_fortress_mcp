@@ -19,39 +19,6 @@ fn ranked_request() -> RankedDiscoveryRequest {
     }
 }
 
-fn replace_observation(
-    host: &Host,
-    operations: &LiveOperationsObservation,
-    terrain: &dfmcp_adapter::live_map::LiveMapObservation,
-) -> Result<()> {
-    let original = host.evidence.borrow().observation.clone();
-    let mut spatial = b"DFMS1600".to_vec();
-    for part in [
-        operations.encode_profile(OperationsProfile::PagedV1_4)?,
-        terrain.encode_payload()?,
-    ] {
-        spatial.extend_from_slice(&(part.len() as u32).to_be_bytes());
-        spatial.extend_from_slice(&part);
-    }
-    let original_bytes = original.encode_payload()?;
-    let base_length = u32::from_be_bytes(
-        original_bytes[8..12]
-            .try_into()
-            .map_err(|_| invalid("fixture spatial extent"))?,
-    ) as usize;
-    let mut payload = b"DFMS1800".to_vec();
-    payload.extend_from_slice(&(spatial.len() as u32).to_be_bytes());
-    payload.extend_from_slice(&spatial);
-    payload.extend_from_slice(&original_bytes[12 + base_length..]);
-    host.evidence.borrow_mut().observation = LiveSpatialCitizenObservation::decode_payload(
-        &payload,
-        terrain.bridge_generation,
-        terrain.df_version.clone(),
-        terrain.dfhack_version.clone(),
-    )?;
-    Ok(())
-}
-
 /// A later item at a late target has zero delivery distance. Pair-order's first
 /// candidate is farther away, so returning the old first page cannot pass.
 fn ranked_host() -> Result<Host> {
@@ -305,7 +272,24 @@ fn ranked_continuations_pin_session_source_operator_policy_filters_and_page_limi
     policy.protected.push(MapCuboid::new(outside, outside)?);
     *host.discovery_override.borrow_mut() = Some(policy);
     let changed = ranked_page(&mut runtime, seal, ranked_request(), None)?;
-    assert_eq!(changed["candidates"], first["candidates"]);
+    // The winning choices and distances remain the same, but every path
+    // witness intentionally binds the complete operator policy.
+    let mut comparable = changed["candidates"].clone();
+    let previous = first["candidates"]
+        .as_array()
+        .ok_or_else(|| invalid("original candidate rows"))?;
+    let rows = comparable
+        .as_array_mut()
+        .ok_or_else(|| invalid("changed candidate rows"))?;
+    assert_eq!(rows.len(), previous.len());
+    for (row, original) in rows.iter_mut().zip(previous) {
+        assert_ne!(
+            row["route"]["path_witness"],
+            original["route"]["path_witness"]
+        );
+        row["route"]["path_witness"] = original["route"]["path_witness"].clone();
+    }
+    assert_eq!(comparable, first["candidates"]);
     assert_ne!(pin(&changed)?, witness);
     assert!(
         matches!(ranked_page(&mut runtime, seal, resume, Some(witness)), Err(e) if e.code == ErrorCode::CursorGap)
@@ -322,6 +306,10 @@ fn ranked_continuations_pin_session_source_operator_policy_filters_and_page_limi
     assert!(
         matches!(ranked_page(&mut other, other_seal, resume, Some(witness)), Err(e) if e.code == ErrorCode::CursorGap)
     );
+    let heartbeat = observe(&mut runtime)?;
+    assert_eq!(heartbeat, seal);
+    assert!(ranked_page(&mut runtime, seal, resume, Some(witness)).is_ok());
+    change_retained_temperature(&host)?;
     let new = observe(&mut runtime)?;
     assert_ne!(new, seal);
     assert!(ranked_page(&mut runtime, seal, resume, Some(witness)).is_err());

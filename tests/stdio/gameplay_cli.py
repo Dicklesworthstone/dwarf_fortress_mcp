@@ -18,8 +18,11 @@ PROFILES = {
     "native-resource-project": ("DFMCP_ALLOW_UNADMITTED_NATIVE_RESOURCE_PROJECT", "dfmcp-native-resource-project-dev"),
     "bounded-clock": ("DFMCP_ALLOW_UNADMITTED_RUN_V1_13", "dfmcp-live-run-dev"),
     "finite-bed": ("DFMCP_ALLOW_UNADMITTED_SEMANTIC_WORK_ORDERS", "dfmcp-live-semantic-work-orders-dev"),
+    "mine": ("DFMCP_ALLOW_UNADMITTED_SEMANTIC_DIG", "dfmcp-live-semantic-dig-dev"),
+    "furniture": ("DFMCP_ALLOW_UNADMITTED_SEMANTIC_FURNITURE", "dfmcp-live-semantic-furniture-dev"),
 }
 TOOLS = {"fortress_" + n for n in ("open_session", "observe", "query", "plan", "commit", "wait", "cancel", "checkpoint", "restore", "explain", "doctor")}
+DOTTED_TOOLS = {name.replace("fortress_", "fortress.", 1) for name in TOOLS}
 BINARY: Path
 LOGS: Path
 
@@ -50,7 +53,9 @@ class GameplayCliTests(unittest.TestCase):
 
     def test_closed_startup_profiles_refuse_unknown_missing_and_extra_arguments(self):
         requests = [[], ["unknown"], ["1.21"], ["/tmp/arbitrary-server"],
-                    ["tree", "workshop"], ["tree", "--endpoint=127.0.0.1:5000"]]
+                    ["tree", "workshop"], ["tree", "--endpoint=127.0.0.1:5000"],
+                    ["mine", "furniture"], ["mine", "--endpoint=127.0.0.1:5000"],
+                    ["furniture", "--confirmed"]]
         for index, arguments in enumerate(requests):
             with self.subTest(arguments=arguments):
                 result = subprocess.run([str(BINARY), "serve-gameplay-dev", *arguments],
@@ -59,6 +64,15 @@ class GameplayCliTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, b"")
                 self.assertIn(b"usage: dwarf-fortress-mcp serve-gameplay-dev", result.stderr)
+        for command in ("help", "contract"):
+            result = subprocess.run([str(BINARY), command], input=b"", capture_output=True,
+                env=environment(None), timeout=5)
+            retain(self.directory / command, result)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stderr, b"")
+            profiles = next(line for line in result.stdout.decode().splitlines()
+                if "serve-gameplay-dev <" in line)
+            self.assertIn("|mine|furniture>", profiles)
 
     def test_routes_have_exact_modern_waist_and_refuse_ungranted_control(self):
         spec = importlib.util.spec_from_file_location("gameplay_tree_client", ROOT / "tests/stdio/tree_harvest.py")
@@ -81,8 +95,17 @@ class GameplayCliTests(unittest.TestCase):
                     self.assertEqual(discovery["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], name)
                     tools = client.call("tools/list", {})["result"]["tools"]
                     self.assertEqual(len(tools), 11)
-                    self.assertEqual({t["name"] for t in tools}, TOOLS)
-                    result = client.tool("open_session", mode="control", max_wall_millis=60000)
+                    # Preserve every profile's exact registered wire namespace.
+                    # In particular, original Mine uses dotted names. Send the
+                    # discovered name unchanged instead of rewriting it.
+                    expected_tools = DOTTED_TOOLS if profile == "mine" else TOOLS
+                    self.assertEqual({t["name"] for t in tools}, expected_tools)
+                    open_name = next(t["name"] for t in tools
+                        if t["name"] in ("fortress.open_session", "fortress_open_session"))
+                    response = client.call("tools/call", {"name": open_name,
+                        "arguments": {"mode": "control", "max_wall_millis": 60000}})
+                    self.assertIn("result", response)
+                    result = module.resolve_content(response["result"]["content"])
                     self.assertFalse(result["result"]["ok"], result)
                     for key in contract["field_order"]:
                         self.assertIn(key, result["agent_turn"])
@@ -98,6 +121,39 @@ class GameplayCliTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout, b"")
                     self.assertIn(b"production", result.stderr.lower())
+
+    def test_original_goal_startup_preserves_exact_opt_ins_and_closed_environment(self):
+        for profile, wrong_profile, effect, clock in (
+            ("mine", "furniture", "DFMCP_SEMANTIC_DIG_ALLOW_DESIGNATE", "DFMCP_SEMANTIC_DIG_ALLOW_CLOCK"),
+            ("furniture", "mine", "DFMCP_SEMANTIC_FURNITURE_ALLOW_PLACE", "DFMCP_SEMANTIC_FURNITURE_ALLOW_CLOCK"),
+        ):
+            cases = []
+            for value in ("", "0", "true", "01"):
+                env = environment(profile); env[PROFILES[profile][0]] = value
+                cases.append(("invalid-opt-in-" + (value or "empty"), env, b"opt-in is required"))
+            for field in (effect, clock):
+                for value in ("", "0", "true"):
+                    env = environment(profile); env[field] = value
+                    cases.append((field + "-" + (value or "empty"), env,
+                        b"enablement must be absent or exactly 1"))
+            for field in (
+                PROFILES[wrong_profile][0],
+                "DFMCP_ADMISSION_TICKET",
+                "DFMCP_COMPATIBILITY_ENTRY_ID",
+                "DFMCP_SERVER_RECEIPT_DIGEST",
+                "DFMCP_ADMITTED_LAUNCH_DIGEST",
+            ):
+                env = environment(profile); env[field] = "1"
+                cases.append((field, env, b"rejects production launch and other DFMCP profile state"))
+            for suffix, env, reason in cases:
+                with self.subTest(profile=profile, case=suffix):
+                    result = subprocess.run([str(BINARY), "serve-gameplay-dev", profile],
+                        input=b"", capture_output=True, env=env, timeout=5)
+                    retain(self.directory / (profile + "-" + suffix), result)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, b"")
+                    self.assertIn(b"capability_denied", result.stderr)
+                    self.assertIn(reason, result.stderr)
 
     def test_existing_tree_and_workshop_positive_and_recovery_suites_use_standard_cli(self):
         for profile, script, expected_tests in (
@@ -131,7 +187,7 @@ def main():
     print(json.dumps({"schema":"dfmcp.gameplay-cli-stdio/1", "tests":result.testsRun,
         "failed":len(result.failures), "errors":len(result.errors), "skipped":len(result.skipped),
         "actual_modern_stdio":True,"live_game":False}))
-    raise SystemExit(0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped else 1)
+    raise SystemExit(0 if result.wasSuccessful() and result.testsRun == 4 and not result.skipped else 1)
 
 
 if __name__ == "__main__": main()

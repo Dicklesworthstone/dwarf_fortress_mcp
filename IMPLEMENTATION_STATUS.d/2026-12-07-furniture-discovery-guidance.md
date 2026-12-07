@@ -40,3 +40,12 @@ that historical run is not transferred to these reconstructed source bytes.
 No full-workspace, CLI/transport, native, live-fortress or compatibility/admission
 qualification is established here. The registry remains empty and the broader
 owning beads remain in progress.
+
+## Fresh current-source validation
+
+The follow-up December 7 run passes all 90 actual-source component tests on
+`rustc 1.102.0-nightly (d25cb0721 2026-12-06)`, including all 23 presentation
+tests and all four new continuation groups. All 542 bound source records and
+23 byte-identical copies remained unchanged during execution. This supersedes
+the pending execution state above for these exact source bytes; see the
+[complete evidence scope](2026-12-07-primary-gameplay-cli.md#verification-and-limits).

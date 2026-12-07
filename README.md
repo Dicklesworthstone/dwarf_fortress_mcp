@@ -216,6 +216,8 @@ dwarf-fortress-mcp serve-gameplay-dev manager-v1-23
 dwarf-fortress-mcp serve-gameplay-dev bounded-clock
 dwarf-fortress-mcp serve-gameplay-dev finite-bed
 dwarf-fortress-mcp serve-gameplay-dev labor-order
+dwarf-fortress-mcp serve-gameplay-dev mine
+dwarf-fortress-mcp serve-gameplay-dev furniture
 ```
 
 These select the existing [Tree 1.21](docs/TREE_HARVEST_MCP.md),
@@ -225,14 +227,24 @@ These select the existing [Tree 1.21](docs/TREE_HARVEST_MCP.md),
 [cache-bearing Manager 1.23](docs/MANAGER_APPOINTMENT_V1_23.md),
 [standalone clock 1.13](docs/BOUNDED_SIMULATION_MCP.md), or
 [finite furniture-order](docs/SEMANTIC_WORK_ORDER_MCP.md) server, or the
-[combined labor/order host](docs/COMBINED_PRODUCTION_MCP.md), in the same
-process. Configure the selected profile's existing opt-in, source pins,
+[combined labor/order host](docs/COMBINED_PRODUCTION_MCP.md),
+[original mining](docs/SEMANTIC_DIG_DEVELOPMENT.md), or
+[original furniture construction](docs/SEMANTIC_FURNITURE_DEVELOPMENT.md) runtime
+in the same process. Configure the selected profile's existing opt-in, source pins,
 credentials, write authority and private recovery custody before startup.
 Selection grants no authority. Unknown/missing profiles and extra arguments
 refuse; production launch state remains refused. Each runtime preserves its
 own eleven modern tools and typed plan/review/confirmation/recovery contract.
 `finite-bed` retains the finite-order runtime's existing bounded furniture
 recipes; request `wooden_bed` and amount 1 for the original bed objective.
+
+The `mine` and `furniture` profiles expose one original excavation or exact-item
+furnishing goal, including retained-source candidate discovery, fresh native
+planning, separate confirmation and original completion monitoring. The primary
+CLI validates their exact opt-ins and closed environment before starting stdio.
+Designation or placement and optional clock advancement retain independent
+operator gates. Mine keeps its dotted tool names and furniture keeps its
+underscore names; send the exact names returned by tool discovery.
 
 The Tree profile optionally owns [reviewed clock intervals](docs/TREE_HARVEST_CLOCK.md)
 for its exact original harvest. With independent clock authority and explicit
@@ -395,7 +407,8 @@ ground-WOOD observations. Designation is not wood, and live proof remains pendin
 
 ### Original mining goals
 
-The dedicated `dfmcp-live-semantic-dig-dev-server` joins a paused spatial
+The `serve-gameplay-dev mine` profile, also available as the dedicated
+`dfmcp-live-semantic-dig-dev-server`, joins a paused spatial
 observation, one original Mine plan, paired native preparation, one confirmed
 designation and fresh excavation evidence through the existing eleven tools.
 Original action identity, deadline, cadence and stability survive recovery.

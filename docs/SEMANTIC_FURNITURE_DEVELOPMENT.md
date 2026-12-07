@@ -29,15 +29,30 @@ building identity or renewed deadline is substituted.
 
 ## Operator configuration
 
-Build/run the dedicated source entry point in an environment containing the
-repository's exact pinned dependencies:
+After supplying the operator environment below, start the runtime through the
+standard executable:
+
+```bash
+cargo run --locked -p dwarf-fortress-mcp --bin dwarf-fortress-mcp -- serve-gameplay-dev furniture
+```
+
+The primary CLI checks the existing exact opt-in and closed environment before
+starting stdio. It selects the same original-goal runtime and preserves its
+separate placement/clock authority. Profile selection does not create source
+acceptance, custody or a control grant. Unknown profiles and extra startup
+arguments refuse before stdio.
+
+The dedicated source entry point remains available:
 
 ```bash
 cargo run --locked -p dfmcp-mcp --bin dfmcp-live-semantic-furniture-dev-server
 ```
 
-This command identifies the entry point; it is not a claim that the complete
-FastMCP executable or its transport has been qualified.
+Both commands need the repository's exact pinned dependencies. They identify
+entry points, not a claim that the complete FastMCP executable or its transport
+has been qualified. The semantic operations below use `fortress.*` notation;
+this profile retains its registered underscore wire names such as
+`fortress_open_session`. Send the exact names returned by tool discovery.
 
 The process accepts only these `DFMCP_*` environment names:
 
@@ -325,7 +340,7 @@ outside the returned result page.
 | Field | Meaning |
 | --- | --- |
 | `rank_offset` | Number of eligible ranked candidates preceding this page. |
-| `examined` and `total_pairs` | Complete pair-domain accounting, separate from result-page size. |
+| `examined_pairs` and `total_pairs` | Complete pair-domain accounting, separate from result-page size. |
 | `eligible_pairs` | Total pairs that satisfy local placement and route filtering. |
 | `candidates[].rank` | Absolute position in the complete delivery ordering. |
 | `complete` | This page reaches the end of the eligible ranked results. |
@@ -348,8 +363,14 @@ required exactly when `rank_offset > 0` and forbidden on the first page.
 Changing the session, source, policy, filters or limits invalidates the pin;
 an old result cannot authorize continuation after refresh. An offset equal to
 the eligible count returns the terminal empty page with the exact existing
-pin. A terminal page has no `next_query`. The Agent Turn recommends the returned
-next query only while the ranked result has verified current source evidence.
+pin. A terminal page has no `next_query`.
+
+Agent Turn copies the exact returned next query for both legacy pair-order
+(`/1`) and ranked (`/2`) candidate pages, including empty intermediate legacy
+pages. Candidate continuation coverage and recommendations require verified
+control/reconcile discovery, determinate effects and no retained original goal.
+Raw inventory pagination retains its own verified-state read contract and
+remains inspectable after original-plan ownership.
 
 Every ranked candidate still carries its ordinary `plan_selection`. Add the
 intended future deadline and submit that selection to the existing

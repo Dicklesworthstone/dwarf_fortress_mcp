@@ -1,12 +1,21 @@
 # Implementation Status
 
+## Unreleased — Start original mining and furnishing from the primary CLI
+
+`serve-gameplay-dev mine|furniture` now selects the existing original-goal
+runtimes with exact startup opt-ins and unchanged tool namespaces. Updated
+operator guides and the four-group actual-binary regression suite cover both
+profiles. All 90 current-source furniture component tests pass on the December
+7 nightly, alongside 162 schema cases and static CLI checks. Full CLI execution
+remains unestablished. See [implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-07-primary-gameplay-cli.md).
+
 ## Unreleased — Keep furniture discovery guidance usable
 
 Candidate continuations now require a verified online discovery owner with no
 uncertain effect or retained original goal. Raw inventory pagination retains
 its existing read semantics. Legacy candidate pages carry exact next-query
 guidance, including empty intermediate pages. All 162 Python schema cases and
-scoped latest-nightly formatting pass; current Rust execution remains pending.
+90 current-source Rust component tests now pass on the December 7 nightly.
 See [implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-07-furniture-discovery-guidance.md).
 
 ## Unreleased — Expose shortest furniture delivery through MCP
