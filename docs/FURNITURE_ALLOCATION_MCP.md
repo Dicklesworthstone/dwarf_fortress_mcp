@@ -6,6 +6,13 @@ in a requested bed/chair/table layout. It returns a complete
 compatible items. Agents supply the layout and constraints instead of manually
 selecting every native item ID.
 
+For a layout whose item choices must also have a route through the captured
+terrain, spatial/1.8 exposes the additive
+[`furniture_route_allocation` query](FURNITURE_ROUTE_ALLOCATION_MCP.md). It solves
+the whole layout using observed floor/stair route lengths and preserves the
+same exact-item plan handoff. The geometric query documented here keeps its
+existing behavior and remains available without a terrain observation.
+
 This query is available through the existing `fortress.query` tool in the
 operations/1.3, paged operations/1.4 and citizen-inclusive spatial/1.8 development
 runtimes. Schema mode advertises the request. It uses the already published

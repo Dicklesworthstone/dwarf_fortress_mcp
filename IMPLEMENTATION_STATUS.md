@@ -1,5 +1,17 @@
 # Implementation Status
 
+## Unreleased — Allocate whole furniture layouts through observed routes
+
+The current spatial/1.8 MCP query now selects distinct furniture for an entire
+layout by shortest observed floor/stair routes, preserving scarce materials and
+all hard slot constraints. It returns a complete placement artifact, a complete
+observed-model shortage, or explicit unestablished targets. Complete-source
+admission and route/matching work share bounded, cancellable execution; source
+and Agent Turn output allowances remain separate. All 152 final-source Rust
+component tests pass on the December 7 nightly. Full workspace, transport and
+live-game qualification remain open. See [implementation and evidence
+scope](IMPLEMENTATION_STATUS.d/2026-12-07-spatial-furniture-routes.md).
+
 ## Unreleased — Start original mining and furnishing from the primary CLI
 
 `serve-gameplay-dev mine|furniture` now selects the existing original-goal

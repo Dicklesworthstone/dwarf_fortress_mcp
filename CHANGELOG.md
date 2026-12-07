@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Allocate complete furniture layouts by observed delivery routes
+
+Add `furniture_route_allocation` to current spatial MCP queries. Choose a global
+distinct-item assignment by shortest observed routes, retain exact placement
+handoff, and distinguish a complete scoped shortage from unsupported targets.
+See [the functional increment](CHANGELOG.d/2026-12-07-spatial-furniture-routes.md).
+
 ## Unreleased — Launch original mining and furnishing from the primary CLI
 
 Expose the existing mining and furniture gameplay workflows through standard

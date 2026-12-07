@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "world_folder", "site", "slots"],
+  "properties": {
+    "kind": {"const": "furniture_route_allocation"},
+    "world_folder": {
+      "type": "string", "minLength": 1, "maxLength": 512,
+      "pattern": "^[^\u0000]+$",
+      "description": "Exact world folder of the current enclosing spatial observation; the runtime applies the 512-byte UTF-8 bound."
+    },
+    "site": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+    "slots": {
+      "type": "array", "minItems": 1, "maxItems": 32,
+      "items": {"$ref": "#/$defs/operations_furniture_slot"},
+      "description": "Unique bed/chair/table targets with exact optional material/subtype and dependency constraints. Candidate endpoints remain on the target z-level and within the separate horizontal Manhattan max_distance; modeled paths may detour through observed stairs."
+    },
+    "excluded_items": {
+      "type": "array", "maxItems": 4096, "uniqueItems": true,
+      "items": {"type": "integer", "minimum": 0, "maximum": 2147483646},
+      "default": []
+    },
+    "max_route_steps": {
+      "type": ["integer", "null"], "minimum": 0, "maximum": 16383,
+      "default": 16383,
+      "description": "Independent inclusive ceiling on each shortest observed route. Zero accepts a source already at its target. Omission or null uses 16383."
+    },
+    "maximum_work": {
+      "type": ["integer", "null"], "minimum": 1, "maximum": 10000000,
+      "default": 10000000,
+      "description": "Shared work ceiling for complete inventory classification, route search, global matching and selected path witnesses. Omission or null uses 10000000."
+    }
+  },
+  "description": "Atomic read-only allocation over the current complete citizen-inclusive spatial observation. Selects distinct exact furniture items for every requested slot by minimum total modeled route steps, then lexical slot/item IDs, or returns a complete scoped shortage. An unsupported, hidden or uncaptured target produces target_unestablished with no feasibility or shortage claim. Requires current Query authority and matching world/site; an enclosing expected_anchor may pin the exact observation. Includes complete-source identity, canonical item handles and selected route witnesses. Returns an existing furniture-plan/1 artifact only for a complete assignment; it reserves no items, proves no native pathfinding or placement and requires fresh placement review. No pagination or partial plan is supported. Operations-only and historical profiles do not support this query."
+}

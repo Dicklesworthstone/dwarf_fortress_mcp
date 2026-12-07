@@ -13,6 +13,9 @@ mod shared;
 #[path = "production_chain_query.rs"]
 mod chain;
 
+#[path = "spatial_furniture_allocation.rs"]
+mod furniture_routes;
+
 // The spatial session tests belong to this host. The shared query engine also
 // serves combined production, whose native source/custody tests are separate.
 #[cfg(all(test, unix))]
@@ -20,11 +23,14 @@ mod chain;
 mod runtime_tests;
 
 pub(super) fn handles(input: &Value) -> bool {
-    chain::handles(input) || shared::handles(input) || workforce_queries::portfolio::handles(input)
+    furniture_routes::handles(input)
+        || chain::handles(input)
+        || shared::handles(input)
+        || workforce_queries::portfolio::handles(input)
 }
 pub(super) fn extend_schema(base: Value) -> Result<Value> {
-    chain::extend_schema(workforce_queries::portfolio::extend_schema(
-        shared::extend_schema(base)?,
+    furniture_routes::extend_schema(chain::extend_schema(
+        workforce_queries::portfolio::extend_schema(shared::extend_schema(base)?)?,
     )?)
 }
 pub(super) fn execute(
@@ -32,7 +38,9 @@ pub(super) fn execute(
     context: &OperationContext,
     input: &Value,
 ) -> Result<Value> {
-    if chain::handles(input) {
+    if furniture_routes::handles(input) {
+        furniture_routes::execute(state, context, input)
+    } else if chain::handles(input) {
         chain::execute(state, context, input)
     } else if workforce_queries::portfolio::handles(input) {
         workforce_queries::portfolio::execute(state, context, input)
@@ -102,7 +110,24 @@ pub(super) fn live(
         ));
     }
     query_context.budget.max_wall_millis -= elapsed as u64;
-    let mut value = execute(&session.state, &query_context, input)?;
+    let mut value = if furniture_routes::handles(input) {
+        // Complete-source admission retains the negotiated source budget. Only
+        // result rendering uses the smaller Agent Turn/active-watch allowance.
+        let mut source_context = context.clone();
+        source_context.budget.max_wall_millis = query_context.budget.max_wall_millis;
+        let maximum_output_bytes = query_context
+            .budget
+            .max_bytes
+            .min(u64::from(query_context.budget.max_output_tokens).saturating_mul(4));
+        furniture_routes::execute_with_output_budget(
+            &session.state,
+            &source_context,
+            input,
+            maximum_output_bytes,
+        )?
+    } else {
+        execute(&session.state, &query_context, input)?
+    };
     value["native_captures"] = json!(0);
     custody(session, context)?;
     semantic_query::publish_with_active_work(&publication_context, value, |value| {

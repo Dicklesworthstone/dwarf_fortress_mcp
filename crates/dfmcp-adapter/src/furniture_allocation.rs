@@ -209,7 +209,7 @@ pub fn normalize(requested: &Request, guard: &mut dyn FnMut() -> Result<()>) -> 
     Ok(request)
 }
 
-fn validate_candidate(candidate: &Candidate) -> Result<()> {
+pub(crate) fn validate_candidate(candidate: &Candidate) -> Result<()> {
     if candidate.native_id > MAX_ITEM_ID
         || candidate.position.iter().any(|&value| value > 32_767)
         || candidate.material_type < 0
@@ -223,7 +223,7 @@ fn validate_candidate(candidate: &Candidate) -> Result<()> {
     Ok(())
 }
 
-fn distance(slot: &Slot, candidate: &Candidate) -> Option<u32> {
+pub(crate) fn distance(slot: &Slot, candidate: &Candidate) -> Option<u32> {
     if slot.kind != candidate.kind
         || slot.target[2] != candidate.position[2]
         || slot
@@ -504,6 +504,19 @@ pub fn allocate(
             }
         }
     }
+    finish(&request, counts, best, guard)
+}
+
+/// Solve a complete caller-qualified graph reduced to each row's N best edges.
+/// Counts cover the full graph before reduction. Callers preserve the same
+/// normalized slots and the top-N cost/identity ordering, which is sufficient
+/// for both the global optimum and a complete deficient Hall witness.
+pub(crate) fn finish(
+    request: &Request,
+    counts: Vec<u32>,
+    best: Vec<BTreeSet<(u32, u32)>>,
+    guard: &mut dyn FnMut() -> Result<()>,
+) -> Result<Allocation> {
     let edges: Edges = best
         .into_iter()
         .map(|row| {

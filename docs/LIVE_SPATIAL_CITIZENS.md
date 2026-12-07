@@ -87,6 +87,17 @@ Archive-only sessions expose their separately scoped schema by the same method.
 
 `map_route` and `spatial_inventory_plan` reuse the same route/allocation implementation as spatial/1.6, but execute against the citizen-inclusive snapshot and source digest. No separately timed state is introduced.
 
+[`furniture_route_allocation`](FURNITURE_ROUTE_ALLOCATION_MCP.md) selects distinct
+bed/chair/table items for a complete declared layout using this same capture's
+observed floor/stair routes. It minimizes total modeled route steps globally,
+then resolves ties by lexical slot names and native item IDs. A complete
+assignment includes exact canonical item handles, route witnesses and the
+existing `dfmcp.furniture-plan/1` handoff. A complete scoped shortage includes no
+partial plan; hidden, unsupported or uncaptured targets remain explicitly
+unestablished. The query grants no effect or reservation and requires fresh
+placement review. It is available only on the current spatial/1.8 observation;
+the historical allowlist and operations-only query surface do not admit it.
+
 For example, an agent can traverse an observed citizen assignment from the same anchor:
 
 ```json
