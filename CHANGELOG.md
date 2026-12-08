@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Preserve exact furniture selections and their constraints
+
+Add fixed-plan handoff construction that validates the selected items against
+one fresh complete inventory and retains the matching request through durable
+placement. Preserve existing allocation behavior and refuse invalid selections
+without replacement items. See [the functional increment](CHANGELOG.d/2026-12-07-constrained-furniture-selection-adapter.md).
+
 ## Unreleased — Deliver complete furniture layouts in a feasible order through MCP
 
 Add `sequence_deliveries` to the existing spatial furniture allocation query.

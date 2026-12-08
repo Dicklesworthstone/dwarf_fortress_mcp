@@ -1,5 +1,15 @@
 # Implementation Status
 
+## Unreleased — Retain request constraints for exact furniture selections
+
+The adapter can now qualify an exact furniture plan against its matching
+request and one complete fresh inventory without reallocating. It retains the
+selected IDs and dependencies through the existing constrained batch, restart
+and per-placement guards. All 75 focused adapter tests pass on
+`nightly-2026-12-08`, including nine new fixed-selection groups. Full workspace,
+MCP process and live-game qualification remain open. See [implementation and
+evidence scope](IMPLEMENTATION_STATUS.d/2026-12-07-constrained-furniture-selection-adapter.md).
+
 ## Unreleased — Deliver complete furniture layouts through the spatial MCP query
 
 The existing route-allocation query now accepts `sequence_deliveries: true`.

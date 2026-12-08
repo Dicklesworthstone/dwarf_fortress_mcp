@@ -3,8 +3,9 @@
 `dfmcp_adapter::furniture_handoff` connects requested furniture slots to an
 immutable exact placement batch. Callers can request beds, chairs and tables
 with material, subtype, distance, exclusion and dependency constraints. One
-complete operations/1.4 observation feeds the existing global allocator. Its
-chosen items and original constraints survive placement and restart.
+complete operations/1.4 observation qualifies either a new global allocation or
+an explicitly selected exact plan. The chosen items and original constraints
+survive placement and restart.
 
 ## Request and allocation
 
@@ -24,6 +25,55 @@ operations/1.4 profile and the matching operation context. It derives its own
 supply report, rather than accepting a client allocation report or selected
 item projection. The full roster must have consistent native type numbers
 and semantic keys. Entity, byte, work and wall limits cover the complete result.
+
+## Exact selected-plan handoff
+
+`Handoff::validate_fixed_plan(request, plan)` is a pure bounded check suitable
+for an effect-owning host before native I/O. Both immutable inputs retain their
+existing closed codecs and 32-slot limits. Every normalized slot name, kind,
+target and dependency list must agree, and no selected item may appear in the
+request's exclusion list. The plan codec already requires distinct items and
+targets. A delivery-sequenced plan must be paired with its effective request,
+including the added dependency chain.
+
+`Handoff::from_fixed_plan` takes the same state, context, endpoint, request and
+work ceiling as `allocate`, together with the exact `FurniturePlan`.
+`from_fixed_plan_with_check` additionally carries the foreground owner's
+restricting callback. Both return one complete `Handoff` or an error. They do
+not run matching, substitute items, optimize a different plan, or return an
+inventory-shortage result when a selected item cannot qualify.
+
+The constructor admits the complete fresh operations/1.4 source, including the
+whole native type catalog, attachment census and containment relationships.
+Each exact selected item must satisfy the shared direct-ground, unattached,
+singleton policy and every original kind, material, subtype, same-level and
+Manhattan-distance constraint. A valid non-optimal selection is retained
+unchanged. The resulting plan's canonical bytes must equal the supplied plan.
+One work owner and wall deadline cover correspondence, source validation,
+complete-roster scans, selection checks and immutable assembly; current Query
+authority and foreground cancellation remain active through the final return.
+
+The fresh operations capture becomes the retained original handoff source.
+Source, capture and canonical-anchor digests and item generation/revision
+handles are derived from that source. The caller cannot supply or override
+them. This does not import a previous spatial query's observation identity,
+route witnesses, route limits or sequencing proof. The native BEFORE capture
+does not expose a canonical item generation or a complete route map, so later
+checks retain their existing source and attribute semantics.
+
+The existing `DFMFHA01` handoff and `DFMFBD02` batch formats encode constraints,
+exact selections and historical evidence; they do not certify an optimum.
+The same selections and fresh source therefore produce the same retained bytes
+as allocation. `BatchDefinition::from_handoff`, every-placement checks and
+restart use the existing custody path. Standalone allocation, plain plans,
+their byte formats and their work-accounting behavior remain unchanged.
+
+Focused fixed-plan tests cover non-optimal selections, plan/request mismatch,
+constraint and availability refusals despite alternatives, complete-source
+budgets, canonical generations, all 32 slots, every foreground cancellation
+boundary and real private batch/child-journal restart with placement guards.
+Execution evidence for this increment is recorded in `IMPLEMENTATION_STATUS.md`;
+test source alone is not an executed or native qualification result.
 
 ## Trusted observation
 

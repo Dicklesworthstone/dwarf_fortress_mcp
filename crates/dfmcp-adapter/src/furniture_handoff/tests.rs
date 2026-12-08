@@ -738,3 +738,6 @@ fn maximum_complete_request_and_handoff_fit_unchanged_parent_and_completion_boun
     store.stop(&c).unwrap();
     assert!(store.stopped());
 }
+
+#[path = "fixed_plan_tests.rs"]
+mod fixed_plan_tests;

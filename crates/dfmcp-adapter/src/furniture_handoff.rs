@@ -14,12 +14,15 @@ use crate::build_placement::{BuildBinding, BuildCapture, BuildItem, BuildKind, B
 use crate::furniture_allocation::{Candidate, Kind};
 use crate::furniture_batch::{FurniturePlan, FurnitureStep};
 use crate::furniture_supply::{self, Report};
-use crate::live_operations::{LiveOperationsState, OperationsProfile, item_entity_id};
+use crate::live_operations::{
+    LiveOperationsObservation, LiveOperationsState, OperationsProfile, item_entity_id,
+};
 use crate::operations_analysis::AnalysisHandle;
 use dfmcp_core::{
     Capability, DfmcpError, Digest32, ErrorCode, OperationContext, Result, RiskTier, StateAnchor,
 };
 
+mod fixed_plan;
 mod request;
 pub mod rpc;
 mod wire;
@@ -147,6 +150,72 @@ impl Work<'_> {
     }
 }
 
+/// The complete source admission used by both allocation and fixed selection.
+/// Keep this guard and charge order identical for the original allocator.
+fn capture_source<'a>(
+    state: &'a LiveOperationsState,
+    context: &OperationContext,
+    endpoint: SocketAddr,
+    request: &FurnitureRequest,
+    work: &mut Work<'_>,
+) -> Result<(&'a LiveOperationsObservation, Vec<u8>)> {
+    work.charge(1)?;
+    if context.budget.max_bytes < ALLOCATION_BYTE_RESERVE {
+        return Err(exhausted());
+    }
+    require(
+        state.profile() == OperationsProfile::PagedV1_4,
+        "furniture handoff requires complete operations/1.4",
+    )?;
+    require(
+        endpoint.is_ipv4() && endpoint.ip().is_loopback() && endpoint.port() != 0,
+        "furniture handoff requires IPv4 loopback",
+    )?;
+    let observed = state
+        .observation()
+        .ok_or_else(|| invalid("no published furniture inventory"))?;
+    let snapshot = state
+        .snapshot()
+        .ok_or_else(|| invalid("no published furniture source anchor"))?;
+    // Reject an insufficient entity allowance before hashing the full graph.
+    if snapshot.graph.entities.len() > context.budget.max_entities as usize {
+        return Err(exhausted());
+    }
+    require(
+        snapshot.anchor() == context.anchor && snapshot.hash_is_valid(),
+        "furniture handoff names another published anchor",
+    )?;
+    require(
+        observed.jobs.world_folder == request.folder()
+            && i64::from(observed.jobs.site_id) == i64::from(request.site()),
+        "furniture request source differs",
+    )?;
+    work.checkpoint()?;
+    // Reject enum aliasing anywhere in the full roster, including irrelevant
+    // items. A selected semantic key must have one observed native type.
+    let mut types = BTreeMap::new();
+    let mut keys = BTreeMap::new();
+    for item in &observed.items {
+        work.charge(1)?;
+        if types
+            .insert(item.item_type, &item.type_key)
+            .is_some_and(|key| key != &item.type_key)
+            || keys
+                .insert(&item.type_key, item.item_type)
+                .is_some_and(|value| value != item.item_type)
+        {
+            return Err(invalid("inconsistent native furniture item type catalog"));
+        }
+    }
+    // The profile's complete byte ceiling was reserved before encoding.
+    // Existing strict codec bounds this temporary payload at 16 MiB.
+    work.checkpoint()?;
+    let capture = observed.encode_profile(OperationsProfile::PagedV1_4)?;
+    work.charge(capture.len().div_ceil(64 * 1024) as u64)?;
+    work.checkpoint()?;
+    Ok((observed, capture))
+}
+
 impl Handoff {
     /// Derive a complete assignment from this exact canonical state. No caller
     /// report, source digest, or selected-item projection is accepted as input.
@@ -191,60 +260,7 @@ impl Handoff {
             check,
         };
         work.checkpoint()?;
-        work.charge(1)?;
-        if context.budget.max_bytes < ALLOCATION_BYTE_RESERVE {
-            return Err(exhausted());
-        }
-        require(
-            state.profile() == OperationsProfile::PagedV1_4,
-            "furniture handoff requires complete operations/1.4",
-        )?;
-        require(
-            endpoint.is_ipv4() && endpoint.ip().is_loopback() && endpoint.port() != 0,
-            "furniture handoff requires IPv4 loopback",
-        )?;
-        let observed = state
-            .observation()
-            .ok_or_else(|| invalid("no published furniture inventory"))?;
-        let snapshot = state
-            .snapshot()
-            .ok_or_else(|| invalid("no published furniture source anchor"))?;
-        // Reject an insufficient entity allowance before hashing the full graph.
-        if snapshot.graph.entities.len() > context.budget.max_entities as usize {
-            return Err(exhausted());
-        }
-        require(
-            snapshot.anchor() == context.anchor && snapshot.hash_is_valid(),
-            "furniture handoff names another published anchor",
-        )?;
-        require(
-            observed.jobs.world_folder == request.folder()
-                && i64::from(observed.jobs.site_id) == i64::from(request.site()),
-            "furniture request source differs",
-        )?;
-        work.checkpoint()?;
-        // Reject enum aliasing anywhere in the full roster, including irrelevant
-        // items. A selected semantic key must have one observed native type.
-        let mut types = BTreeMap::new();
-        let mut keys = BTreeMap::new();
-        for item in &observed.items {
-            work.charge(1)?;
-            if types
-                .insert(item.item_type, &item.type_key)
-                .is_some_and(|key| key != &item.type_key)
-                || keys
-                    .insert(&item.type_key, item.item_type)
-                    .is_some_and(|value| value != item.item_type)
-            {
-                return Err(invalid("inconsistent native furniture item type catalog"));
-            }
-        }
-        // The profile's complete byte ceiling was reserved before encoding.
-        // Existing strict codec bounds this temporary payload at 16 MiB.
-        work.checkpoint()?;
-        let capture = observed.encode_profile(OperationsProfile::PagedV1_4)?;
-        work.charge(capture.len().div_ceil(64 * 1024) as u64)?;
-        work.checkpoint()?;
+        let (observed, capture) = capture_source(state, context, endpoint, request, &mut work)?;
         let remaining = work
             .maximum
             .checked_sub(work.used)

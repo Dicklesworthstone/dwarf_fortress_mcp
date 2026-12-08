@@ -68,7 +68,7 @@ impl Handoff {
     }
 
     /// Validate historical immutable evidence. This does not recreate the full
-    /// inventory or independently recertify its original global optimum.
+    /// inventory or independently establish global optimality.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         require(
             bytes.len() <= MAX_HANDOFF_BYTES,
