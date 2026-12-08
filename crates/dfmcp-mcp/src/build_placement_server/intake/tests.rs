@@ -83,7 +83,7 @@ fn endpoint() -> SocketAddr {
 
 fn complete(outcome: Outcome) -> Handoff {
     match outcome {
-        Outcome::Complete(handoff) => handoff,
+        Outcome::Complete(handoff) => *handoff,
         Outcome::Shortage(_) => panic!("expected complete retained intent"),
     }
 }
@@ -209,7 +209,7 @@ fn unavailable_fixed_items_refuse_without_substitution_or_global_shortage() -> R
         panic!("empty request-only inventory must retain its complete shortage");
     };
     let expected = Handoff::allocate(&empty, &c, endpoint(), &request, MAX_WORK)?;
-    assert_eq!(actual, expected);
+    assert_eq!(*actual, expected);
     assert!(actual.handoff.is_none());
     assert!(
         select(

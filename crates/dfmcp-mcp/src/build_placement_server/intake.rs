@@ -9,8 +9,8 @@ use std::net::SocketAddr;
 
 #[derive(Debug)]
 pub(super) enum Outcome {
-    Complete(Handoff),
-    Shortage(AllocationOutcome),
+    Complete(Box<Handoff>),
+    Shortage(Box<AllocationOutcome>),
 }
 
 pub(super) fn select(
@@ -32,13 +32,13 @@ pub(super) fn select(
             maximum_work,
             check,
         )
-        .map(Outcome::Complete);
+        .map(|handoff| Outcome::Complete(Box::new(handoff)));
     }
     let mut outcome =
         Handoff::allocate_with_check(state, context, endpoint, request, maximum_work, check)?;
     Ok(match outcome.handoff.take() {
-        Some(handoff) => Outcome::Complete(handoff),
-        None => Outcome::Shortage(outcome),
+        Some(handoff) => Outcome::Complete(Box::new(handoff)),
+        None => Outcome::Shortage(Box::new(outcome)),
     })
 }
 

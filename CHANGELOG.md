@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Bound constrained furniture intake result storage
+
+Box the complete and shortage intake payloads to fix a confirmed warning-denied
+Clippy build failure. The corrected intake passes its exact-source Clippy check
+and all 95 MCP component regressions. See [the final correction and evidence](IMPLEMENTATION_STATUS.d/2026-12-07-constrained-furniture-selection-mcp.md#final-boxed-result-correction).
+
 ## Unreleased — Carry exact furniture choices and constraints into MCP placement
 
 Accept a matching furniture plan and request together, preserve the exact

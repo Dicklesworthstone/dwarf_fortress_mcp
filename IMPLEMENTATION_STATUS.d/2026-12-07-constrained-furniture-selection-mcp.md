@@ -87,3 +87,36 @@ checkpoint policy and original preparation connection.
 The frozen 11-tool MCP surface, native wire methods, protocol map and effect
 authority are unchanged. The compatibility registry remains empty. No bead is
 closed by this bounded increment.
+
+## Final boxed-result correction
+
+A matching-nightly exact-source Clippy check diagnosed a build-blocking
+`large_enum_variant` warning in the new intake result: its complete payload was
+at least 552 bytes and its shortage payload at least 896 bytes. Both payloads
+now use boxes, and the owner unwraps the complete value at the same handoff
+boundary. The warning is fixed without suppressing the lint.
+
+The corrected actual `intake.rs` passes the direct Clippy check with warnings
+denied against the existing actual core and adapter metadata. Its SHA-256 is
+`e71a4c18f977958ee546a80252486a4691d73cc7c4659b699e629af67527fb17`.
+This check is scoped to that module, not the complete FastMCP host.
+
+After an executor interruption, a recovered final run passed all 95 MCP
+component tests with zero failed, ignored or filtered cases. Compilation took
+6.69 seconds and tests took 12.30 seconds. All 1,399 original records and 422
+copies were verified after the run. Final manifest SHA-256:
+`b86e7a6effc5320a290e827d8497fe3104d1467e80a1cdf0186af3699b6fc68b`.
+The final raw log is
+`target/furniture-component-harness/evidence/mcp-boxed-recovered/tests.log`,
+SHA-256 `c6a83a31e3e9b2e6d82050748eb51e8b78d544dd7a8795ad80077b2f035375ed`.
+The interrupted attempt is not counted. The independent 75-test adapter source
+closure was reverified unchanged, retaining the combined 170-test scope.
+
+Required broader checks were attempted on clean published commit
+`b25683e0678dfa3bee1541581f41ef5d8093b0bd` before this layout correction.
+`verify.sh` passed its preceding static and dependency-policy checks, then
+stopped because the environment lacked `br` at bead coverage. The bounded
+`qualify_local.sh` attempt passed its preceding static and dependency gates
+and reached its 60-second limit during repository-integrity tests. It produced
+no qualification receipt. These attempts are not final-head qualification;
+the final correction retains the component-only evidence boundary above.

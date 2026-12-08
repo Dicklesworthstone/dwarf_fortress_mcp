@@ -2213,7 +2213,7 @@ pub async fn fortress_open_session(
                 work.current(&c)?;
                 runtime::boundary(&control, &config, false)?;
                 let allocated = match outcome {
-                    intake::Outcome::Complete(handoff) => handoff,
+                    intake::Outcome::Complete(handoff) => *handoff,
                     intake::Outcome::Shortage(outcome) => {
                         let result = allocation::shortage_result(&outcome, requested, room.as_ref())?;
                         let output = packet("fortress.open_session",result,Some(&c),None,None,None,None,None,None);

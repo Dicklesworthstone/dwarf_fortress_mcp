@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Keep constrained furniture intake buildable with denied warnings
+
+The final intake stores both result payloads in boxes after exact-source Clippy
+found an oversized enum. That same compiler check now passes with warnings
+denied. All 95 MCP component tests were rerun successfully on the corrected
+source; the 75-test adapter source closure remains unchanged and verified.
+The interrupted executor attempt is uncounted. Full workspace, MCP transport
+and live-game qualification remain open. See [the final source and evidence](IMPLEMENTATION_STATUS.d/2026-12-07-constrained-furniture-selection-mcp.md#final-boxed-result-correction).
+
 ## Unreleased — Preserve exact constrained furniture plans through MCP
 
 The durable batch host now accepts a matching `furniture_plan` and effective
