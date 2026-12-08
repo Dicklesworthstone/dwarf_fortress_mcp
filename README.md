@@ -343,6 +343,14 @@ produce per-edge allocations, checkable residual potentials and a minimum cut
 when demand cannot be met. This advisory analysis requires existing source
 facts and creates no native dispatch.
 
+The current spatial query can also [optimize complete furniture deliveries](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#search-alternative-items-and-minimize-complete-delivery-cost).
+With `sequence_deliveries=true` and `minimize_delivery_cost=true`, it searches
+alternative exact items and dependency-respecting delivery orders, accounting for
+earlier placements that block later routes. Reports distinguish a proved minimum
+modeled cost from a complete feasible incumbent with an explicit gap; strict mode
+withholds unproved plans. The selected plan and effective request pass together
+through the existing constrained furniture-batch intake.
+
 Production goals can combine DRINK, FOOD, BED, DOOR, TABLE and CHAIR quotas.
 Furniture orders consume finite wood, share finite worker/workshop
 capacity, and create inspectable items. The planner budgets all requested

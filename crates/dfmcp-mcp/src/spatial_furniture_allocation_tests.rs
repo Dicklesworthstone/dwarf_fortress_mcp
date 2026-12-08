@@ -694,3 +694,6 @@ fn route_query_schema_is_additive_closed_and_nonpaginated() -> Result<()> {
 
 #[path = "spatial_furniture_sequence_tests.rs"]
 mod sequence;
+
+#[path = "spatial_furniture_optimal_tests.rs"]
+mod optimal;

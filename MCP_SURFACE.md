@@ -231,6 +231,16 @@ an incarnation, endpoint and software versions, not a named fortress lineage;
 matching ticks and historical pause receipts do not establish current fortress
 identity, current pause or original-goal proof.
 
+The current spatial `furniture_route_allocation` query supports opt-in joint
+item/order optimization with `sequence_deliveries=true` and
+`minimize_delivery_cost=true`. `delivery_search_nodes` bounds search to 1..4096;
+`require_optimal_delivery=true` withholds a plan unless complete modeled cost is
+proved optimal. Output retains original evidence and reports complete feasible
+cost, lower bound and gap, or an explicit incomplete/blocked result. A selected
+plan and its effective request use the existing constrained batch intake.
+See [the query contract](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md) and
+[the Rust optimization model](docs/FURNITURE_DELIVERY_OPTIMIZATION_RUST.md).
+
 The furniture development server also accepts a `furniture_request` JSON string
 as an alternative `open_session` input. One complete operations/1.4 inventory
 feeds an immutable exact batch preserving its original selection constraints

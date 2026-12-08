@@ -5,7 +5,7 @@ use super::*;
 
 const MAX_SEQUENCE_BYTES: usize = 65_536;
 
-fn complete_plan(
+pub(super) fn complete_plan(
     request: &furniture::Request,
     allocation: &furniture::Allocation,
 ) -> Result<Value> {
@@ -44,7 +44,7 @@ fn route_json(value: &route::DeliveryRoute) -> Value {
 /// Unlike each request/plan artifact, the complete sequence also contains all
 /// prefix-route witnesses. Admit it as one bounded object before hashing; no
 /// truncated certificate is ever used to name a complete delivery decision.
-fn witness(value: &Value) -> Result<Digest32> {
+pub(super) fn witness(value: &Value) -> Result<Digest32> {
     let mut bytes = Vec::new();
     canonical(value, &mut bytes)?;
     if bytes.len() > MAX_SEQUENCE_BYTES {

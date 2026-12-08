@@ -3,8 +3,8 @@
 `furniture_route_allocation` chooses distinct observed bed, chair and table items
 for every target in a declared layout. It uses the terrain and inventory from one
 published citizen-inclusive spatial/1.8 observation, so a nearby item separated
-by an observed wall cannot win merely because its coordinates are close. The
-solver minimizes the sum of shortest modeled delivery routes across the whole
+by an observed wall cannot win merely because its coordinates are close. By default, the
+solver minimizes the sum of shortest initial modeled routes across the whole
 layout, then breaks ties by the native item-ID vector in lexical slot-name order.
 Material-constrained slots participate in the same global assignment.
 
@@ -86,7 +86,8 @@ Omission or `false` preserves the existing output, request/plan artifacts and
 analysis identity. Explicit `null`, strings and numbers are refused. The opt-in
 uses the same observation and work allowance, with no additional native read.
 
-The initial globally selected items stay fixed. Sequencing removes each earlier
+With `minimize_delivery_cost` omitted or false, the initial globally selected
+items stay fixed. Sequencing removes each earlier
 placement's target from the captured graph, including when that target covers
 an item that has not yet been delivered. Every later route must still satisfy
 the original `max_route_steps`. This is a conservative target-removal model;
@@ -129,10 +130,83 @@ optimal assignment and cost in the original graph. Prefix routes may be longer;
 the sequencer does not minimize their total. These two costs have different
 meanings and are reported separately.
 
+## Search alternative items and minimize complete delivery cost
+
+To optimize both the exact item choices and their dependency-respecting delivery
+order, enable the following options on the same query:
+
+```json
+{
+  "sequence_deliveries": true,
+  "minimize_delivery_cost": true,
+  "delivery_search_nodes": 4096,
+  "require_optimal_delivery": true
+}
+```
+
+These fields belong inside the existing `query` object alongside its kind,
+fortress identity and complete slot request. Minimization requires
+`sequence_deliveries=true`. An explicit node limit or true strict-proof flag
+requires minimization. The node ceiling is 1..4096, defaulting to 4096. Null,
+nonboolean flags, invalid combinations and out-of-range node limits refuse
+before source access. Omitted or false minimization preserves the existing
+initial-matching or fixed-item sequencing mode.
+
+The objective is the sum of shortest modeled routes at each delivery, after
+earlier placement targets are removed. The optimizer considers the complete
+admitted inventory and preserves every original selector, exclusion, target,
+dependency and route/distance limit. It may choose a different item and
+strengthen dependencies to preserve a complete selected order. Equal-cost
+ties retain the first deterministic incumbent; no global lexical optimum among
+joint schedules is claimed.
+
+This can recover a layout that fixed-item sequencing reports as blocked.
+For example, a nearer chair can become trapped behind an earlier bed placement,
+while a farther eligible chair remains deliverable. It can also reduce a
+complete layout's delivery cost even when the initial route matching was already
+globally minimal for the unchanged map. Initial route cost and actual prefix
+delivery cost are separate quantities.
+
+The `delivery_optimization` object exposes `initial_complete_cost`,
+`best_complete_cost`, `cost_lower_bound`, `absolute_cost_gap`,
+`cost_optimality_proven`, `proof_basis`, search counters, node-limit status
+and a source-bound witness. An already verified baseline that attains the exact
+matching lower bound returns a zero-node proof without rebuilding the graph.
+
+| Outcome | Top-level status | Export |
+| --- | --- | --- |
+| Complete cost optimum proved | `allocated` | Complete selected plan, assignments, effective request and delivery routes |
+| Node cutoff with complete incumbent; strict proof disabled | `allocated` | Complete forward-verified incumbent, explicit lower bound/gap and unproved optimality |
+| Node cutoff with no incumbent, or unproved incumbent with strict proof enabled | `delivery_optimization_incomplete` | No plan, plan digest, assignments or selected route certificate |
+| Complete search proves no assignment/order in the captured model | `delivery_assignment_blocked` | No plan or partial sequence; scoped infeasibility proof |
+| Initial static shortage or unestablished target | Original status | Optimization is `not_attempted` |
+
+Strict mode is an export rule: an initial feasible baseline is not leaked as a
+plan while its optimality remains unproved. Best cost and gap can remain
+diagnostic. A search-node cutoff is distinct from exhausted work or wall time,
+lost authority, cancellation or a response that cannot fit. Those hard failures
+return an error without publishing an incumbent.
+
+The immutable baseline stays separately identified by original request and plan
+digests, initial route cost and initial sequence status. Selected initial routes
+describe the selected items; `delivery_sequence.total_delivery_route_steps`
+describes their complete prefix-route cost. Joint selections declare the joint
+optimization policy in `delivery_sequence.policy`, with the existing forward
+route witness format named by `route_witness_policy`. The sequence, optimizer
+and final analysis witnesses bind the source, original/effective artifacts,
+options, search and complete forward witnesses.
+
+Retain the selected plan together with its top-level effective request for
+the existing constrained batch intake. Optimization is not part of retained
+review checking, recovery or placement. It reserves no items and does not
+establish native hauling-time optimality, future native routes or placement
+success. See the [Rust optimizer contract](FURNITURE_DELIVERY_OPTIMIZATION_RUST.md).
+
 ## Interpret the complete result
 
 The result is atomic and never returns an executable subset of the requested
-layout.
+layout. The following table describes initial matching and fixed-selection
+sequencing; joint optimization also uses the outcome table above.
 
 | `status` | Established result | Plan and shortage |
 | --- | --- | --- |
@@ -256,8 +330,8 @@ modeled sequencing is not a promise of future native reachability.
 ## Shared work and whole-response budgets
 
 One work allowance covers complete-source admission, inventory classification,
-route searches, global matching, optional sequencing and complete forward path
-witnesses. The allowance is never renewed between allocation and sequencing.
+route searches, global matching, optional sequencing or joint optimization, and
+complete forward path witnesses. The allowance is never renewed between allocation and sequencing.
 `maximum_work` can
 lower the 10,000,000-unit ceiling. The normalized request and plan artifacts must
 each fit 16 KiB. No full slot-by-inventory or slot-by-terrain matrix is retained;
@@ -290,6 +364,11 @@ dependency conflicts, exact native batch decoder/order compatibility, longer
 post-placement routes, complete 32-step certificates, original/effective digest
 binding and shared work/output cutoffs. The geometric solver's independent exhaustive graph
 oracle remains applicable to the shared exact matcher.
+
+Joint-optimization regression source adds alternative-item rescue, complete-cost
+improvement, strict/cutoff behavior and source/output-bound checks. These new
+Rust tests were not executed in their authoring turn; see
+[the current evidence](../IMPLEMENTATION_STATUS.d/2026-12-07-furniture-delivery-optimization-mcp.md).
 
 These are development component checks. Their results do not establish full
 transport or workspace qualification, a native DFHack SDK build, a live fortress

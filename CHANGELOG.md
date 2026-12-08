@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Expose complete-delivery optimization through MCP
+
+Add explicit joint optimization and strict-proof options to the existing spatial
+furniture query. Return complete source-bound decisions with cost bounds and gaps,
+and retain the exact constrained plan/request handoff. See
+[the functional increment](CHANGELOG.d/2026-12-07-furniture-delivery-optimization-mcp.md).
+
 ## Unreleased — Optimize whole-layout furniture delivery choices in Rust
 
 Add a bounded joint search over exact items and dependency-respecting delivery

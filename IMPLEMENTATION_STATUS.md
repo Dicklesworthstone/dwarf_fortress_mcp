@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Optimize complete furniture deliveries through MCP
+
+The existing spatial furniture query now exposes bounded joint item/order
+optimization, complete cost bounds and an explicit strict-optimality option.
+Selected plans and effective requests retain the existing constrained batch
+handoff. Ten integration regression groups are authored, and 5,120 hosted
+schema-mode checks agree; new Rust and transport execution remain unestablished.
+See [the MCP behavior and evidence](IMPLEMENTATION_STATUS.d/2026-12-07-furniture-delivery-optimization-mcp.md).
+
 ## Unreleased — Optimize complete furniture delivery choices in Rust
 
 The route adapter now searches alternative exact items and dependency-respecting

@@ -13,6 +13,8 @@ use std::time::Instant;
 
 #[path = "spatial_furniture_sequence.rs"]
 mod sequence;
+#[path = "spatial_furniture_optimal.rs"]
+mod optimal;
 
 const OBJECTIVE: &str = "total_modeled_route_steps_then_lexical_slot_item_ids";
 const MAX_ARTIFACT_BYTES: usize = 16_384;
@@ -48,6 +50,11 @@ enum Query {
         maximum_work: Option<u64>,
         #[serde(default)]
         sequence_deliveries: bool,
+        #[serde(default)]
+        minimize_delivery_cost: bool,
+        #[serde(default)]
+        require_optimal_delivery: bool,
+        delivery_search_nodes: Option<u32>,
     },
 }
 
@@ -294,7 +301,23 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
         max_route_steps,
         maximum_work,
         sequence_deliveries,
+        minimize_delivery_cost,
+        require_optimal_delivery,
+        delivery_search_nodes,
     } = envelope.query;
+    let explicit_search_nodes = input["query"].get("delivery_search_nodes").is_some();
+    if (minimize_delivery_cost && !sequence_deliveries)
+        || (require_optimal_delivery && !minimize_delivery_cost)
+        || (explicit_search_nodes && (!minimize_delivery_cost || delivery_search_nodes.is_none()))
+    {
+        return Err(invalid(
+            "delivery optimization requires sequencing; its search and proof options require optimization",
+        ));
+    }
+    let search_nodes = delivery_search_nodes.map_or(route::MAX_SEARCH_NODES, |value| value);
+    if search_nodes == 0 || search_nodes > route::MAX_SEARCH_NODES {
+        return Err(invalid("delivery search nodes must be in 1..4096"));
+    }
     let maximum_work = maximum_work.unwrap_or(route::MAX_WORK);
     let options = route::Options {
         max_route_steps: max_route_steps.unwrap_or(route::MAX_ROUTE_STEPS),
@@ -312,7 +335,24 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
     }
     let mut remaining = context.clone();
     remaining.budget.max_wall_millis -= elapsed as u64;
-    let sequenced = if sequence_deliveries {
+    let optimized = if minimize_delivery_cost {
+        Some(route::plan_optimized_with_check(
+            state,
+            &remaining,
+            &world_folder,
+            site,
+            &requested,
+            options,
+            route::OptimizationOptions {
+                max_search_nodes: search_nodes,
+                require_optimal: require_optimal_delivery,
+            },
+            &mut || check(context, started),
+        )?)
+    } else {
+        None
+    };
+    let sequenced = if sequence_deliveries && optimized.is_none() {
         Some(route::plan_sequenced_with_check(
             state,
             &remaining,
@@ -325,8 +365,12 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
     } else {
         None
     };
+    let selected_sequence = optimized
+        .as_ref()
+        .map(|report| report.selected.as_ref().map_or(&report.initial, |value| value))
+        .or(sequenced.as_ref());
     let plain_report;
-    let report = if let Some(sequenced) = &sequenced {
+    let report = if let Some(sequenced) = selected_sequence {
         &sequenced.original
     } else {
         plain_report = route::plan_with_check(
@@ -528,8 +572,18 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
             }
         }
     }
-    if let Some(sequenced) = &sequenced {
+    if let Some(sequenced) = selected_sequence {
         sequence::apply(&mut payload, sequenced, &world_folder, site)?;
+    }
+    if let Some(optimized) = &optimized {
+        optimal::apply(
+            &mut payload,
+            optimized,
+            &world_folder,
+            site,
+            search_nodes,
+            require_optimal_delivery,
+        )?;
     }
     let maximum_bytes = maximum_output_bytes
         .min(context.budget.max_bytes)
