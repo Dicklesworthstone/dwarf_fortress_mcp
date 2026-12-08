@@ -48,9 +48,11 @@ refused. The complete input is limited to 128 KiB and nesting depth 16. The
 nested furniture object passes the existing strict decoder with its original
 bytes, so duplicate fields or noninteger IDs cannot disappear during projection.
 
-`selection`, `furniture_plan`, `furniture_request` and `room_request` are mutually
-exclusive. Omit all four when reopening existing custody. Clock-configured and
-monitor-only recovery profiles refuse new intent inputs.
+`room_request` must be supplied alone; it cannot be combined with `selection`,
+`furniture_plan` or `furniture_request`. Outside room intake, an exact furniture
+plan can be paired with its matching request to retain constraints without
+reallocation. Omit all four inputs when reopening existing custody.
+Clock-configured and monitor-only recovery profiles refuse new intent inputs.
 
 The region has exactly one z-level, at most 4,096 cells and side lengths no
 greater than 128. Required floors must be nonempty. All selected coordinates lie

@@ -168,9 +168,14 @@ receipt evidence; `fortress.doctor` verifies local custody and inventory.
 
 With batch custody configured, `batch` returns the complete original plan and
 all step keys and outcomes. Initial `open_session(furniture_plan=...)` imports
-the full JSON string without `selection`; reopening omits both. `observe` accepts
-the literal `next`, and `cancel(scope="batch")` permanently stops progression
-without native cancellation. See the complete workflow linked above.
+the full JSON string without `selection`. Supply its matching `furniture_request`
+alongside the plan to validate the exact items from one fresh operations capture
+and retain the request constraints without reallocating; see the
+[constrained handoff](FURNITURE_HANDOFF_MCP.md). Request-only intake keeps its
+existing allocation behavior. Reopening omits all intent inputs. `observe`
+accepts the literal `next`, and `cancel(scope="batch")` permanently stops
+progression without native cancellation. See the complete batch workflow linked
+above.
 
 For offline inspection, retain the original folder, site, endpoint and journal
 configuration, set `DFMCP_BUILD_MODE=offline`, and remove the credential and

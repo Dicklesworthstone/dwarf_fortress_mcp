@@ -43,6 +43,23 @@ def candidates():
             model.Candidate(43, "bed", (20, 10, 2), (3, -1), -1))
 
 
+def fixed_fixture():
+    """A valid exact selection that deliberately differs from the minimum cost."""
+    wanted = request((
+        model.Slot("a", "bed", (10, 10, 2), after=("b",), material=(3, -1),
+                   subtype=-1, max_distance=20),
+        model.Slot("b", "bed", (11, 10, 2), material=(3, -1),
+                   subtype=-1, max_distance=20),
+    ))
+    plan = plan_model.FurniturePlan((
+        plan_model.Step("a", "bed", 43, (10, 10, 2), ("b",)),
+        plan_model.Step("b", "bed", 42, (11, 10, 2)),
+    ))
+    supplied = (model.Candidate(42, "bed", (10, 10, 2), (3, -1), -1),
+                model.Candidate(43, "bed", (20, 10, 2), (3, -1), -1))
+    return wanted, plan, supplied
+
+
 class ReplayedHandshake:
     """Return the consumed routing prefix to an unchanged placement handler."""
 
@@ -67,7 +84,7 @@ class ReplayedHandshake:
 class NativePeer(completion_mcp.NativePeer):
     """Serve both profiles on one listener with independent generations."""
 
-    def __init__(self, requested, supplied):
+    def __init__(self, requested, supplied, fixed_plan=None):
         self.requested = requested
         self.supplied = tuple(supplied)
         self.expected = model.allocate(requested, self.supplied)
@@ -77,6 +94,8 @@ class NativePeer(completion_mcp.NativePeer):
                 for i, s in enumerate(requested.slots)))
         else:
             plan = plan_model.FurniturePlan.from_json(self.expected["plan"])
+        if fixed_plan is not None:
+            plan = fixed_plan
         self.operations_generation = 987
         self.operations_software = None
         self.operations_folder = None
@@ -206,9 +225,12 @@ class FurnitureHandoffMcpTests(unittest.TestCase):
     def env(self, peer, **kwargs):
         return completion_mcp.environment(self.directory, peer, **kwargs)
 
-    def open_request(self, client, peer):
-        packet = client.call("open_session", furniture_request=json.dumps(peer.requested.json()),
-                             max_wall_millis=60000)
+    def open_request(self, client, peer, exact=False):
+        arguments = {"furniture_request": json.dumps(peer.requested.json()),
+                     "max_wall_millis": 60000}
+        if exact:
+            arguments["furniture_plan"] = json.dumps(peer.plan.json())
+        packet = client.call("open_session", **arguments)
         result = self.ok(packet)
         self.assertTrue(result["session_opened"], packet)
         self.assertFalse(result["game_mutation_dispatched"])
@@ -313,7 +335,9 @@ class FurnitureHandoffMcpTests(unittest.TestCase):
                         self.refused(client.call("open_session", furniture_request=json.dumps(value)))
                         self.assert_no_original_files()
                 for extra in ({"selection": '["bed",42,10,10,2]'},
-                              {"furniture_plan": json.dumps(peer.plan.json())}):
+                              {"furniture_plan": json.dumps(peer.plan.json()),
+                               "selection": '["bed",42,10,10,2]'},
+                              {"room_request": "{}"}):
                     self.refused(client.call("open_session", furniture_request=json.dumps(wanted), **extra))
                     self.assert_no_original_files()
             for mode, construct in (("offline", False), ("recover", False), ("control", False)):
@@ -323,6 +347,142 @@ class FurnitureHandoffMcpTests(unittest.TestCase):
                     self.assert_no_original_files()
             self.assertEqual(peer.connections, 0)
             self.assertEqual(peer.calls, [])
+
+    def test_exact_plan_and_request_preserve_nonoptimal_selection_order_and_restart(self):
+        wanted, plan, supplied = fixed_fixture()
+        with NativePeer(wanted, supplied, fixed_plan=plan) as peer:
+            self.assertNotEqual(peer.expected["plan"], plan.json())
+            with completion_mcp.Client(self.env(peer)) as client:
+                client.tools()
+                session, opened = self.open_request(client, peer, exact=True)
+                original_summary = opened["result"]["batch"]["allocation"]
+                self.assertEqual(opened["result"]["batch"]["plan_digest"], plan.digest)
+                self.assertEqual(opened["result"]["batch"]["next"]["name"], "b")
+                self.allocation(client, session, peer, "request")
+                items = self.ok(client.call("query", session_id=session,
+                    query=json.dumps({"mode": "allocation", "view": "items"})))["allocation"]["items"]
+                self.assertEqual([(row["slot"], row["item_id"]) for row in items],
+                                 [("a", 43), ("b", 42)])
+                review = self.prepare(client, session, plan, peer, 0)
+                self.effect(client.call("commit", **review), peer, review["idempotency_key"], "placed")
+            original_files = {name: (self.directory / name).read_bytes() for name in ("batch", "journal")}
+            calls, connections = list(peer.calls), peer.connections
+            with completion_mcp.Client(self.env(peer)) as client:
+                self.refused(client.call("open_session", furniture_plan=json.dumps(plan.json()),
+                                         furniture_request=json.dumps(wanted.json())))
+                self.assertEqual((peer.calls, peer.connections), (calls, connections))
+                opened = client.call("open_session", max_wall_millis=60000)
+                session = self.ok(opened)["session_id"]
+                self.assertEqual(opened["result"]["batch"]["allocation"], original_summary)
+                self.assertEqual(opened["result"]["batch"]["plan_digest"], plan.digest)
+                self.assertEqual((peer.calls, peer.connections), (calls, connections))
+                self.assertEqual({name: (self.directory / name).read_bytes() for name in original_files},
+                                 original_files)
+                peer.placement_change = lambda capture: replace(capture,
+                    item=replace(capture.item, pos=(25, 10, 2)))
+                review = self.prepare(client, session, plan, peer, 1)
+                packet = client.call("commit", **review)
+                self.effect(packet, peer, review["idempotency_key"], "placed")
+                self.assertEqual(self.batch(packet, plan)["status"], "all_placed")
+            self.assertEqual(peer.allocation_captures, 1)
+            self.assertEqual(peer.calls.count("PreparePlacement"), 2)
+            self.assertEqual(peer.calls.count("CommitPlacement"), 2)
+
+    def test_exact_pair_mismatch_exclusions_and_other_intake_mixtures_fail_before_native_work(self):
+        wanted, plan, supplied = fixed_fixture()
+        malformed = []
+        for field, value in (("name", "other"), ("kind", "chair"),
+                             ("target", [12, 10, 2]), ("after", [])):
+            altered = json.loads(json.dumps(plan.json()))
+            altered["steps"][0][field] = value
+            malformed.append((wanted.json(), altered))
+        shorter = json.loads(json.dumps(plan.json()))
+        shorter["steps"] = shorter["steps"][1:]
+        malformed.append((wanted.json(), shorter))
+        excluded = dict(wanted.json(), excluded_items=[43])
+        malformed.append((excluded, plan.json()))
+        with NativePeer(wanted, supplied, fixed_plan=plan) as peer:
+            with completion_mcp.Client(self.env(peer)) as client:
+                for requested, exact in malformed:
+                    with self.subTest(request=requested, plan=exact):
+                        self.refused(client.call("open_session", furniture_request=json.dumps(requested),
+                                                 furniture_plan=json.dumps(exact)))
+                        self.assert_no_original_files()
+                for extra in ({"selection": '["bed",42,10,10,2]'}, {"room_request": "{}"}):
+                    self.refused(client.call("open_session", furniture_request=json.dumps(wanted.json()),
+                                             furniture_plan=json.dumps(plan.json()), **extra))
+                    self.assert_no_original_files()
+            for mode, construct in (("offline", False), ("recover", False), ("control", False)):
+                with self.subTest(mode=mode), completion_mcp.Client(
+                        self.env(peer, mode=mode, construct=construct)) as client:
+                    self.refused(client.call("open_session", furniture_request=json.dumps(wanted.json()),
+                                             furniture_plan=json.dumps(plan.json())))
+                    self.assert_no_original_files()
+            self.assertEqual(peer.connections, 0)
+            self.assertEqual(peer.calls, [])
+
+    def test_unavailable_fixed_item_never_substitutes_an_eligible_alternative_or_claims_shortage(self):
+        wanted = request((model.Slot("bed", "bed", (10, 10, 2), material=(3, -1),
+                                     subtype=-1, max_distance=20),))
+        plan = plan_model.FurniturePlan((plan_model.Step("bed", "bed", 43, (10, 10, 2)),))
+        available = model.Candidate(42, "bed", (10, 10, 2), (3, -1), -1)
+        changed = [None,
+                   model.Candidate(43, "bed", (20, 10, 2), (7, 8), -1),
+                   model.Candidate(43, "bed", (20, 10, 2), (3, -1), 4),
+                   model.Candidate(43, "bed", (31, 10, 2), (3, -1), -1),
+                   model.Candidate(43, "bed", (20, 10, 3), (3, -1), -1),
+                   model.Candidate(43, "chair", (20, 10, 2), (3, -1), -1)]
+        for selected in changed:
+            with self.subTest(selected=selected), tempfile.TemporaryDirectory(dir=self.directory) as raw:
+                old, self.directory = self.directory, Path(raw)
+                self.directory.chmod(0o700)
+                try:
+                    supplied = (available,) if selected is None else (available, selected)
+                    with NativePeer(wanted, supplied, fixed_plan=plan) as peer, \
+                            completion_mcp.Client(self.env(peer)) as client:
+                        self.assertIsNotNone(peer.expected["plan"])
+                        packet = client.call("open_session", furniture_request=json.dumps(wanted.json()),
+                                             furniture_plan=json.dumps(plan.json()), max_wall_millis=60000)
+                        self.refused(packet)
+                        self.assertNotEqual(packet["result"].get("status"), "furniture_shortage")
+                        self.assertTrue(all(call.startswith("Operations.") for call in peer.calls))
+                        self.assertEqual((peer.allocation_captures, peer.allocation_releases), (1, 1))
+                        self.assert_no_original_files()
+                finally:
+                    self.directory = old
+
+    def test_fixed_intake_rechecks_pinned_attributes_and_distance_before_prepare(self):
+        wanted = request((model.Slot("bed", "bed", (10, 10, 2), material=(3, -1),
+                                     subtype=-1, max_distance=20),))
+        plan = plan_model.FurniturePlan((plan_model.Step("bed", "bed", 43, (10, 10, 2)),))
+        supplied = fixed_fixture()[2]
+        changes = {
+            "material": lambda c: replace(c, item=replace(c.item, material=7, material_index=8)),
+            "subtype": lambda c: replace(c, item=replace(c.item, subtype=4)),
+            "native_type": lambda c: replace(c, item=replace(c.item, native_type=104)),
+            "distance": lambda c: replace(c, item=replace(c.item, pos=(31, 10, 2))),
+            "level": lambda c: replace(c, item=replace(c.item, pos=(20, 10, 3))),
+        }
+        for label, change in changes.items():
+            with self.subTest(change=label), tempfile.TemporaryDirectory(dir=self.directory) as raw:
+                old, self.directory = self.directory, Path(raw)
+                self.directory.chmod(0o700)
+                try:
+                    with NativePeer(wanted, supplied, fixed_plan=plan) as peer, \
+                            completion_mcp.Client(self.env(peer)) as client:
+                        session, opened = self.open_request(client, peer, exact=True)
+                        peer.placement_change = change
+                        packet = client.call("observe", session_id=session, selection="next")
+                        if packet["result"]["ok"]:
+                            packet = client.call("plan", session_id=session,
+                                idempotency_key=opened["result"]["batch"]["next"]["idempotency_key"],
+                                observation_witness=packet["result"]["observation"]["observation_witness"])
+                        self.refused(packet)
+                        self.assertNotIn("PreparePlacement", peer.calls)
+                        self.assertNotIn("CommitPlacement", peer.calls)
+                        self.assertEqual(peer.records, {})
+                finally:
+                    self.directory = old
 
     def test_existing_parent_and_restart_preserve_allocation_without_native_reallocation(self):
         with NativePeer(request(), candidates()) as peer:

@@ -1,5 +1,14 @@
 # Implementation Status
 
+## Unreleased — Preserve exact constrained furniture plans through MCP
+
+The durable batch host now accepts a matching `furniture_plan` and effective
+`furniture_request` together. It validates the exact items from fresh inventory,
+preserves their order and retains constraints through placement and restart.
+All 95 focused MCP component tests passed, alongside 75 adapter tests for this
+increment. Full MCP process, workspace and live-game qualification remain open.
+See [implementation and evidence scope](IMPLEMENTATION_STATUS.d/2026-12-07-constrained-furniture-selection-mcp.md).
+
 ## Unreleased — Retain request constraints for exact furniture selections
 
 The adapter can now qualify an exact furniture plan against its matching

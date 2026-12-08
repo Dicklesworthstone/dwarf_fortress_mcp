@@ -20,10 +20,15 @@ fn invalid() -> dfmcp_core::DfmcpError {
 }
 
 pub(super) fn exclusive(inputs: [bool; 4]) -> Result<()> {
-    if inputs.into_iter().filter(|present| *present).count() > 1 {
+    // An exact furniture plan may carry its matching request constraints.
+    // Selection and room intake remain standalone intents, including when both
+    // of the furniture arguments are present.
+    if inputs.into_iter().filter(|present| *present).count() > 1
+        && inputs != [false, true, true, false]
+    {
         return Err(error(
             ErrorCode::InvalidRequest,
-            "furniture and room intent inputs are mutually exclusive",
+            "only furniture_plan and its matching furniture_request may be combined",
         ));
     }
     Ok(())

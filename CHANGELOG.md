@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Carry exact furniture choices and constraints into MCP placement
+
+Accept a matching furniture plan and request together, preserve the exact
+selected items and delivery dependencies, and retain constraints through the
+existing durable batch workflow. Validate fresh inventory without reallocating
+or substituting unavailable items. See [the functional increment](CHANGELOG.d/2026-12-07-constrained-furniture-selection-mcp.md).
+
 ## Unreleased — Preserve exact furniture selections and their constraints
 
 Add fixed-plan handoff construction that validates the selected items against

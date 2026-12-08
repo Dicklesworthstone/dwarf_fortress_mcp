@@ -90,11 +90,20 @@ prefix. Refusal, cancellation, unresolved preparation, lost replies or uncertain
 outcomes cannot be bypassed by another key or a smaller plan. The batch is not
 atomic, and later failure does not undo earlier registrations.
 
-Allocation constraints identify candidate items at the allocator's published
-capture. Importing its exact-item plan does not authenticate cross-profile
-continuity, reserve inventory, or make material/distance constraints permanent
-mutation preconditions. The placement profile freshly observes the selected
-item and target and requires the new review before each attempt.
+To retain allocation constraints, supply the matching `furniture_request` JSON
+string together with `furniture_plan`. This performs one fresh operations/1.4
+capture and validates the exact selected items without running the matcher.
+Every name, kind, target and dependency must agree, and selected IDs must not be
+excluded. For a sequenced route allocation, use its top-level effective request.
+The retained handoff pins the freshly observed native type, material and subtype
+and enforces the original same-level distance bound on every later placement
+capture. An unavailable fixed item refuses intake without substitution or a
+global-shortage claim. See [constrained exact intake](FURNITURE_HANDOFF_MCP.md).
+
+Plan-only import keeps its original behavior. Neither intake authenticates
+cross-profile canonical item generations, revalidates historical route witnesses
+or reserves inventory. Each placement still needs a fresh exact native capture
+and a new review.
 
 ## Restart and original-key recovery
 

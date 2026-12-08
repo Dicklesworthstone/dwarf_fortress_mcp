@@ -404,12 +404,6 @@
     "schema": "dfmcp.room-construction-request/1",
     "status": "implemented_unadmitted_development_only",
     "open_argument": "room_request",
-    "mutually_exclusive_inputs": [
-      "selection",
-      "furniture_plan",
-      "furniture_request",
-      "room_request"
-    ],
     "maximum_json_bytes": 131072,
     "maximum_json_depth": 16,
     "closed_fields": [
@@ -460,7 +454,13 @@
     "native_room_assignment": false,
     "terrain_mutation": false,
     "room_condition_proven": false,
-    "operator_guide": "docs/ROOM_CONSTRUCTION_MCP.md"
+    "operator_guide": "docs/ROOM_CONSTRUCTION_MCP.md",
+    "input_must_be_standalone": true,
+    "exclusive_with": [
+      "selection",
+      "furniture_plan",
+      "furniture_request"
+    ]
   },
   "room_completion": {
     "schema": "dfmcp.room-completion-mcp/1",
@@ -647,5 +647,38 @@
     "automatic_loop_or_new_native_protocol": false,
     "native_excavation_causality_or_current_usability_proven": false,
     "native_live_or_full_runtime_qualification": "see IMPLEMENTATION_STATUS.md"
+  },
+  "furniture_exact_intake": {
+    "contract": "architecture/furniture_handoff_v1.json",
+    "allowed_open_session_input_combinations": [
+      [],
+      [
+        "selection"
+      ],
+      [
+        "furniture_plan"
+      ],
+      [
+        "furniture_request"
+      ],
+      [
+        "room_request"
+      ],
+      [
+        "furniture_plan",
+        "furniture_request"
+      ]
+    ],
+    "paired_plan_and_request_validated_before_native_contact": true,
+    "fixed_selection_reallocated": false,
+    "source_profile": "operations/1.4",
+    "source_acquisitions_per_new_paired_intake": 1,
+    "batch_definition_generation": "DFMFBD02",
+    "original_selection_and_dependencies_preserved": true,
+    "request_constraints_enforced_on_fresh_placement_captures": true,
+    "unavailable_selection_creates_partial_batch": false,
+    "unavailable_selection_claims_global_shortage": false,
+    "new_native_protocol_or_authority": false,
+    "reopen_requires_all_intent_inputs_omitted": true
   }
 }

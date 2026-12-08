@@ -1,18 +1,22 @@
-# Furnishing directly from requested slots through MCP
+# Retain furniture constraints and exact selections through MCP
 
 The furniture development server accepts `furniture_request` in
 `fortress.open_session`. It acquires one complete operations/1.4 inventory,
 selects a globally valid set of distinct items, and retains the resulting
 exact batch with the original request and source evidence.
 
-This implementation is **source present, with Rust compilation and process
-execution still pending**. The execution backend disconnected after dependency
-compiler memory failures. The source was preserved through GitHub from the
-reviewed patch context; the reconstructed bytes require formatting and tests.
+Supplying a matching `furniture_plan` together with the request keeps every
+selected item and dependency fixed. One fresh inventory capture validates that
+complete selection without running the allocator. The same durable handoff then
+enforces the request during later placement and restart.
+
+This is an unadmitted development workflow. Component checks and process tests
+have different scopes; current executed evidence is recorded in
+[implementation status](../IMPLEMENTATION_STATUS.md).
 
 ## Operator configuration
 
-Use the existing furniture/1.19 development configuration, private journal and
+Use the [existing furniture/1.19 development configuration](BUILD_PLACEMENT_MCP.md), private journal and
 batch paths, fortress identity, scope, and placement/checkpoint policy. The
 request path additionally requires `DFMCP_OPERATIONS_PAGED_TOKEN` for the
 existing operations/1.4 plugin on the same configured loopback endpoint.
@@ -21,6 +25,18 @@ existing operations/1.4 plugin on the same configured loopback endpoint.
 No client-selected paths, endpoints, credentials or policy exceptions are
 accepted. New intent requires Control mode and current Plan authority. Recovery
 and offline modes reopen original evidence without importing another request.
+
+Run the dedicated batch host with that configuration and existing private
+directories:
+
+```sh
+export DFMCP_BUILD_BATCH=/private/furniture/batch
+export DFMCP_OPERATIONS_PAGED_TOKEN='<matching operations/1.4 credential>'
+cargo run --locked -p dfmcp-mcp --bin dfmcp-build-placement-dev-server
+```
+
+The build guide supplies the other required `DFMCP_BUILD_*` settings and explicit
+development opt-in. This executable owns the batch intake and its review loop.
 
 ## Request, selection and placement
 
@@ -49,10 +65,59 @@ Supply a JSON string containing the existing bounded request format:
 }
 ```
 
-`furniture_request`, `furniture_plan` and `selection` are mutually exclusive.
-An existing batch must be reopened with all three omitted. A complete request
-has at most 32 slots and 16 KiB of JSON. Optional per-slot constraints include
-`material: [type, index]`, `subtype` and same-level `max_distance`.
+A complete request has at most 32 slots and 16 KiB of JSON. Optional per-slot
+constraints include `material: [type, index]`, `subtype` and same-level
+`max_distance`. Each exact plan has its separate existing 16 KiB bound.
+
+| Intent arguments | Intake behavior |
+| --- | --- |
+| `furniture_request` | Allocate a complete layout from the fresh inventory |
+| `furniture_plan` | Import the exact items and dependencies with the legacy plan-only behavior |
+| Both matching furniture arguments | Validate the fixed selected items and retain the request constraints without reallocation |
+| `selection` | Existing single-selection control, with no batch configuration |
+| `room_request` | Existing standalone declared-room allocation |
+| None | Reopen original custody without new intent or native bootstrap |
+
+The paired furniture arguments are the only permitted combination. Selection and
+room requests must be supplied alone. Recovery and existing batch custody refuse
+all new intent inputs.
+
+## Keep the exact output of a spatial allocation
+
+For an allocated `furniture_route_allocation` result, pass its complete `plan`
+and top-level `request` as the two JSON-string tool arguments. For example, a
+client serializing the result would supply:
+
+```python
+arguments = {
+    "furniture_plan": json.dumps(allocation["plan"]),
+    "furniture_request": json.dumps(allocation["request"]),
+}
+```
+
+Use the **effective** top-level request when delivery sequencing strengthened
+dependencies. `delivery_sequence.original_request` describes the earlier input
+and may no longer match the executable order. Preserve that original request
+and the route evidence for inspection alongside the effective pair.
+
+Before any native contact, the pair must have identical complete slot names,
+kinds, targets and normalized dependencies. No selected ID may appear in the
+request's exclusion list. Intake then checks every exact ID against the complete
+fresh supply policy and its material, subtype, same-level and distance
+constraints. A valid fixed assignment is accepted even when a different item
+would be nearer. The exact normalized plan bytes and digest remain unchanged.
+
+A missing, busy, changed or out-of-range selected item returns an error without
+substituting another item, creating a partial batch, or claiming that no other
+assignment exists. There is no automatic fallback to request-only allocation.
+
+The retained item attributes and handles come from this **fresh operations
+capture**. It does not authenticate continuity with the spatial allocator's
+canonical generations. Historical routes and delivery-sequence witnesses remain
+inspection evidence: this path does not revalidate the observed route graph or
+turn `max_route_steps` into a native placement precondition.
+
+## Fresh binding and the placement loop
 
 The source path performs one complete inventory acquisition and release, then
 an independent furniture bootstrap observation for the first chosen selection.
@@ -120,21 +185,27 @@ allocation custody unverified and cannot allocate, prepare or place anything.
 
 ## Tests and limits
 
-The new process suite has nine methods covering constrained global assignment,
+The process suite has 13 methods covering constrained global assignment,
 shortage without partial effects, malformed and unauthorized requests,
 restart without another read, item/source drift, allowed movement, source and
 paging disagreements, a full 32-slot multi-page batch, and empty-child restart
-at game tick 806500.
+at game tick 806500. Four fixed-selection methods additionally cover a valid
+non-optimal plan, strengthened ordering and exact restart identity, pair and
+exclusion mismatches before native work, unavailable fixed items despite valid
+alternatives, and fresh attribute/distance checks before preparation.
 
-Python syntax/import and independent fixture checks ran before the outage:
-the scarce-item result selected IDs 43 then 42; one joined listener served
-operations generation 987 and furniture generation 7; the wide fixture
-contained 2,032 candidates in 95,618 bytes and selected the expected 32 items.
+Python syntax/import and independent fixture checks pass. The new fixed fixture
+selects IDs 43 then 42 in lexical slot order and executes dependency order
+`b, a`; its distance cost is 11, while the geometric allocator would choose
+42 then 43 with cost 9. This establishes a valid fixture that requires fixed
+selection, rather than accidentally accepting the allocator's preferred result.
 
-**None of these nine Rust process tests has executed.** The prior 13 completion
-process methods and existing placement/batch regressions also need to run
-against the new executable. See the exact source references and limitations in
-`docs/evidence/furniture-handoff-mcp-source.json`.
+**The 13 process methods have not executed in this increment.** Four pure MCP
+intake tests passed against the actual fixed/automatic constructor choice,
+unchanged legacy outcomes, exact plan/request identity, refusal without fallback,
+and shared work and cancellation. See implementation status for their executed
+scope. Full MCP process, placement and completion regression coverage requires
+the complete native host executable; component results do not establish it.
 
 The compatibility registry remains empty and the production protocol map
 remains protocol 1.0 only. This workflow grants no live admission and does not

@@ -31,7 +31,8 @@
     "partial_executable_assignment": false,
     "automatic_reallocation": false,
     "client_reports_are_observations": false,
-    "items_reserved": false
+    "items_reserved": false,
+    "applies_to": "request_only_or_room_intake_without_an_exact_plan"
   },
   "placement": {
     "profile": "furniture/1.19",
@@ -49,15 +50,11 @@
   "production_runner_protocols": [
     "1.0"
   ],
-  "evidence_status": "source_present_reconstructed_after_executor_outage_uncompiled",
+  "evidence_status": "actual_adapter_and_pure_mcp_components_executed_full_host_unexecuted",
   "mcp": {
     "tool_count": 11,
     "open_session_input": "furniture_request",
-    "mutually_exclusive_inputs": [
-      "furniture_request",
-      "furniture_plan",
-      "selection"
-    ],
+    "optional_exact_selection_input": "furniture_plan",
     "query_mode": "allocation",
     "query_views": [
       "request",
@@ -72,6 +69,48 @@
     "reopen_requires_intent_inputs_omitted": true,
     "retained_allocation_clock_initializes_lease": true,
     "monitor_only_recovery_original_custody_verified": false,
-    "rust_execution_status": "not_executed"
+    "rust_execution_status": "actual_intake_and_room_parser_components_passed_owner_and_process_unexecuted",
+    "allowed_input_combinations": [
+      [],
+      [
+        "selection"
+      ],
+      [
+        "furniture_plan"
+      ],
+      [
+        "furniture_request"
+      ],
+      [
+        "room_request"
+      ],
+      [
+        "furniture_plan",
+        "furniture_request"
+      ]
+    ],
+    "exact_plan_requires_effective_sequenced_request": true
+  },
+  "fixed_selection": {
+    "inputs": [
+      "furniture_plan",
+      "furniture_request"
+    ],
+    "allocation_performed": false,
+    "pre_native_pair_correspondence": [
+      "complete_slot_names",
+      "kinds",
+      "targets",
+      "dependencies",
+      "selected_ids_not_excluded"
+    ],
+    "complete_fresh_operations_capture_required": true,
+    "supplied_normalized_plan_preserved": true,
+    "item_attributes_pinned_from": "fresh_validated_operations_capture",
+    "unavailable_selection": "error_without_substitution_partial_batch_or_shortage_claim",
+    "global_optimality_claimed": false,
+    "original_spatial_item_generation_authenticated": false,
+    "original_route_witness_revalidated": false,
+    "existing_handoff_and_batch_formats_reused": true
   }
 }

@@ -29,6 +29,7 @@ mod batch;
 mod clock;
 mod clock_recovery;
 mod completion;
+mod intake;
 mod policy;
 mod presentation;
 mod room_clock;
@@ -2064,7 +2065,7 @@ fn open_clock_recovery(
 
 #[tool(
     name = "fortress.open_session",
-    description = "Open isolated furniture/1.19 custody. Use exactly one of selection JSON [kind,item_id,x,y,z], furniture_plan as complete dfmcp.furniture-plan/1 JSON, furniture_request as dfmcp.furniture-request/1 JSON, or room_request as dfmcp.room-construction-request/1 JSON with terrain region/floors/walls and the full nested furniture request. A request allocates all slots from one fresh operations/1.4 capture and seals its constraints and chosen items into operator-configured batch custody; room intake also retains every declared terrain requirement. Shortage creates no partial batch. Reopen retained custody without intent inputs or native bootstrap. Optional operator clock custody requires an existing completion monitor with an accepted sample; max_game_ticks defaults to zero and positive values require clock control. No client paths or policies. Operator clock-offline and clock-recover reopen only acknowledged monitor and clock histories without original placement files, native bootstrap or future game ticks. Opening never prepares, places, observes room terrain or advances time."
+    description = "Open isolated furniture/1.19 custody. Use selection JSON [kind,item_id,x,y,z], furniture_plan as complete dfmcp.furniture-plan/1 JSON, furniture_request as dfmcp.furniture-request/1 JSON, or room_request as dfmcp.room-construction-request/1 JSON with terrain region/floors/walls and the full nested furniture request. Only furniture_plan and its matching furniture_request may be combined: this validates the fixed items and constraints against one fresh operations/1.4 capture without reallocating. Use the effective request returned with a sequenced plan. Request-only intake allocates all slots; room intake also retains every declared terrain requirement. Fixed-item refusal or shortage creates no partial batch. Reopen retained custody without intent inputs or native bootstrap. Optional operator clock custody requires an existing completion monitor with an accepted sample; max_game_ticks defaults to zero and positive values require clock control. No client paths or policies. Operator clock-offline and clock-recover reopen only acknowledged monitor and clock histories without original placement files, native bootstrap or future game ticks. Opening never prepares, places, observes room terrain or advances time."
 )]
 #[expect(
     clippy::too_many_arguments,
@@ -2096,6 +2097,11 @@ pub async fn fortress_open_session(
                 Some(room) => Some(room.furniture().clone()),
                 None => furniture_request.as_deref().map(|s|FurnitureRequest::decode(s.as_bytes())).transpose()?,
             };
+            if let (Some(plan), Some(requested)) = (&plan, &requested) {
+                // Pair correspondence and explicit exclusions are pure intent
+                // checks. Refuse them before inventory acquisition or custody.
+                Handoff::validate_fixed_plan(requested, plan)?;
+            }
             let importing = plan.is_some() || requested.is_some();
             if let Some(requested) = &requested {
                 if config.batch_path.is_none() || config.mode != BuildMode::Control || config.completion_only {
@@ -2201,21 +2207,22 @@ pub async fn fortress_open_session(
                 // Native I/O has finished, but CPU-bound allocation still belongs
                 // to this joined request. Keep cancellation, inherited runtime
                 // restrictions and the operator's Plan opt-in live throughout it.
-                let outcome = Handoff::allocate_with_check(&observed, &analysis_context, config.endpoint,
-                    requested, dfmcp_adapter::furniture_supply::MAX_WORK,
+                let outcome = intake::select(&observed, &analysis_context, config.endpoint,
+                    requested, plan.as_ref(), dfmcp_adapter::furniture_supply::MAX_WORK,
                     &mut || runtime::boundary(&control, &config, true))?;
                 work.current(&c)?;
                 runtime::boundary(&control, &config, false)?;
-                if outcome.handoff.is_none() {
-                    let result = allocation::shortage_result(&outcome, requested, room.as_ref())?;
-                    let output = packet("fortress.open_session",result,Some(&c),None,None,None,None,None,None);
-                    if output.len() as u64 > OUTPUT_BYTES { return Err(exhausted()); }
-                    work.current(&c)?.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
-                    runtime::boundary(&control, &config, false)?;
-                    return Ok(output);
-                }
-                let allocated = outcome.handoff.ok_or_else(|| error(ErrorCode::InternalInvariantViolation,
-                    "complete furniture allocation lost its handoff"))?;
+                let allocated = match outcome {
+                    intake::Outcome::Complete(handoff) => handoff,
+                    intake::Outcome::Shortage(outcome) => {
+                        let result = allocation::shortage_result(&outcome, requested, room.as_ref())?;
+                        let output = packet("fortress.open_session",result,Some(&c),None,None,None,None,None,None);
+                        if output.len() as u64 > OUTPUT_BYTES { return Err(exhausted()); }
+                        work.current(&c)?.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
+                        runtime::boundary(&control, &config, false)?;
+                        return Ok(output);
+                    }
+                };
                 room_intake::reserve_output(allocated.plan(), room.as_ref())?;
                 selected = allocated.plan().ordered_steps().next().map(|step|step.selection);
                 plan = Some(allocated.plan().clone());
@@ -2826,7 +2833,7 @@ pub fn run_stdio() {
     let server=ServerBuilder::new("dfmcp-build-placement-dev",env!("CARGO_PKG_VERSION"))
         .tool(FortressOpenSession).tool(FortressObserve).tool(FortressQuery).tool(FortressPlan).tool(FortressCommit)
         .tool(FortressWait).tool(FortressCancel).tool(FortressCheckpoint).tool(FortressRestore).tool(FortressExplain).tool(FortressDoctor)
-        .instructions("Unadmitted furniture/1.19 development control. With operator batch custody, use open_session furniture_request (dfmcp.furniture-request/1 JSON) to allocate all requested slots from one fresh operations/1.4 capture, or import an exact furniture_plan (dfmcp.furniture-plan/1 JSON). A shortage creates no session or partial batch. Inspect query mode batch and observe selection next. Query mode allocation with view request or items inspects the immutable original constraints and selection. Review and commit exactly one returned original key at a time; only retained terminal Placed prefixes unlock more steps. Reopening a batch omits all intent inputs, performs no reallocation, and restores no permit. scope=batch cancellation permanently stops advancement while preserving original-key recovery. Single-selection control remains available without batch configuration. Default policy requires an unavailable game checkpoint; only explicit operator disposable-fortress policy permits placement. Query the original key after uncertainty; never retry commit. Placed proves historical stage-zero registration. Once every original step is Placed, completion_start fixes a whole-plan goal, observe selection completion acquires one sample, and query completion or local cancel inspects or stops the monitor. Optional operator construction-clock custody requires one accepted original completion sample before activation. If original placement or parent files are unavailable, operator clock-offline or clock-recover opens only the exact acknowledged monitor and run histories. These modes permit historical inspection, original clock reconciliation and separately authorized safety cancellation, with zero future game ticks and no new review or construction samples. Retain completion.recovery and construction_clock.recovery for both independent histories. Reopen with an explicit max_game_ticks allowance, plan with clock JSON, separately review commit(scope=clock,monitor_id,review_seal), then wait(scope=clock,monitor_id) for one reconciliation. Unsettled clock history blocks completion samples; readiness never counts as positive construction progress. cancel(scope=clock,monitor_id) requests original safety cancellation; query construction_clock requires its exact head. Preserve clock recovery across restart. No canonical world anchor, shared process identity, global controller fence, arbitrary command, verified checkpoint or restore.").build();
+        .instructions("Unadmitted furniture/1.19 development control. With operator batch custody, use open_session furniture_request (dfmcp.furniture-request/1 JSON) to allocate all requested slots from one fresh operations/1.4 capture, or import an exact furniture_plan (dfmcp.furniture-plan/1 JSON). Supply both matching artifacts to retain the fixed selection and enforce its request constraints without reallocation; sequenced plans require their effective request. A missing or ineligible fixed item refuses intake, never becomes a shortage or substitute. Request-only shortage creates no session or partial batch. Inspect query mode batch and observe selection next. Query mode allocation with view request or items inspects the immutable original constraints and selection. Review and commit exactly one returned original key at a time; only retained terminal Placed prefixes unlock more steps. Reopening a batch omits all intent inputs, performs no reallocation, and restores no permit. scope=batch cancellation permanently stops advancement while preserving original-key recovery. Single-selection control remains available without batch configuration. Default policy requires an unavailable game checkpoint; only explicit operator disposable-fortress policy permits placement. Query the original key after uncertainty; never retry commit. Placed proves historical stage-zero registration. Once every original step is Placed, completion_start fixes a whole-plan goal, observe selection completion acquires one sample, and query completion or local cancel inspects or stops the monitor. Optional operator construction-clock custody requires one accepted original completion sample before activation. If original placement or parent files are unavailable, operator clock-offline or clock-recover opens only the exact acknowledged monitor and run histories. These modes permit historical inspection, original clock reconciliation and separately authorized safety cancellation, with zero future game ticks and no new review or construction samples. Retain completion.recovery and construction_clock.recovery for both independent histories. Reopen with an explicit max_game_ticks allowance, plan with clock JSON, separately review commit(scope=clock,monitor_id,review_seal), then wait(scope=clock,monitor_id) for one reconciliation. Unsettled clock history blocks completion samples; readiness never counts as positive construction progress. cancel(scope=clock,monitor_id) requests original safety cancellation; query construction_clock requires its exact head. Preserve clock recovery across restart. No canonical world anchor, shared process identity, global controller fence, arbitrary command, verified checkpoint or restore.").build();
     crate::run_modern_stdio(server);
 }
 #[cfg(test)]

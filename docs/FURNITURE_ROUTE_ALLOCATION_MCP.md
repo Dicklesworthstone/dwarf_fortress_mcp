@@ -204,29 +204,45 @@ becoming a complete candidate-shortage claim.
 
 ## Exact placement handoff
 
-Save the complete returned `plan` object for the existing
-[furniture batch workflow](FURNITURE_BATCHES.md), retaining the original/effective
-request, source, canonical item handles and route witnesses for review. In the
-[native batch MCP host](FURNITURE_BATCH_MCP.md), pass that exact complete object
-as the JSON-string **`furniture_plan`** argument to `fortress.open_session`.
-That branch imports the selected items and strengthened dependencies unchanged.
-The artifact is the
-existing `dfmcp.furniture-plan/1`: its digest agrees with the established Python
-codec, including non-ASCII world names in the normalized request. Placement
-dependencies remain intact.
+Save the complete returned `plan` and top-level **effective `request`** together,
+retaining the original request, source, canonical item handles and route
+witnesses for review. In the
+[native batch MCP host](FURNITURE_BATCH_MCP.md), pass the exact complete objects
+as the JSON-string `furniture_plan` and `furniture_request` arguments to
+`fortress.open_session`. The [constrained handoff guide](FURNITURE_HANDOFF_MCP.md)
+includes the dedicated executable and operator configuration.
 
-Passing only `furniture_request`, or a `room_request` containing it, performs a
-**new geometric allocation** from a fresh operations capture. It can choose
+The pair must have identical complete slot names, kinds, targets and dependencies,
+with no selected ID excluded by the request. A sequenced plan must use the
+top-level effective request; `delivery_sequence.original_request` may describe a
+different dependency graph. These checks run before native contact. One fresh
+operations capture then validates every fixed item against the complete supply
+policy and its request constraints, without running another allocation. The
+selected IDs, strengthened dependencies and normalized plan digest stay exact.
+The existing `dfmcp.furniture-plan/1` and `dfmcp.furniture-request/1` digests agree
+with the established Python codecs, including non-ASCII world names in requests.
+
+A missing or ineligible fixed item refuses intake without substitution or a
+partial batch. It does not claim an inventory shortage or that no alternative
+assignment exists. After a successful intake, the retained handoff pins the
+fresh source's native item type, material and subtype, and checks these alongside
+the request's same-level and distance limits on later placement observations.
+
+Passing only `furniture_request`, or a standalone `room_request` containing it,
+retains the existing **new geometric allocation** behavior. It can choose
 different items and does not preserve this selected-item sequence proof.
-Those intake arguments are mutually exclusive with `furniture_plan`; a request
-alone cannot import the exact returned sequence. Retain the request and evidence
-for review alongside the exact plan handoff.
+Passing only `furniture_plan` retains the legacy exact-item batch behavior,
+including its dependencies, without carrying the request's material, subtype
+or distance constraints into the handoff. The plan/request pair is the only
+permitted combination of intent arguments; room intake remains standalone.
 
-The artifact records exact items, targets and dependencies. It does not carry
-route, material or distance constraints as future effect preconditions. Each
-placement requires fresh exact observation and review in the separately
-configured furniture/1.19 effect session. Allocation creates no reservation,
-prepared MCP plan, effect authority or production admission. Follow
+The fresh operations handles do not establish continuity with the earlier
+spatial canonical generations. The pair also does not carry the observed route
+graph, route witnesses or `max_route_steps` as native effect preconditions.
+Those remain historical review evidence. Each placement requires fresh exact
+observation and review in the separately configured furniture/1.19 effect
+session. Allocation creates no reservation, prepared MCP plan, effect authority
+or production admission. Follow
 [`FURNITURE_COMPLETION.md`](FURNITURE_COMPLETION.md) to monitor the complete
 original layout after its placements have registered.
 

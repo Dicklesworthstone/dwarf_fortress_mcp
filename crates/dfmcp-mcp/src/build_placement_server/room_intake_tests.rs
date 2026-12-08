@@ -220,7 +220,7 @@ fn closed_room_intake_preserves_nested_strict_decoding_and_intent_exclusivity() 
     for bits in 0u8..16 {
         assert_eq!(
             room_intake::exclusive(std::array::from_fn(|i| bits & (1 << i) != 0)).is_ok(),
-            bits.count_ones() <= 1
+            bits.count_ones() <= 1 || bits == 0b0110
         );
     }
     // Escaped field spellings and input order must not bypass the strict nested
