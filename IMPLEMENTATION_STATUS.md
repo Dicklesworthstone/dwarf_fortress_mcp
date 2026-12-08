@@ -1,5 +1,15 @@
 # Implementation Status
 
+## Unreleased — Optimize complete furniture delivery choices in Rust
+
+The route adapter now searches alternative exact items and dependency-respecting
+orders for a whole layout, with explicit node limits and sound complete-cost
+bounds. It retains the initial evidence separately and exports only a complete
+forward-verified selection; strict callers require an optimality proof.
+Eighteen regression groups and independent source review are included. New Rust
+compilation, formatting and execution remain unestablished because no execution
+computer is attached. See [the adapter scope and evidence](IMPLEMENTATION_STATUS.d/2026-12-07-furniture-delivery-optimization-adapter.md).
+
 ## Unreleased — Keep constrained furniture intake buildable with denied warnings
 
 The final intake stores both result payloads in boxes after exact-source Clippy

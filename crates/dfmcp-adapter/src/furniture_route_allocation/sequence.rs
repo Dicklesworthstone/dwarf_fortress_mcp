@@ -64,8 +64,8 @@ pub struct DeliverySequence {
     pub reverse_route_probes: u32,
 }
 
-struct Graph {
-    region: Region,
+pub(super) struct Graph {
+    pub(super) region: Region,
     candidates: Vec<bool>,
     adjacent: Vec<Vec<usize>>,
 }
@@ -80,7 +80,7 @@ struct Probes {
 }
 
 impl Graph {
-    fn new(map: &MapRegion, work: &mut Work<'_>) -> Result<Self> {
+    pub(super) fn new(map: &MapRegion, work: &mut Work<'_>) -> Result<Self> {
         let n = map.region.volume().map_err(map_error)?;
         if n != map.cells.len() {
             return Err(invariant("sequence map shape changed"));
@@ -152,6 +152,49 @@ impl Graph {
         })
     }
 
+    pub(super) fn is_candidate(&self, index: usize) -> bool {
+        self.candidates.get(index) == Some(&true)
+    }
+
+    /// One bounded flood for a joint-search choice or matching relaxation.
+    /// Unlike fixed-selection path probes, these use the search node/work
+    /// ceilings. The returned field is dropped before descending recursively.
+    pub(super) fn lengths(
+        &self,
+        target: usize,
+        blocked: &BTreeSet<usize>,
+        limit: u32,
+        work: &mut Work<'_>,
+    ) -> Result<Vec<Option<u32>>> {
+        work.checkpoint()?;
+        if !self.is_candidate(target) || blocked.contains(&target) {
+            return Err(invariant("joint delivery bound has an invalid target"));
+        }
+        work.charge(self.candidates.len() as u64)?;
+        let mut lengths = vec![None; self.candidates.len()];
+        lengths[target] = Some(0);
+        let mut queue = VecDeque::from([(target, 0u32)]);
+        while let Some((current, distance)) = queue.pop_front() {
+            work.charge(1)?;
+            if distance == limit {
+                continue;
+            }
+            for &next in &self.adjacent[current] {
+                work.charge(1)?;
+                if blocked.contains(&next) || lengths[next].is_some() {
+                    continue;
+                }
+                let next_distance = distance
+                    .checked_add(1)
+                    .ok_or_else(|| invariant("joint delivery distance overflow"))?;
+                lengths[next] = Some(next_distance);
+                queue.push_back((next, next_distance));
+            }
+        }
+        work.checkpoint()?;
+        Ok(lengths)
+    }
+
     fn path(
         &self,
         source: usize,
@@ -218,7 +261,10 @@ struct Model {
     limit: u32,
 }
 
-fn dependencies(request: &Request, work: &mut Work<'_>) -> Result<Vec<Vec<usize>>> {
+pub(super) fn dependencies(
+    request: &Request,
+    work: &mut Work<'_>,
+) -> Result<Vec<Vec<usize>>> {
     let mut names = BTreeMap::new();
     for (row, slot) in request.slots.iter().enumerate() {
         work.charge(1)?;
@@ -618,6 +664,74 @@ pub(super) fn sequence(
             blockage,
             route_probes: probes.all,
             reverse_route_probes: probes.reverse,
+        },
+    ))
+}
+
+/// Verify a joint-search selection against the original constraints, then
+/// enforce only its exact complete order. Initial canonical diagnostics remain
+/// distinct from the separately retained baseline item assignment.
+pub(super) fn selected(
+    map: &MapRegion,
+    original: &Report,
+    order: &[usize],
+    work: &mut Work<'_>,
+) -> Result<(Request, DeliverySequence)> {
+    work.checkpoint()?;
+    let model = Model::new(map, original, work)?;
+    let original_order = canonical_order(&model.dependencies, work)?;
+    let mut probes = Probes::default();
+    let (canonical_routes, first_blocked) = model.replay(&original_order, &mut probes, work)?;
+    let preserved = order == original_order.as_slice();
+    let routes = if preserved {
+        if first_blocked.is_some() {
+            return Err(invariant("joint delivery selected a blocked canonical order"));
+        }
+        canonical_routes
+    } else {
+        let (routes, failed) = model.replay(order, &mut probes, work)?;
+        if failed.is_some() {
+            return Err(invariant("joint delivery selection failed forward replay"));
+        }
+        routes
+    };
+    let mut effective = original.request.clone();
+    if !preserved {
+        for pair in order.windows(2) {
+            work.charge(1)?;
+            let predecessor = effective.slots[pair[0]].name.clone();
+            let after = &mut effective.slots[pair[1]].after;
+            if !after.contains(&predecessor) {
+                after.push(predecessor);
+            }
+        }
+        effective = allocation::normalize(&effective, &mut || work.charge(1))?;
+    }
+    if canonical_order(&dependencies(&effective, work)?, work)? != order {
+        return Err(invariant("joint delivery lowering changed its selected order"));
+    }
+    let total = routes
+        .iter()
+        .try_fold(0u64, |sum, row| sum.checked_add(u64::from(row.steps)))
+        .ok_or_else(|| invariant("joint delivery route sum overflow"))?;
+    work.checkpoint()?;
+    Ok((
+        effective,
+        DeliverySequence {
+            status: if preserved {
+                DeliveryStatus::Preserved
+            } else {
+                DeliveryStatus::Reordered
+            },
+            original_order: model.names(original_order),
+            order: model.names(order.iter().copied()),
+            original_order_first_blocked_slot: first_blocked
+                .map(|row| model.endpoints[row].slot.clone()),
+            routes,
+            total_delivery_route_steps: Some(total),
+            blockage: None,
+            route_probes: probes.all,
+            reverse_route_probes: 0,
         },
     ))
 }

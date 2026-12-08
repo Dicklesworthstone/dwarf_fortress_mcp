@@ -20,10 +20,15 @@ use dfmcp_world::map_region::{Cell, MAX_ROUTE_WORK, MapRegion};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
+mod optimal;
 mod sequence;
 mod source;
 
 pub use dfmcp_world::map_region::ROUTE_POLICY;
+pub use optimal::{
+    DeliveryOptimization, MAX_SEARCH_NODES, OPTIMIZATION_POLICY, OPTIMIZATION_SCOPE,
+    OptimizationOptions, OptimizedReport, plan_optimized, plan_optimized_with_check,
+};
 pub use sequence::{
     DeliveryBlockage, DeliveryRoute, DeliverySequence, DeliveryStatus, SEQUENCE_MODEL,
     SEQUENCE_POLICY, SEQUENCE_SCOPE,
@@ -429,6 +434,22 @@ fn plan_with_work<S: SpatialStateView + OperationsStateView + ?Sized>(
     options: Options,
     work: &mut Work<'_>,
 ) -> Result<Report> {
+    plan_with_candidates(state, context, folder, site, requested, options, work)
+        .map(|(report, _)| report)
+}
+
+/// Retain the complete qualified candidates internally for opt-in joint search.
+/// Existing callers discard this vector without changing any admission, work or
+/// result bytes. Published reports still contain only selected/shortage evidence.
+fn plan_with_candidates<S: SpatialStateView + OperationsStateView + ?Sized>(
+    state: &S,
+    context: &OperationContext,
+    folder: &str,
+    site: u32,
+    requested: &Request,
+    options: Options,
+    work: &mut Work<'_>,
+) -> Result<(Report, Vec<Candidate>)> {
     if options.max_route_steps > MAX_ROUTE_STEPS {
         return Err(invalid(
             "furniture route step bound exceeds the captured map ceiling",
@@ -593,23 +614,26 @@ fn plan_with_work<S: SpatialStateView + OperationsStateView + ?Sized>(
     context.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     work.charge(1)?;
     work.checkpoint()?;
-    Ok(Report {
-        anchor: pin.anchor,
-        source_digest,
-        map_digest,
-        request,
-        max_route_steps: options.max_route_steps,
-        allocation,
-        unestablished_targets,
-        items,
-        routes,
-        item_counts,
-        observed_items: observation.items.len(),
-        candidate_count: candidates.len(),
-        source_records: source_cost.records,
-        source_bytes: source_cost.bytes,
-        work_units: work.used,
-    })
+    Ok((
+        Report {
+            anchor: pin.anchor,
+            source_digest,
+            map_digest,
+            request,
+            max_route_steps: options.max_route_steps,
+            allocation,
+            unestablished_targets,
+            items,
+            routes,
+            item_counts,
+            observed_items: observation.items.len(),
+            candidate_count: candidates.len(),
+            source_records: source_cost.records,
+            source_bytes: source_cost.bytes,
+            work_units: work.used,
+        },
+        candidates,
+    ))
 }
 
 #[cfg(test)]

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Optimize whole-layout furniture delivery choices in Rust
+
+Add a bounded joint search over exact items and dependency-respecting delivery
+orders, with cost bounds, strict optimality and complete forward verification.
+Preserve original evidence and reuse an already optimal baseline without search.
+See [the functional increment](CHANGELOG.d/2026-12-07-furniture-delivery-optimization-adapter.md).
+
 ## Unreleased — Bound constrained furniture intake result storage
 
 Box the complete and shortage intake payloads to fix a confirmed warning-denied
