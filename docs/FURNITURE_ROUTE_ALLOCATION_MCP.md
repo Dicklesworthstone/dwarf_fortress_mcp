@@ -276,6 +276,101 @@ An unsupported target has a different evidence status from a supported target
 with no compatible item. `target_unestablished` prevents an unknown target from
 becoming a complete candidate-shortage claim.
 
+## Check the room before placement
+
+A route across a staircase can be valid for hauling while the staircase is
+unsuitable as a bedroom floor. Set `room_terrain` to check the entire declared
+room in the same spatial observation. For example, the following request
+checks a bed target, two additional floor cells and two walls.
+
+```json
+{
+  "schema": "dfmcp.query/1",
+  "query": {
+    "kind": "furniture_route_allocation",
+    "world_folder": "region1",
+    "site": 2,
+    "slots": [{"name": "bed", "kind": "bed", "target": [10, 10, 0]}],
+    "sequence_deliveries": true,
+    "room_terrain": {
+      "region": {"origin": [8, 8, 0], "size": [6, 6, 1]},
+      "floors": [[9, 10, 0], [10, 10, 0], [11, 10, 0]],
+      "walls": [[9, 9, 0], [10, 9, 0]]
+    }
+  }
+}
+```
+
+The optional object has the same closed shape as the terrain in a
+[construction request](ROOM_CONSTRUCTION_MCP.md). Select one level with at
+most 4,096 cells, inside world dimensions. Include every target in the
+nonempty floor set and supply an explicit wall array, possibly empty. The
+sets must be disjoint and free of duplicates. Unselected cells make no
+terrain claim. The existing 8,192-node and 128 KiB query shape limits still
+apply, so large regions may require a sparse selection.
+
+The `room_preflight` result reports full counts for both sets and up to 64
+deficits in canonical floor-then-wall order. Check `deficits_truncated` for
+omitted examples. A visible mistake takes precedence over unknown cells,
+which retain an independent count. The checks use the same dry, undesignated
+floor and unoccupied wall criteria as the joint completion monitor.
+
+| Terrain status | Result when furniture alone is feasible |
+| --- | --- |
+| `matched` | Return `plan` and `room_request` together if the selected delivery mode allows export. |
+| `mismatch` | Return `room_terrain_mismatch` and inspect visible shape, liquid, designation or wall occupancy conflicts. |
+| `unknown` | Return `room_terrain_unknown` and refresh the capture to cover hidden, unallocated or uncaptured requirements. |
+
+A shortage, unsupported target, blocked delivery or strict optimization
+cutoff keeps its own status. A terrain match cannot override it. The
+`model_feasible` field and delivery evidence describe the furniture model.
+Only `room_preflight.handoff_available` indicates that the pair is available.
+The combined analysis digest binds the preceding furniture analysis and map,
+the normalized room intent with effective dependencies, and the assessment.
+Work includes map verification, room volume and selected cells within the
+same ceiling. Output overflow refuses the entire result.
+
+For a successful result, import both artifacts into the furniture host.
+
+```python
+arguments = {
+    "furniture_plan": json.dumps(result["plan"]),
+    "room_request": json.dumps(result["room_request"]),
+}
+```
+
+Opening validates the exact items on fresh inventory. It does not carry
+forward a terrain guarantee. Use the [joint room monitor](ROOM_COMPLETION_MCP.md)
+after placement to verify the retained original room and its furnishings.
+
+### Require an approach after all deliveries
+
+A bed placed across a narrow corridor might isolate the furniture beyond
+it even when delivering the farthest item first succeeds. Set
+`"room_entrance": [9, 10, 0]` alongside `room_terrain` in the example above to
+check finished access. Choose a required floor outside all placement targets.
+Include the connecting floor cells in the declared set.
+
+The query removes **all** proposed targets and runs one bounded flood from
+the entrance. It travels only through observed candidate floors in the set,
+using same-level cardinal moves. Each slot needs a reachable adjacent floor.
+Shortest step count wins, with the lowest x-fastest row-major index breaking
+ties. Results are in lexical slot order. The entrance itself can be a
+zero-step approach. The shared work limit includes projection and flood.
+
+Inspect `room_preflight.access`. A matched room exports its pair only when
+the optional access check returns `all_reachable`. An excluded entrance or
+a disconnected approach produces `room_access_unestablished` for an otherwise
+deliverable layout. Individual approaches and distances identify the blocked
+slots. With incomplete or conflicting terrain, `terrain_not_matched` records
+that the access search did not run. The analysis digest covers the entrance
+and its result through `access_digest`.
+
+This conservative model excludes paths through undeclared tiles. It does
+not establish actual dwarf movement, room ownership or permanent access.
+The entrance belongs to this planning query only. The original room monitor
+continues to evaluate its retained terrain and furnishing requirements.
+
 ## Exact placement handoff
 
 Save the complete returned `plan` and top-level **effective `request`** together,

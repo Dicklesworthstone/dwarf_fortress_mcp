@@ -2,7 +2,7 @@ use super::*;
 use dfmcp_adapter::furniture_batch::FurniturePlan;
 use dfmcp_adapter::furniture_handoff::FurnitureRequest;
 
-fn corridor(after: &[&str]) -> Result<(LiveSpatialCitizenState, Value)> {
+pub(super) fn corridor(after: &[&str]) -> Result<(LiveSpatialCitizenState, Value)> {
     let terrain = MapRegion {
         region: Region {
             origin: [8, 10, 0],

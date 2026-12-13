@@ -350,6 +350,10 @@ earlier placements that block later routes. Reports distinguish a proved minimum
 modeled cost from a complete feasible incumbent with an explicit gap; strict mode
 withholds unproved plans. The selected plan and effective request pass together
 through the existing constrained furniture-batch intake.
+Add [declared room terrain](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#check-the-room-before-placement)
+to check every required floor and wall on that same map. When the room and
+delivery checks pass, carry the exact items, order and room requirements into
+one durable batch for joint completion monitoring.
 
 Production goals can combine DRINK, FOOD, BED, DOOR, TABLE and CHAIR quotas.
 Furniture orders consume finite wood, share finite worker/workshop

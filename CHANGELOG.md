@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Screen spatial deliveries before opening a room batch
+
+Use `room_terrain` to check required floors and walls on the delivery map,
+and `room_entrance` to require access beside every furnishing after all
+placements. A successful result carries the exact furniture plan and matching
+room request together. Inspect unsuitable or unobserved cells and blocked
+approaches before opening a batch.
+
 ## Unreleased — Check a room against the map used for delivery planning
 
 The Rust adapter can now evaluate every declared floor and wall on the

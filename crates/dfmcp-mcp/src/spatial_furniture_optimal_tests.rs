@@ -33,7 +33,7 @@ fn alternative_corridor(with_alternative: bool) -> Result<(LiveSpatialCitizenSta
     Ok((state, input))
 }
 
-fn improvement() -> Result<(LiveSpatialCitizenState, Value)> {
+pub(super) fn improvement() -> Result<(LiveSpatialCitizenState, Value)> {
     let mut terrain = MapRegion {
         region: Region {
             origin: [1, 1, 0],

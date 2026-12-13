@@ -11,10 +11,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Instant;
 
-#[path = "spatial_furniture_sequence.rs"]
-mod sequence;
 #[path = "spatial_furniture_optimal.rs"]
 mod optimal;
+#[path = "spatial_furniture_room.rs"]
+mod room;
+#[path = "spatial_furniture_sequence.rs"]
+mod sequence;
 
 const OBJECTIVE: &str = "total_modeled_route_steps_then_lexical_slot_item_ids";
 const MAX_ARTIFACT_BYTES: usize = 16_384;
@@ -55,6 +57,8 @@ enum Query {
         #[serde(default)]
         require_optimal_delivery: bool,
         delivery_search_nodes: Option<u32>,
+        room_terrain: Option<room::Input>,
+        room_entrance: Option<[u32; 3]>,
     },
 }
 
@@ -304,7 +308,24 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
         minimize_delivery_cost,
         require_optimal_delivery,
         delivery_search_nodes,
+        room_terrain,
+        room_entrance,
     } = envelope.query;
+    if let Some(raw) = input["query"].get("room_terrain")
+        && (!raw.is_object() || !raw["region"].is_object())
+    {
+        return Err(invalid("room_terrain and its region must be objects"));
+    }
+    if input["query"].get("room_entrance").is_some()
+        && (room_entrance.is_none() || room_terrain.is_none())
+    {
+        return Err(invalid(
+            "room_entrance requires coordinates and room_terrain",
+        ));
+    }
+    let terrain = room_terrain
+        .map(|value| value.normalize(room_entrance))
+        .transpose()?;
     let explicit_search_nodes = input["query"].get("delivery_search_nodes").is_some();
     if (minimize_delivery_cost && !sequence_deliveries)
         || (require_optimal_delivery && !minimize_delivery_cost)
@@ -367,7 +388,12 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
     };
     let selected_sequence = optimized
         .as_ref()
-        .map(|report| report.selected.as_ref().map_or(&report.initial, |value| value))
+        .map(|report| {
+            report
+                .selected
+                .as_ref()
+                .map_or(&report.initial, |value| value)
+        })
         .or(sequenced.as_ref());
     let plain_report;
     let report = if let Some(sequenced) = selected_sequence {
@@ -583,6 +609,17 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
             site,
             search_nodes,
             require_optimal_delivery,
+        )?;
+    }
+    if let Some(terrain) = terrain {
+        room::apply(
+            &mut payload,
+            state,
+            context,
+            terrain,
+            report.map_digest,
+            maximum_work,
+            &mut || check(context, started),
         )?;
     }
     let maximum_bytes = maximum_output_bytes

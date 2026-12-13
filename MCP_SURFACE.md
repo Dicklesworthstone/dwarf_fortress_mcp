@@ -238,6 +238,14 @@ item/order optimization with `sequence_deliveries=true` and
 proved optimal. Output retains original evidence and reports complete feasible
 cost, lower bound and gap, or an explicit incomplete/blocked result. A selected
 plan and its effective request use the existing constrained batch intake.
+Optional `room_terrain` checks the declared floors and walls against the
+same observed map. With a complete match and a permitted selection, pass
+`plan` and `room_request` as JSON strings in `furniture_plan` and `room_request`
+to the furniture development host. A mismatch or unknown cell withholds both
+artifacts. The underlying furniture diagnosis remains available.
+With `room_terrain`, optional `room_entrance` also requires a reachable
+cardinal approach to each furnishing on declared floors after all targets
+are removed. This advisory check does not extend the completion monitor.
 See [the query contract](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md) and
 [the Rust optimization model](docs/FURNITURE_DELIVERY_OPTIMIZATION_RUST.md).
 

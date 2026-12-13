@@ -1,5 +1,31 @@
 # Implementation Status
 
+## Unreleased — Screen complete furniture deliveries against declared rooms
+
+The spatial query accepts optional `room_terrain` and `room_entrance`. It
+publishes an exact plan and matching room request together only when
+the selected checks pass. The original furniture diagnosis remains
+available. Entrance access is advisory and excluded from the durable
+completion predicate. An independent schema model checked 17,280 input
+combinations. Independent breadth-first and all-pairs
+models agreed on 9,216 small-grid approach decisions including 824 ties.
+The Draft 2020-12 validator passed 3,780 combined schema cases and the
+documented example.
+
+On the integrated source, 127 distinct focused Rust tests passed with
+no failures or ignored cases across four selections. The runs covered
+50 adapter route and terrain tests, 23 joint monitor and readiness tests,
+43 MCP spatial query tests and 11 intake tests. The runs used
+nightly-2026-08-31 (908501772), the repository's locked serde and serde_json
+versions and local component builds after larger compiler runs ended in
+SIGKILL. The builds included the real core, world, intent and relevant
+adapter modules, with unrelated projections and tests excluded. MCP runs
+used the query and intake modules with local host scaffolding, without
+FastMCP registration, stdio, clocks or native processes. Full workspace
+qualification, live gameplay and production admission remain open.
+See [finished room access](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#require-an-approach-after-all-deliveries)
+(df-franken-storage-mvcc-54h.4).
+
 ## Unreleased — Check room terrain and access on the observed delivery map
 
 The Rust adapter now checks an entire declared floor and wall selection
