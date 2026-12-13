@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Check a room against the map used for delivery planning
+
+The Rust adapter can now evaluate every declared floor and wall on the
+original map before placement. It separates visible conflicts from unknown
+cells and charges the scan against the remaining analysis allowance.
+An optional entrance check finds an approach beside each furnishing on
+declared floors after every proposed target is blocked.
+
 ## Unreleased — Preserve selected items and order in complete rooms
 
 Pair `furniture_plan` with `room_request` to retain a route-selected layout

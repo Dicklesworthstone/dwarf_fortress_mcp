@@ -1,14 +1,31 @@
 # Implementation Status
 
+## Unreleased — Check room terrain and access on the observed delivery map
+
+The Rust adapter now checks an entire declared floor and wall selection
+against the exact spatial anchor and map digest used for routing. It shares
+the joint monitor's terrain classifier, reports unknown cells separately and
+cannot prove furnished completion. Four regression groups cover matching,
+unobserved or unsuitable cells, changed sources, authority, work, cancellation
+and bounded diagnostics. The classifier is byte-identical to its predecessor.
+Optional entrance analysis checks every furnishing approach on observed
+declared floors after all targets become obstacles. The approach with the
+fewest steps wins, then the lowest x-fastest tile index. A separate model
+checked 32,768 visible tile cases. On nightly-2026-08-31, 50 adapter route
+and terrain tests and 23 joint monitor and readiness tests passed in
+focused builds that excluded unrelated modules after larger builds were
+killed. Full qualification and live evidence remain open
+(df-dfhack-bridge-plane-c-pic.3, df-franken-storage-mvcc-54h.4).
+
 ## Unreleased — Keep exact deliveries through room construction
 
 The furniture development host accepts a fixed plan with a complete room
 request. It validates the selected items against fresh operations evidence and
 retains the nested constraints, delivery order and terrain in one original
 batch for joint monitoring. The 16 input combinations were independently
-checked. Restart and refusal regressions are in source. The execution host
-disconnected before Rust tests ran. Native, live and admission status is
-unchanged (df-dfhack-bridge-plane-c-pic.4).
+checked. All 11 focused intake tests, including private-file restart and
+refusal without substitution, passed on the integrated development source.
+Native, live and admission status is unchanged (df-dfhack-bridge-plane-c-pic.4).
 
 ## Unreleased — Optimize complete furniture deliveries through MCP
 

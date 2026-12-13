@@ -1028,3 +1028,6 @@ fn maximum_inventory_uses_bounded_reduced_matching_graph() {
     assert_eq!(result.total_distance, Some(496));
     assert!(work.used <= MAX_WORK);
 }
+
+#[path = "room_preflight_tests.rs"]
+mod room_preflight;

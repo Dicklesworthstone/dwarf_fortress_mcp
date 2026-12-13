@@ -4,6 +4,10 @@
 //! These are independently scoped sources, not an atomic world snapshot,
 //! native room assignment, pathfinding result or causal effect proof.
 pub mod clock;
+mod preflight;
+pub use preflight::{
+    Approach, RoomAccess, RoomPreflight, preflight_with_access_check, preflight_with_check,
+};
 pub mod readiness;
 pub mod store;
 mod wire;
@@ -212,10 +216,14 @@ pub struct TerrainAssessment {
     pub deficits: Vec<Deficit>,
 }
 impl TerrainAssessment {
-    pub fn condition_met(&self) -> bool {
+    /// A terrain-only match cannot certify a completed furnishing.
+    pub fn terrain_met(&self) -> bool {
         self.floors.total > 0
             && self.floors.total == self.floors.matched
             && self.walls.total == self.walls.matched
+    }
+    pub fn condition_met(&self) -> bool {
+        self.terrain_met()
             && self.furnishings.total > 0
             && self.furnishings.total == self.furnishings.matched
     }
@@ -316,6 +324,42 @@ fn cell_status(cell: Option<&Cell>, requirement: &'static str) -> &'static str {
             }
         }
     }
+}
+
+fn assess_terrain(
+    requirements: &crate::room_intent::TerrainRequirements,
+    map: &dfmcp_world::map_region::MapRegion,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<TerrainAssessment> {
+    let mut terrain = TerrainAssessment::default();
+    for (requirement, positions) in [
+        ("floor", requirements.floors()),
+        ("wall", requirements.walls()),
+    ] {
+        for (index, &position) in positions.iter().enumerate() {
+            if index % 64 == 0 {
+                check()?;
+            }
+            let cell = map
+                .region
+                .index(position)
+                .and_then(|index| map.cells.get(index));
+            let status = cell_status(cell, requirement);
+            if requirement == "floor" {
+                terrain.floors.record(status);
+            } else {
+                terrain.walls.record(status);
+            }
+            if status != "matched" && terrain.deficits.len() < MAX_DEFICITS {
+                terrain.deficits.push(Deficit {
+                    position,
+                    requirement,
+                    status,
+                });
+            }
+        }
+    }
+    Ok(terrain)
 }
 
 pub fn advance(
@@ -438,32 +482,7 @@ fn advance_for_purpose(
     } else {
         None
     };
-    let mut terrain = TerrainAssessment::default();
-    for (requirement, positions) in [
-        ("floor", definition.room().terrain().floors()),
-        ("wall", definition.room().terrain().walls()),
-    ] {
-        for &position in positions {
-            let cell = before
-                .map
-                .region
-                .index(position)
-                .and_then(|index| before.map.cells.get(index));
-            let status = cell_status(cell, requirement);
-            if requirement == "floor" {
-                terrain.floors.record(status);
-            } else {
-                terrain.walls.record(status);
-            }
-            if status != "matched" && terrain.deficits.len() < MAX_DEFICITS {
-                terrain.deficits.push(Deficit {
-                    position,
-                    requirement,
-                    status,
-                });
-            }
-        }
-    }
+    let mut terrain = assess_terrain(definition.room().terrain(), &before.map, &mut || Ok(()))?;
     for record in definition.goal().records() {
         let position = record
             .insertion()
