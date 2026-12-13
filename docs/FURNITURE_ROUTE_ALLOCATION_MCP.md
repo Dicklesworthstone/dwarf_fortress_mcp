@@ -307,8 +307,9 @@ retains the existing **new geometric allocation** behavior. It can choose
 different items and does not preserve this selected-item sequence proof.
 Passing only `furniture_plan` retains the legacy exact-item batch behavior,
 including its dependencies, without carrying the request's material, subtype
-or distance constraints into the handoff. The plan/request pair is the only
-permitted combination of intent arguments; room intake remains standalone.
+or distance constraints into the handoff. For [joint room monitoring](ROOM_CONSTRUCTION_MCP.md),
+pass `furniture_plan` alongside `room_request` with the effective `request` in
+its `furniture` field. Omit the separate `furniture_request` argument.
 
 The fresh operations handles do not establish continuity with the earlier
 spatial canonical generations. The pair also does not carry the observed route

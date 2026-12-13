@@ -75,12 +75,13 @@ constraints include `material: [type, index]`, `subtype` and same-level
 | `furniture_plan` | Import the exact items and dependencies with the legacy plan-only behavior |
 | Both matching furniture arguments | Validate the fixed selected items and retain the request constraints without reallocation |
 | `selection` | Existing single-selection control, with no batch configuration |
-| `room_request` | Existing standalone declared-room allocation |
+| `room_request` | Allocate the complete declared room |
+| `furniture_plan` and `room_request` | Validate the fixed items under the room’s nested request and retain terrain for joint monitoring |
 | None | Reopen original custody without new intent or native bootstrap |
 
-The paired furniture arguments are the only permitted combination. Selection and
-room requests must be supplied alone. Recovery and existing batch custody refuse
-all new intent inputs.
+Pair a plan with at most one request. A [room request](ROOM_CONSTRUCTION_MCP.md)
+already contains its full furniture request. Supply `selection` alone. Recovery
+and existing batch custody refuse all new intent inputs.
 
 ## Keep the exact output of a spatial allocation
 

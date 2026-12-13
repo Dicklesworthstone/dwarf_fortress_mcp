@@ -166,6 +166,96 @@ fn room_intake_preserves_complete_one_and_32_target_private_batches() -> Result<
 }
 
 #[test]
+fn fixed_room_keeps_selected_items_and_delivery_order_through_restart() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut input = request(2);
+    input["furniture"]["slots"][0]["after"] = json!(["s01"]);
+    input["furniture"]["slots"][1]["after"] = json!([]);
+    let room = room_intake::parse(&input.to_string())?;
+    let fixed = FurniturePlan::decode(
+        br#"{"schema":"dfmcp.furniture-plan/1","steps":[
+            {"name":"s00","item":42,"kind":"bed","target":[15,15,2],"after":["s01"]},
+            {"name":"s01","item":43,"kind":"bed","target":[16,15,2]}
+        ]}"#,
+    )?;
+    let config = config()?;
+    room_intake::exclusive([false, true, false, true])?;
+    room_intake::validate(&room, &config)?;
+    Handoff::validate_fixed_plan(room.furniture(), &fixed)?;
+    room_intake::reserve_output(&fixed, Some(&room))?;
+
+    // A new geometric allocation would use nearer item 44. The fixed path
+    // must keep 42 and place 43 first, even though s00 sorts before s01.
+    let (alternative, mut c) = allocate(&room, 3)?;
+    assert_ne!(alternative.handoff.ok_or_else(exhausted)?.plan(), &fixed);
+    let observed = source(3)?;
+    c.anchor = observed.snapshot().ok_or_else(exhausted)?.anchor();
+    let intake::Outcome::Complete(handoff) = intake::select(
+        &observed,
+        &c,
+        config.endpoint,
+        room.furniture(),
+        Some(&fixed),
+        dfmcp_adapter::furniture_supply::MAX_WORK,
+        &mut || Ok(()),
+    )? else {
+        return Err(exhausted());
+    };
+    let binding = BuildBinding::new(config.endpoint, "fake-df", "fake-dfhack", &capture()?)?;
+    let mut journal = BuildJournal::open(
+        Memory::default(),
+        &c,
+        BuildMode::Control,
+        Some(binding.clone()),
+        Some([75; 32]),
+    )?;
+    let view = journal.inventory(&c)?;
+    let definition =
+        BatchDefinition::from_room_handoff(room.clone(), *handoff, binding, view.journal_id)?;
+    let path = directory.0.join("batch");
+    let parent = open_private_batch(&path, &c, BuildMode::Control, Some(definition.clone()))?;
+    assert_eq!(batch::next(&parent, &view)?.1.item_id(), 43);
+    drop(parent);
+    let mut reopened = open_private_batch(&path, &c, BuildMode::Recover, None)?;
+    reopened.verify(&c)?;
+    assert_eq!(reopened.definition(), &definition);
+    assert_eq!(reopened.definition().room(), Some(&room));
+    assert_eq!(reopened.definition().plan(), &fixed);
+    assert_eq!(batch::next(&reopened, &view)?.1.item_id(), 43);
+    assert!(view.entries().is_empty());
+    Ok(())
+}
+
+#[test]
+fn fixed_room_refuses_mismatches_and_missing_items_even_with_a_substitute() -> Result<()> {
+    let room = room_intake::parse(&request(1).to_string())?;
+    let fixed = FurniturePlan::decode(
+        br#"{"schema":"dfmcp.furniture-plan/1","steps":[
+            {"name":"s00","item":43,"kind":"bed","target":[15,15,2]}
+        ]}"#,
+    )?;
+    let mut excluded = request(1);
+    excluded["furniture"]["excluded_items"] = json!([43]);
+    for bad in [excluded, request(2)] {
+        let other = room_intake::parse(&bad.to_string())?;
+        assert!(Handoff::validate_fixed_plan(other.furniture(), &fixed).is_err());
+    }
+    let (alternative, c) = allocate(&room, 1)?;
+    assert!(alternative.handoff.is_some());
+    Handoff::validate_fixed_plan(room.furniture(), &fixed)?;
+    assert!(intake::select(
+        &source(1)?,
+        &c,
+        config()?.endpoint,
+        room.furniture(),
+        Some(&fixed),
+        dfmcp_adapter::furniture_supply::MAX_WORK,
+        &mut || Ok(()),
+    ).is_err());
+    Ok(())
+}
+
+#[test]
 fn room_shortage_retains_every_original_requirement_without_a_partial_batch() -> Result<()> {
     for count in [1, 32] {
         let directory = Directory::new()?;
@@ -220,7 +310,7 @@ fn closed_room_intake_preserves_nested_strict_decoding_and_intent_exclusivity() 
     for bits in 0u8..16 {
         assert_eq!(
             room_intake::exclusive(std::array::from_fn(|i| bits & (1 << i) != 0)).is_ok(),
-            bits.count_ones() <= 1 || bits == 0b0110
+            bits.count_ones() <= 1 || matches!(bits, 0b0110 | 0b1010)
         );
     }
     // Escaped field spellings and input order must not bypass the strict nested

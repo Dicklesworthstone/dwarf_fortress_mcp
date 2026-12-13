@@ -255,7 +255,9 @@ for [complete furnishing batches](docs/FURNITURE_BATCH_MCP.md) and
 [whole-original-plan construction monitoring](docs/FURNITURE_COMPLETION_MCP.md).
 The same development server accepts a complete bounded `room_request` through
 `fortress.open_session`, preserving required floors/walls and the full furniture
-request in original batch custody. See [room construction intake](docs/ROOM_CONSTRUCTION_MCP.md).
+request in original batch custody. An optional matching `furniture_plan` fixes
+all items and dependencies under that nested request without reallocation.
+See [room construction intake](docs/ROOM_CONSTRUCTION_MCP.md).
 Declared room terrain is not construction-completion evidence.
 The [joint room monitor](docs/ROOM_COMPLETION_MCP.md) subsequently evaluates the
 complete retained terrain and every original furnishing in one sampled condition.

@@ -1,5 +1,15 @@
 # Implementation Status
 
+## Unreleased — Keep exact deliveries through room construction
+
+The furniture development host accepts a fixed plan with a complete room
+request. It validates the selected items against fresh operations evidence and
+retains the nested constraints, delivery order and terrain in one original
+batch for joint monitoring. The 16 input combinations were independently
+checked. Restart and refusal regressions are in source. The execution host
+disconnected before Rust tests ran. Native, live and admission status is
+unchanged (df-dfhack-bridge-plane-c-pic.4).
+
 ## Unreleased — Optimize complete furniture deliveries through MCP
 
 The existing spatial furniture query now exposes bounded joint item/order

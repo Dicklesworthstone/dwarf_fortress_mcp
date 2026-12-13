@@ -2,7 +2,7 @@
 
 The furniture development server accepts a bounded room request containing
 required floor cells, required wall cells and the complete existing furniture
-request. It allocates all furnishings from one fresh operations/1.4 capture and
+request. It allocates or validates all furnishings from one fresh operations/1.4 capture and
 retains both the original geometry and every allocation constraint before any
 placement. This supplies the original objective needed for subsequent joint
 terrain-and-furnishing monitoring.
@@ -48,10 +48,30 @@ refused. The complete input is limited to 128 KiB and nesting depth 16. The
 nested furniture object passes the existing strict decoder with its original
 bytes, so duplicate fields or noninteger IDs cannot disappear during projection.
 
-`room_request` must be supplied alone; it cannot be combined with `selection`,
-`furniture_plan` or `furniture_request`. Outside room intake, an exact furniture
-plan can be paired with its matching request to retain constraints without
-reallocation. Omit all four inputs when reopening existing custody.
+Supply `room_request` alone for a new geometric allocation. To keep the exact
+items and order from a [spatial allocation](FURNITURE_ROUTE_ALLOCATION_MCP.md),
+pass its `plan` as the JSON string `furniture_plan` and place its effective
+`request` inside `room_request.furniture`. For example, given the declared
+terrain above and a successful result for those same targets, use
+
+```python
+arguments = {
+    "furniture_plan": json.dumps(allocation["plan"]),
+    "room_request": json.dumps({
+        "schema": "dfmcp.room-construction-request/1",
+        "terrain": terrain,
+        "furniture": allocation["request"],
+    }),
+}
+```
+
+The fixed path checks the complete slot correspondence, dependencies and
+exclusions before native contact. Fresh inventory must qualify every selected
+item. Failure refuses the entire pair without substitution or a shortage
+claim. Geometry, constraints and exact order survive reopening and remain
+available for joint monitoring. Route evidence grants no placement authority.
+Omit `selection` and `furniture_request` with either room input mode.
+Omit all four inputs when reopening existing custody.
 Clock-configured and monitor-only recovery profiles refuse new intent inputs.
 
 The region has exactly one z-level, at most 4,096 cells and side lengths no

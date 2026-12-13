@@ -20,15 +20,14 @@ fn invalid() -> dfmcp_core::DfmcpError {
 }
 
 pub(super) fn exclusive(inputs: [bool; 4]) -> Result<()> {
-    // An exact furniture plan may carry its matching request constraints.
-    // Selection and room intake remain standalone intents, including when both
-    // of the furniture arguments are present.
-    if inputs.into_iter().filter(|present| *present).count() > 1
-        && inputs != [false, true, true, false]
+    // Exactly one request can constrain a fixed plan. A room already owns
+    // its complete nested request, so there is no second source of constraints.
+    let [selection, plan, furniture, room] = inputs;
+    if (selection && (plan || furniture || room)) || (furniture && room)
     {
         return Err(error(
             ErrorCode::InvalidRequest,
-            "only furniture_plan and its matching furniture_request may be combined",
+            "pair furniture_plan with at most one furniture_request or room_request, or use selection alone",
         ));
     }
     Ok(())
@@ -262,6 +261,8 @@ pub(super) fn display(room: &RoomIntent) -> Value {
 }
 
 pub(super) fn reserve_output(plan: &FurniturePlan, room: Option<&RoomIntent>) -> Result<()> {
-    let extra = room.map_or(0, |room| display(room).to_string().len() + 32);
-    batch::reserve_output_with_extra(plan, extra)
+    match room {
+        Some(room) => batch::reserve_output_with_extra(plan, display(room).to_string().len() + 32),
+        None => batch::reserve_output(plan),
+    }
 }

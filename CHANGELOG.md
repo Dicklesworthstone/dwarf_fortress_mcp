@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Preserve selected items and order in complete rooms
+
+Pair `furniture_plan` with `room_request` to retain a route-selected layout
+and all declared floor and wall requirements through placement and restart.
+A stale or mismatched selection refuses the whole import. See
+[room construction](docs/ROOM_CONSTRUCTION_MCP.md).
+
 ## Unreleased — Expose complete-delivery optimization through MCP
 
 Add explicit joint optimization and strict-proof options to the existing spatial
