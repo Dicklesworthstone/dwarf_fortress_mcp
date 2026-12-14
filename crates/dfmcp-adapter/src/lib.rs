@@ -75,6 +75,7 @@ pub mod pause_reconciliation;
 pub mod plan_archive;
 pub mod room_condition;
 pub mod room_intent;
+pub mod room_layout;
 pub mod semantic_dig;
 pub mod semantic_furniture;
 mod semantic_selection;

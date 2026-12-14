@@ -1,5 +1,30 @@
 # Implementation Status
 
+## Unreleased — Lower complete native room recipes
+
+The Rust adapter now lowers bedroom clusters, office clusters, dormitories and
+dining pairs through the existing blueprint compiler into complete original room
+version 2 intentions. It preserves floors, private-room wall perimeters, hard
+furniture constraints, corridors and a non-target entrance. Intended finished
+access is checked after every target is removed. Seven regression functions
+cover 592 recipe shapes and actual source/delivery/preflight composition.
+See [the compiler contract](docs/NATIVE_ROOM_LAYOUT.md)
+(df-native-room-recipes-h3n).
+
+Validation is limited. Complete actual core/world/intent production metadata
+checks and their component-library builds passed on rustc 1.102.0-nightly
+(a27f10be2, 2026-12-13). Exact locked/offline Linux dependency metadata resolved.
+Full adapter metadata was killed by SIGKILL. Two focused adapter test builds
+reached typing without Rust diagnostics, then were also killed before execution.
+A final metadata retry exited unsuccessfully; its diagnostic log became
+unreadable when the execution host disconnected. No adapter or MCP tests ran.
+The final source was reconstructed from the successfully written, independently
+reviewed implementation and verified byte-for-byte through GitHub. Those final
+bytes have not been Rust-compiled or formatted. Full workspace, native and live
+qualification remain open; production admission is unchanged. MCP integration
+follows in a separate increment.
+
+
 ## Unreleased — Preserve complete room conditions across the excavation-to-furnishing handoff
 
 The existing whole-room terrain workflow can now export `--emit room-request`

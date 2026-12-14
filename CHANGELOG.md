@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Compile native room recipes
+
+Add bounded bedroom, office, dormitory and dining recipe lowering into the
+existing immutable room goal, including complete private walls and finished
+approaches. Uniform furniture constraints and exclusions survive canonical
+encoding. See [native room layouts](docs/NATIVE_ROOM_LAYOUT.md). Validation
+limits are explicit in implementation status.
+
+
 ## Unreleased — Export the original excavated room into native furnishing
 
 `export_room_furniture.py --emit room-request` now carries all original floors,
