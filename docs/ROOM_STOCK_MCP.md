@@ -47,6 +47,37 @@ wall, entrance, furniture constraint, exclusion and dependency is retained.
 Separate room, slot, site or terrain overrides are forbidden. The original
 world and site must match the current source.
 
+### Start directly from a room recipe
+
+For a new original, replace `room_request` with `world_folder`, `site` and a
+closed `room_layout`. The same four recipes used by excavation are supported:
+`bedroom_cluster`, `office_cluster`, `dormitory` and `dining_pairs`.
+
+```json
+{
+  "schema": "dfmcp.query/1",
+  "query": {
+    "kind": "room_stock",
+    "world_folder": "region1",
+    "site": 2,
+    "room_layout": {
+      "origin": [10, 10, 2],
+      "template": {"kind": "dining_pairs", "table_count": 3, "columns": 2}
+    },
+    "excluded_items": [],
+    "max_work": 1000000
+  }
+}
+```
+
+The result includes the complete compiled `room_request` and recipe evidence.
+Recipe compilation and stock assessment consume one cumulative `max_work`.
+Optional `production` has the same explicit worker and timing requirements in
+both input forms. A recipe cannot be mixed with an existing original or used
+to replace its constraints. Retain the returned original for excavation,
+production and later exact delivery. Recipe geometry does not establish that
+terrain is ready; this inventory query can run before excavation.
+
 ## Matching and finite targets
 
 Each required kind first uses the shared native `available_furniture` census.

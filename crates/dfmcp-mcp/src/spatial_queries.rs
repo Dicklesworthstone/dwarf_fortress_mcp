@@ -274,8 +274,10 @@ pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateVi
     {
         return Err(invalid("room stock production selection must be an object"));
     }
-    if raw_query["kind"] == "room_excavation"
-        && let Some(layout) = raw_query.get("room_layout")
+    if matches!(
+        raw_query["kind"].as_str(),
+        Some("room_excavation" | "room_stock")
+    ) && let Some(layout) = raw_query.get("room_layout")
         && (!layout.is_object() || !layout["template"].is_object())
     {
         return Err(invalid("room_layout and its template must be objects"));

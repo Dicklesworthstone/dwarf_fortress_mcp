@@ -1,5 +1,7 @@
 use super::super::{execute as query, execute_with_output_budget, handles, schema};
 use super::*;
+#[path = "spatial_room_recipe_stock_tests.rs"]
+mod recipe_tests;
 use dfmcp_adapter::live_jobs::{LiveJob, LiveJobObservation};
 use dfmcp_adapter::live_map::LiveMapObservation;
 use dfmcp_adapter::live_operations::{LiveItem, LiveOperationsObservation, OperationsProfile};
@@ -176,7 +178,8 @@ fn same_original(result: &Value, requested: &Value) -> Result<()> {
 }
 
 #[test]
-fn complete_original_shortages_export_one_cross_plugin_census_pinned_native_request() -> Result<()> {
+fn complete_original_shortages_export_one_cross_plugin_census_pinned_native_request() -> Result<()>
+{
     let raw = operations(vec![item(1, "BED", [9, 10, 2])]);
     let inventory = raw.source_digest()?;
     let census = raw.inventory_census_digest()?;

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Start furniture production planning from complete room recipes
+
+Accept the four shared room recipes directly in room_stock, preserving their
+complete original for later excavation and delivery. Share compilation and
+matching budgets and the existing census-pinned finite production renderer.
+Add four Rust regression groups and validate 184 normative schema cases.
+Focused formatting passes; new Rust tests await execution after host resource
+failure. Existing census/jobs source executes 10 passing tests. No native
+mutation or production admission is added.
+
 ## Unreleased — Propose finite production for missing original-room furniture
 
 Add room_stock to current spatial queries. Match distinct furniture under the

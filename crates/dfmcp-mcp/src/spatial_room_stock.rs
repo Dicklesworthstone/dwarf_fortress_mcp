@@ -1,8 +1,9 @@
 //! Turn a complete original room's missing furniture into a separately reviewed
 //! finite stock request. This query creates no native owner, reservation or effect.
 use super::{anchor_json, budget, invalid};
-use crate::{room_construction_request, semantic_workforce_runtime};
+use crate::{room_construction_request, room_recipe_request, semantic_workforce_runtime};
 use dfmcp_adapter::operations_analysis::OperationsStateView;
+use dfmcp_adapter::room_intent::RoomIntent;
 use dfmcp_adapter::room_stock;
 use dfmcp_core::{Capability, Digest32, OperationContext, Result, RiskTier};
 use dfmcp_intent::effects::MAX_DEFAULT_OBLIGATION_TICKS;
@@ -11,17 +12,39 @@ use serde_json::{Value, json};
 use std::time::Instant;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Request {
-    room_request: String,
-    #[serde(default, deserialize_with = "production")]
-    production: Option<Production>,
-    max_work: Option<u64>,
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Request {
+    Original {
+        room_request: String,
+        #[serde(default, deserialize_with = "production")]
+        production: Option<Production>,
+        max_work: Option<u64>,
+    },
+    Recipe {
+        world_folder: String,
+        site: u32,
+        room_layout: room_recipe_request::Input,
+        #[serde(default)]
+        excluded_items: Vec<u32>,
+        #[serde(default, deserialize_with = "production")]
+        production: Option<Production>,
+        max_work: Option<u64>,
+    },
+}
+
+impl Request {
+    fn maximum_work(&self) -> u64 {
+        match self {
+            Self::Original { max_work, .. } | Self::Recipe { max_work, .. } => {
+                max_work.unwrap_or(room_stock::MAX_WORK)
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Production {
+pub(super) struct Production {
     expected_observation: String,
     units: Vec<String>,
     #[serde(default)]
@@ -44,7 +67,7 @@ fn samples() -> u32 {
 fn maximum() -> u32 {
     100
 }
-fn production<'de, D: serde::Deserializer<'de>>(
+pub(super) fn production<'de, D: serde::Deserializer<'de>>(
     decoder: D,
 ) -> std::result::Result<Option<Production>, D::Error> {
     // An explicit null cannot silently discard the caller's selected review.
@@ -52,7 +75,7 @@ fn production<'de, D: serde::Deserializer<'de>>(
 }
 
 impl Production {
-    fn validate(&self, context: &OperationContext) -> Result<()> {
+    pub(super) fn validate(&self, context: &OperationContext) -> Result<()> {
         // Use the same closed native worker selection and timing grammar. This
         // validates the selection's shape; only native Plan can establish its
         // exact citizen observation, eligibility and current labor state.
@@ -128,24 +151,94 @@ pub(super) fn execute<S: OperationsStateView + ?Sized>(
         Ok(())
     };
     check()?;
-    let maximum_work = request.max_work.unwrap_or(room_stock::MAX_WORK);
+    let maximum_work = request.maximum_work();
     if !(1..=room_stock::MAX_WORK).contains(&maximum_work) {
         return Err(budget("room stock max_work must be 1..1000000"));
     }
-    let room = room_construction_request::parse(&request.room_request)?;
-    if let Some(production) = &request.production {
+    let (room, compilation_work, recipe, production) = match request {
+        Request::Original {
+            room_request,
+            production,
+            ..
+        } => (
+            room_construction_request::parse(&room_request)?,
+            0,
+            None,
+            production,
+        ),
+        Request::Recipe {
+            world_folder,
+            site,
+            room_layout,
+            excluded_items,
+            production,
+            ..
+        } => {
+            let compiled = room_layout.compile(
+                &world_folder,
+                site,
+                excluded_items,
+                maximum_work,
+                &mut check,
+            )?;
+            (
+                compiled.room,
+                compiled.work_units,
+                Some(compiled.evidence),
+                production,
+            )
+        }
+    };
+    if let Some(production) = &production {
         production.validate(context)?;
     }
     check()?;
-    let report = room_stock::assess_with_check(state, context, &room, maximum_work, &mut check)?;
-    let original = room_construction_request::request(&room)?;
-    let cap = request
-        .production
-        .as_ref()
-        .map_or(100, |production| production.max_order_amount);
+    let remaining_work = maximum_work
+        .checked_sub(compilation_work)
+        .ok_or_else(|| budget("room recipe compilation exhausted the shared work allowance"))?;
+    let report = room_stock::assess_with_check(state, context, &room, remaining_work, &mut check)?;
+    let out = render(
+        &room,
+        &report,
+        production.as_ref(),
+        compilation_work,
+        maximum_work,
+        recipe,
+    )?;
+    let maximum = context
+        .budget
+        .max_bytes
+        .min(maximum_output_bytes)
+        .min(u64::from(context.budget.max_output_tokens) * 4);
+    if out.to_string().len() as u64 > maximum {
+        return Err(budget(
+            "complete room stock result and original exceed response allowance",
+        ));
+    }
+    check()?;
+    Ok(out)
+}
+
+/// Render an already checked stock assessment without renewing its source scan,
+/// matching work or native authority. The coordinator uses this same handoff.
+pub(super) fn render(
+    room: &RoomIntent,
+    report: &room_stock::Report,
+    production: Option<&Production>,
+    compilation_work: u64,
+    maximum_work: u64,
+    recipe: Option<Value>,
+) -> Result<Value> {
+    let original = room_construction_request::request(room)?;
+    let work_units = report
+        .work_units
+        .checked_add(compilation_work)
+        .filter(|work| *work <= maximum_work)
+        .ok_or_else(|| budget("complete room stock work exceeds the shared allowance"))?;
+    let cap = production.map_or(100, |production| production.max_order_amount);
     let limited = report.rows.iter().any(|row| row.additional_needed > cap);
     let targets_available = report.proposal_available() && !limited;
-    let production_request = match &request.production {
+    let production_request = match production {
         Some(production) if targets_available => {
             Some(production.request(&report.targets, report.inventory_census_digest)?)
         }
@@ -170,11 +263,7 @@ pub(super) fn execute<S: OperationsStateView + ?Sized>(
         }
     }
     let shortage = report.rows.iter().any(|row| row.additional_needed > 0);
-    let status = if limited {
-        "blocked"
-    } else {
-        report.status()
-    };
+    let status = if limited { "blocked" } else { report.status() };
     let production_status = if !shortage {
         "not_needed"
     } else if !targets_available {
@@ -219,29 +308,23 @@ pub(super) fn execute<S: OperationsStateView + ?Sized>(
         "production_tool":"fortress.plan","production_argument":"request",
         "room_request":original,
         "source_records":report.source_records,"source_bytes":report.source_bytes,
-        "work_units":report.work_units,"maximum_work":report.maximum_work,
+        "work_units":work_units,"maximum_work":maximum_work,
         "native_captures":0,"mutation_authority_granted":false,"native_eligibility_proven":false,
         "worker_selection_verified":false,"production_attribution_proven":false,
         "terrain_checked":false,"routes_checked":false,"future_output_compatibility_proven":false,
         "reservation_created":false,"room_completion_proven":false,
         "interpretation":"Each type uses distinct matching under the original item, material, subtype, same-level distance and exclusion constraints. The finite target is the complete available-furniture baseline plus the missing pieces. Production is a separate stock subgoal; its completion does not prove this room. Native Plan must reacquire the exact inventory census, preserve its independent source identity and verify selected workers, workshop, inputs and the native order queue. After production or other source changes, observe again and route every furnishing for the unchanged room_request before separately reviewed placement and whole-room completion."
     });
+    if let Some(recipe) = recipe {
+        out["room_layout"] = recipe;
+        out["compilation_work_units"] = json!(compilation_work);
+        out["assessment_work_units"] = json!(report.work_units);
+    }
     // The assessment identity covers stock reasoning. The query identity also
     // binds explicit worker/timing choices, the cap and complete handoff bytes.
     let mut bytes = b"dfmcp-room-stock-query/1\0".to_vec();
     bytes.extend_from_slice(out.to_string().as_bytes());
     out["analysis_digest"] = json!(Digest32::of_bytes(&bytes).to_string());
-    let maximum = context
-        .budget
-        .max_bytes
-        .min(maximum_output_bytes)
-        .min(u64::from(context.budget.max_output_tokens) * 4);
-    if out.to_string().len() as u64 > maximum {
-        return Err(budget(
-            "complete room stock result and original exceed response allowance",
-        ));
-    }
-    check()?;
     Ok(out)
 }
 

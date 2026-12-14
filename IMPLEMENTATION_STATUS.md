@@ -1,5 +1,25 @@
 # Implementation Status
 
+## Unreleased — Compile room recipes directly into finite stock proposals
+
+The current room_stock query accepts either a complete retained room_request
+or the shared bedroom-cluster, office-cluster, dormitory and dining-pair
+recipes with explicit world/site. Every compiled floor, wall, entrance,
+furnishing constraint and exclusion is retained in one complete original.
+Recipe compilation and distinct stock matching share one work/deadline
+allowance. Native worker/timing choices, census pins and all-or-nothing
+production limits use the same checked renderer in both forms.
+
+Validation: all 184 normative stock-schema cases pass (128 existing and 56
+recipe cases), focused latest-nightly rustfmt and whitespace checks pass.
+Four new Rust regressions cover every recipe, native request round trips,
+original preservation, constrained/excluded supply, cumulative work/output
+limits and closed intake. Their execution is still pending after shared-host
+storage exhaustion and restart. Separately, the complete current core/world
+and actual jobs/operations modules executed all 10 census/jobs tests, passing.
+This is development source; full workspace, native/live qualification and
+production admission remain open. Owning bead: df-room-native-handoff-6e3.
+
 ## Unreleased — Hand complete-room furniture shortages to finite production
 
 The current spatial room_stock query now accepts the full retained original

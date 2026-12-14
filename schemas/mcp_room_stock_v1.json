@@ -2,8 +2,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "kind",
-    "room_request"
+    "kind"
   ],
   "properties": {
     "kind": {
@@ -22,7 +21,7 @@
       ],
       "minimum": 1,
       "maximum": 1000000,
-      "description": "One total allowance for complete-source admission and distinct per-kind matching. Omission or null uses 1000000."
+      "description": "One total allowance for optional recipe compilation, complete source admission and distinct per-kind matching. Omission or null uses 1000000; no stage renews the allowance."
     },
     "production": {
       "type": "object",
@@ -84,7 +83,239 @@
         }
       },
       "description": "Optional explicit review parameters. When every shortage is supported and within the cap, export a complete native stock_targets request with CARPENTER, available_furniture, and a separately domain-bound complete inventory-census content expectation across plugin-local generations. Native Plan independently qualifies its source. A null or positional array is refused."
+    },
+    "world_folder": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[^\u0000]+$",
+      "description": "Exact world folder of the current enclosing spatial observation; the runtime applies the 512-byte UTF-8 bound."
+    },
+    "site": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "excluded_items": {
+      "type": "array",
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483646
+      },
+      "default": []
+    },
+    "room_layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "template"
+      ],
+      "properties": {
+        "origin": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32767
+          }
+        },
+        "template": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "rooms",
+                "room_size"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "bedroom_cluster"
+                },
+                "rooms": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 24
+                },
+                "room_size": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 255
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "rooms",
+                "room_size"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "office_cluster"
+                },
+                "rooms": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 24
+                },
+                "room_size": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 255
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "bed_count",
+                "columns"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "dormitory"
+                },
+                "bed_count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16
+                },
+                "columns": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "table_count",
+                "columns"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "dining_pairs"
+                },
+                "table_count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8
+                },
+                "columns": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4
+                }
+              }
+            }
+          ]
+        },
+        "material": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 2147483647
+            }
+          ],
+          "items": false
+        },
+        "subtype": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": -1,
+          "maximum": 2147483647
+        },
+        "max_distance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65532,
+          "default": 65532
+        }
+      },
+      "description": "Compile one complete original room from a fixed bedroom cluster, office cluster, dormitory or dining-pair recipe before stock assessment. All floors, walls, furnishings, hard constraints, exclusions and entrance remain part of the exported original. Compilation is not evidence of terrain or furniture delivery."
     }
   },
-  "description": "Assess complete original room furniture shortages against one complete observed inventory, then optionally export a separate finite production request. Count distinct compatible items under original same-level distance and hard constraints; target the full available-stock baseline plus missing pieces. Block the whole proposal for deficient material/subtype-constrained kinds, conflicting producers, unpaused sources or finite limits. Terrain, native routes, worker eligibility and eventual room completion are separate checks."
+  "description": "Supply either a complete original room_request string or a closed room_layout recipe with explicit world_folder and site. Assess all furniture shortages against one complete inventory and optionally export one finite native production request. Match distinct compatible items under original same-level distance, exclusions and hard constraints; target the full available-stock baseline plus missing pieces. Block the complete proposal for deficient material/subtype-constrained kinds, competing producers, unpaused sources or finite limits. Terrain, routes, worker eligibility and eventual room completion remain separate checks.",
+  "oneOf": [
+    {
+      "required": [
+        "room_request"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "room_layout"
+            ]
+          },
+          {
+            "required": [
+              "world_folder"
+            ]
+          },
+          {
+            "required": [
+              "site"
+            ]
+          },
+          {
+            "required": [
+              "excluded_items"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "world_folder",
+        "site",
+        "room_layout"
+      ],
+      "not": {
+        "required": [
+          "room_request"
+        ]
+      }
+    }
+  ]
 }
