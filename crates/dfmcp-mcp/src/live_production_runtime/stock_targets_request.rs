@@ -29,6 +29,16 @@ pub(crate) struct StockTarget {
 pub(crate) struct StockTargetsRequest {
     pub kind: String,
     pub expected_observation: String,
+    /// Optional initial-Plan precondition on the complete native Operations/1.3
+    /// census. This supplies no baseline or evidence authority. Once accepted,
+    /// the ordinary original assessment owns insertion checks; later no-work
+    /// watch samples and explicit continuation retain their fresh-source rules.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "inventory_source"
+    )]
+    pub expected_inventory_source_digest: Option<String>,
     pub units: Vec<String>,
     pub labor: String,
     /// Explicitly enable the selected labor before the original order leaves.
@@ -56,6 +66,14 @@ fn samples() -> u32 {
     1
 }
 
+fn inventory_source<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    // Absence preserves the legacy request. Explicit null cannot erase an
+    // inspected source precondition or silently select the legacy path.
+    String::deserialize(decoder).map(Some)
+}
+
 impl StockTargetsRequest {
     pub(crate) fn parse(raw: &str) -> Result<Self> {
         if raw.len() > 8192 {
@@ -72,6 +90,13 @@ impl StockTargetsRequest {
 
     pub(crate) fn observation(&self) -> Result<Digest32> {
         digest(&self.expected_observation)
+    }
+
+    pub(crate) fn inventory_source_digest(&self) -> Result<Option<Digest32>> {
+        self.expected_inventory_source_digest
+            .as_deref()
+            .map(digest)
+            .transpose()
     }
 
     pub(crate) const fn quantity_policy(&self) -> InventoryQuantityPolicy {
@@ -101,6 +126,7 @@ impl StockTargetsRequest {
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
+        self.inventory_source_digest()?;
         if self.kind != "stock_targets"
             || self.targets.is_empty()
             || self.targets.len() > 4

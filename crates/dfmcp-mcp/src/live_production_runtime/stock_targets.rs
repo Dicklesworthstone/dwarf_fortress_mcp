@@ -29,6 +29,7 @@ fn acquire(
     input: Option<&SharedInputSupply>,
     initial: bool,
     watch: Option<&mut StockTargetsWatch>,
+    expected_inventory_source: Option<Digest32>,
     c: &OperationContext,
 ) -> Result<Vec<StockTargetAssessment>> {
     if targets.is_empty() || targets.len() > 4 {
@@ -89,6 +90,11 @@ fn acquire(
         quantity_policy,
         &work.take(INVENTORY_BASELINE_PROJECTION_BYTES)?,
     )?;
+    if expected_inventory_source.is_some_and(|expected| expected != projection.source_digest()) {
+        return Err(stale(
+            "stock-target planning inventory changed from the exact requested source",
+        ));
+    }
     let policy = shell.acceptance().baseline(&projection, &work.take(MIB)?)?;
     let mut assessments = Vec::with_capacity(targets.len());
     for target in targets {
@@ -382,6 +388,7 @@ impl Owner {
             input,
             false,
             None,
+            None,
             &work.take(CENSUS_BYTES + input.map_or(0, |_| input_supply::ASSESS_BYTES))?,
         )?;
         let fresh = if self.binding.assign_labor() {
@@ -589,6 +596,15 @@ impl Runtime {
                         })?
                         .monitor,
                 )
+            } else {
+                None
+            },
+            // The optional inspection pin admits the first original census,
+            // including a no-work watch. Authenticated explicit continuation
+            // keeps that original goal but intentionally qualifies fresh stock;
+            // it cannot freeze future watch samples to the planning capture.
+            if continuation.is_none() {
+                request.inventory_source_digest()?
             } else {
                 None
             },

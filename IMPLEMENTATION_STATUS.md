@@ -1,5 +1,27 @@
 # Implementation Status
 
+## Unreleased — Initial inventory-source guard for native stock portfolios
+
+Source implements optional expected_inventory_source_digest on the existing
+stock_targets request. It compares the independently acquired native
+operations/1.3 digest before assessments, stock sizing, input preparation,
+all-met watch retention or production-original publication. The existing
+stock binding still owns exact insertion evidence and original identities.
+The pin is an initial Plan precondition, so future stock watches and explicit
+continuation preserve their established fresh-observation behavior.
+
+Verification for this increment: source reviewed; two new request/compiler
+tests, one public routing test and seven Runtime/native TCP scenarios authored.
+The host disconnected before any compiler or new test started. Locked offline
+metadata resolved 336 packages from the exact pinned dependencies, and all 34
+dependency declarations passed policy; these setup checks do not qualify this
+change. New Rust compilation, focused tests, stdio, full workspace and live
+DFHack qualification remain pending. Earlier component results below apply to
+their recorded source, not this new guard. No admission changed.
+
+See [STOCK_TARGET_SOURCE_GUARD.md](docs/STOCK_TARGET_SOURCE_GUARD.md).
+Owning room handoff bead df-room-native-handoff-6e3 remains in progress.
+
 ## Unreleased — Carry original room excavation through existing MCP tools
 
 Current spatial/1.6 and spatial/1.8 queries now accept room_excavation with the

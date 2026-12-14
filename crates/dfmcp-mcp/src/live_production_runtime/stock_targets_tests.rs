@@ -12,6 +12,9 @@ const INPUT: &str = "COMBINED_STOCK_TARGET_RUNTIME_INPUT";
 const OUTPUT: &str = "COMBINED_STOCK_TARGET_RUNTIME_OUTPUT";
 const STAGE: &str = "COMBINED_STOCK_TARGET_RUNTIME_STAGE";
 
+#[path = "stock_targets_source_tests.rs"]
+mod source_tests;
+
 fn text(value: &Value) -> TestResult<&str> {
     value
         .as_str()
@@ -470,6 +473,19 @@ fn no_work_watch(runtime: &mut Runtime, planned: &Value) -> TestResult {
     replacement.expected_observation = text(&observed["observation"]["seal"])?.into();
     replacement.deadline_tick = runtime.anchor.tick.get() + 300;
     replacement.targets[0].minimum_stack_units = 5;
+    if replacement.expected_inventory_source_digest.is_some() {
+        // This is a new goal after explicit cancellation, not continuation.
+        // Keeping its old inspection pin must fail before the caller explicitly
+        // chooses the legacy fresh-census behavior for the replacement.
+        let context = runtime.context(false)?;
+        let refused = runtime
+            .plan_stock_targets(replacement.clone(), &context)
+            .err()
+            .ok_or("new goal accepted an old inspected source")?;
+        assert_eq!(refused.code, dfmcp_core::ErrorCode::StaleAnchor);
+        assert_eq!(custody_bytes()?, files);
+        replacement.expected_inventory_source_digest = None;
+    }
     let deadline = replacement.deadline_tick;
     let context = runtime.context(false)?;
     let replanned = runtime.plan_stock_targets(replacement, &context)?.value;

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — Pin finite stock planning to the inspected complete census
+
+Add optional expected_inventory_source_digest to stock_targets. Initial Plan
+compares its fresh independently qualified native operations/1.3 census before
+stock sizing, input preparation or any no-work/effect-original publication.
+Stale handoffs cannot silently change their required production increment.
+Omitted requests and accepted original archive/key identities remain unchanged;
+later watch sampling and explicit stock-goal continuation keep fresh-source rules.
+
+Authored strict parser/identity, public route and seven Runtime/native TCP
+scenarios. Execution remains pending after an editing-host interruption; no
+new qualification or production admission is claimed. See
+[the source guard](docs/STOCK_TARGET_SOURCE_GUARD.md).
+
 ## Unreleased — Survey, import and recover complete room excavation through MCP
 
 Expose original-room residual excavation through the existing spatial query and

@@ -1,7 +1,7 @@
 {
   "schema_version": "dfmcp.room-native-handoff/1",
   "bead": "df-room-native-handoff-6e3",
-  "status": "component_qualified_development",
+  "status": "partially_component_qualified_development",
   "production_admitted": false,
   "python_export": {
     "entrypoint": "scripts/export_room_furniture.py",
@@ -155,5 +155,29 @@
     "new_tools": 0,
     "new_native_protocols": 0,
     "automatically_produces_shortages": false
+  },
+  "inventory_source_guard": {
+    "status": "source_present_unexecuted_development",
+    "native_request_kind": "stock_targets",
+    "optional_field": "expected_inventory_source_digest",
+    "source_domain": "complete_native_operations/1.3",
+    "source_is_independently_reacquired": true,
+    "check_before": [
+      "stock_target_assessment",
+      "finite_amount_sizing",
+      "input_supply_prepare",
+      "all_met_watch_publication",
+      "original_plan_publication"
+    ],
+    "strict_null_and_malformed_rejection": true,
+    "omitted_serialization_and_behavior_unchanged": true,
+    "accepted_original_identity_and_recovery_unchanged": true,
+    "initial_plan_only": true,
+    "freezes_future_watch_samples": false,
+    "explicit_stock_goal_continuation_uses_fresh_source": true,
+    "grants_evidence_or_mutation_authority": false,
+    "runtime_tcp_scenarios_authored": 7,
+    "tests_executed": false,
+    "documentation": "docs/STOCK_TARGET_SOURCE_GUARD.md"
   }
 }

@@ -80,6 +80,90 @@ fn stock_portfolio_quantity_policy_covers_every_target_and_preserves_legacy_json
 }
 
 #[test]
+fn stock_targets_initial_inventory_source_is_optional_strict_and_complete() -> Result<()> {
+    use serde_json::json;
+    let legacy = request()?;
+    assert_eq!(legacy.inventory_source_digest()?, None);
+    let legacy_bytes = serde_json::to_string(&legacy).map_err(|_| invalid("test encoding"))?;
+    assert!(!legacy_bytes.contains("expected_inventory_source_digest"));
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&legacy_bytes).map_err(|_| invalid("test decoding"))?;
+    let source = Digest32::of_bytes(b"one complete native Operations census");
+    raw["expected_inventory_source_digest"] = json!(source.to_hex());
+    let guarded = StockTargetsRequest::parse(&raw.to_string())?;
+    assert_eq!(guarded.inventory_source_digest()?, Some(source));
+    assert_eq!(
+        serde_json::to_value(&guarded).map_err(|_| invalid("test encoding"))?
+            ["expected_inventory_source_digest"],
+        source.to_hex()
+    );
+    for bad in [
+        json!(null),
+        json!(false),
+        json!(42),
+        json!([]),
+        json!({"digest":source.to_hex()}),
+        json!("0".repeat(64)),
+        json!(source.to_hex().to_uppercase()),
+        json!("1".repeat(63)),
+        json!("1".repeat(65)),
+        json!("g".repeat(64)),
+        json!(format!(" {}", source.to_hex())),
+        json!(format!("{}\n", source.to_hex())),
+    ] {
+        raw["expected_inventory_source_digest"] = bad;
+        assert!(StockTargetsRequest::parse(&raw.to_string()).is_err());
+    }
+    raw["expected_inventory_source_digest"] = json!(source.to_hex());
+    let duplicate = raw.to_string().replacen(
+        "{",
+        &format!("{{\"expected_inventory_source_digest\":\"{}\",", source.to_hex()),
+        1,
+    );
+    assert!(StockTargetsRequest::parse(&duplicate).is_err());
+    raw.as_object_mut()
+        .ok_or_else(|| invalid("test object"))?
+        .remove("expected_inventory_source_digest");
+    assert_eq!(StockTargetsRequest::parse(&raw.to_string())?, legacy);
+    raw["targets"][0]["expected_inventory_source_digest"] = json!(source.to_hex());
+    assert!(StockTargetsRequest::parse(&raw.to_string()).is_err());
+    Ok(())
+}
+
+#[test]
+fn accepted_stock_targets_source_precondition_preserves_original_archive_and_keys() -> Result<()> {
+    let (projection, c) = portfolio_fixture()?;
+    let evidence =
+        PredicateEvidence::scoped(&projection.snapshot, stock_policy(&projection.snapshot))?;
+    for assign_labor in [false, true] {
+        let mut legacy = request()?;
+        legacy.assign_labor = assign_labor;
+        let values = assessments(&legacy, &c, 2, 3)?;
+        let mut guarded = legacy.clone();
+        guarded.expected_inventory_source_digest = Some(values[0].source_digest().to_hex());
+        let compile = |request: &StockTargetsRequest| {
+            if assign_labor {
+                request.compile_with_labor_assignment(&values, &evidence, &c, None)
+            } else {
+                request.compile(&values, &evidence, &stock_workers()?, &c, None)
+            }
+        };
+        let original = compile(&legacy)?;
+        let guarded_original = compile(&guarded)?;
+        assert_eq!(guarded_original, original);
+        let limits = dfmcp_adapter::live_production::archive_limits();
+        assert_eq!(
+            dfmcp_intent::plan_archive::encode(&guarded_original, limits)?,
+            dfmcp_intent::plan_archive::encode(&original, limits)?
+        );
+        let binding = stock_targets_binding::requirement(&guarded_original)?
+            .ok_or_else(|| invalid("test original binding"))?;
+        assert_eq!(binding.source_digest, values[0].source_digest());
+    }
+    Ok(())
+}
+
+#[test]
 fn available_portfolio_request_refuses_legacy_assessment_before_both_compilers() -> Result<()> {
     let (projection, c) = portfolio_fixture()?;
     let evidence =

@@ -928,6 +928,41 @@ mod tests {
     }
 
     #[test]
+    fn stock_targets_route_retains_exact_inventory_source_precondition() {
+        let source = dfmcp_core::Digest32::of_bytes(b"captured native Operations source");
+        let mut request = serde_json::json!({
+            "kind":"stock_targets", "expected_observation":"11".repeat(32),
+            "expected_inventory_source_digest":source.to_hex(),
+            "units":["43"], "labor":"CARPENTER", "deadline_tick":300,
+            "quantity_policy":"available_furniture",
+            "targets":[{"recipe":"wooden_bed","minimum_stack_units":7}]
+        });
+        let super::Action::PlanStockTargets(parsed) =
+            super::plan_action(&request.to_string()).expect("source-bound stock targets route")
+        else {
+            panic!("source-bound portfolio lost its native planning route");
+        };
+        assert_eq!(parsed.inventory_source_digest().expect("source pin"), Some(source));
+        for value in [
+            serde_json::Value::Null,
+            serde_json::json!(true),
+            serde_json::json!("0".repeat(64)),
+            serde_json::json!(source.to_hex().to_uppercase()),
+            serde_json::json!({"digest":source.to_hex()}),
+        ] {
+            request["expected_inventory_source_digest"] = value;
+            assert!(super::plan_action(&request.to_string()).is_err());
+        }
+        request["expected_inventory_source_digest"] = source.to_hex().into();
+        let duplicate = request.to_string().replacen(
+            "{",
+            &format!("{{\"expected_inventory_source_digest\":\"{}\",", source.to_hex()),
+            1,
+        );
+        assert!(super::plan_action(&duplicate).is_err());
+    }
+
+    #[test]
     fn failed_stock_targets_publication_retains_every_original_target_without_proof() {
         let mut retained = Some(serde_json::json!({
             "observation_tick_floor":120,

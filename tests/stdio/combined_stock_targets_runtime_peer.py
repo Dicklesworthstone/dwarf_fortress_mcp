@@ -25,7 +25,7 @@ helpers = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helpers)
 
 
-def inventory_capture(combined, tick, inventory):
+def inventory_capture(combined, tick, inventory, position=(1, 1, 1)):
     """One complete no-job inventory with stable native IDs for every item type."""
     year, annual = divmod(tick, 403200)
     jobs = (
@@ -50,7 +50,7 @@ def inventory_capture(combined, tick, inventory):
         raw += (
             struct.pack(">Ii", native_id, 5)
             + combined.text(key.encode("ascii"))
-            + struct.pack(">iiiIiiiI", -1, 420, 0, units, 1, 1, 1, 64)
+            + struct.pack(">iiiIiiiI", -1, 420, 0, units, *position, 64)
             + b"\x00\x00"
         )
     return raw + struct.pack(">I", 0)
@@ -74,9 +74,13 @@ def run_case(executable, test_name, requested_case):
                 super().__init__(production)
                 self.existing_labor_ready = not assignment
                 self.inventory = {
-                    "BED": 6 if case == "already" or case.startswith("continue") else 2,
+                    "BED": 6 if case in (
+                        "already", "source_guard_already", "source_guard_already_stale",
+                        "source_guard_continue",
+                    ) or case.startswith("continue") else 2,
                     "DOOR": 1 if case.startswith("multiple") or case == "four" else 3,
                 }
+                self.inventory_position = (1, 1, 1)
                 self.last_stage = None
                 self.no_work_citizen_tick = combined.TICK
                 self.injected_after_dispatch = False
@@ -94,14 +98,21 @@ def run_case(executable, test_name, requested_case):
                     self.workforce_capture_hook = enabled_labor
 
             def operations(self):
-                return inventory_capture(combined, self.order_tick, self.inventory)
+                return inventory_capture(
+                    combined, self.order_tick, self.inventory, self.inventory_position
+                )
 
             def apply_stage(self):
                 value = stage.read_text() if stage.exists() else ""
                 if value == self.last_stage:
                     return
                 self.last_stage = value
-                if case.startswith("continue") and value.startswith("continue_"):
+                if case in ("source_guard_drift", "source_guard_omitted") and value == "guard_before_plan":
+                    # Change source bytes after the inspected capture, without
+                    # changing a type quantity or availability classification.
+                    self.inventory_position = (2, 1, 1)
+                    return
+                if (case.startswith("continue") or case == "source_guard_continue") and value.startswith("continue_"):
                     offset = {"continue_all_met": 5, "continue_deficit": 10,
                               "continue_fresh": 15}[value]
                     self.order_tick = self.workforce_tick = self.no_work_citizen_tick = combined.TICK + offset
@@ -111,7 +122,7 @@ def run_case(executable, test_name, requested_case):
                                  1 if value == "continue_fresh" and case.endswith("multiple") else 3),
                     }
                     return
-                if case == "already":
+                if case in ("already", "source_guard_already"):
                     offsets = {
                         "goal_first": (5, 5), "goal_second": (10, 10),
                         "watch_publication": (15, 15),
@@ -160,7 +171,8 @@ def run_case(executable, test_name, requested_case):
 
             def reply(self, plugin, operation, request):
                 self.apply_stage()
-                if (case == "already" or case.startswith("continue")) and plugin == "dfmcp_bridge":
+                if (case in ("already", "source_guard_already", "source_guard_continue")
+                    or case.startswith("continue")) and plugin == "dfmcp_bridge":
                     return combined.citizen_reply(
                         operation, request, self.citizen_ids,
                         tick=self.no_work_citizen_tick,
@@ -237,7 +249,8 @@ def run_case(executable, test_name, requested_case):
                 assert not peer.inventory_clock_commits
 
             if case in ("mixed", "parent_regression", "parent_clock", "lost", "multiple", "four",
-                        "multiple_extra", "multiple_retired", "continue", "continue_multiple"):
+                        "multiple_extra", "multiple_retired", "continue", "continue_multiple",
+                        "source_guard_match", "source_guard_omitted", "source_guard_continue"):
                 expected_count = 4 if case == "four" else 2 if case in ("multiple", "continue_multiple") else 1
                 assert calls.count("PrepareOrder") == expected_count
                 assert calls.count("CommitOrder") == expected_count
@@ -282,7 +295,17 @@ def run_case(executable, test_name, requested_case):
                                    for operation in calls), calls
                 assert not peer.order_created
 
-            if case == "lost" or case.startswith("continue"):
+            if case.startswith("source_guard_"):
+                assert sum(
+                    plugin == "dfmcp_operations_v1_3" and operation == "ReadObservation"
+                    for plugin, operation in peer.calls
+                ) >= 2, peer.calls
+                if case in ("source_guard_drift", "source_guard_omitted"):
+                    assert peer.inventory_position == (2, 1, 1)
+
+            if case == "lost" or case.startswith("continue") or case in (
+                "source_guard_match", "source_guard_continue"
+            ):
                 retained = json.loads(retained_path.read_text())
                 reopened = combined.reopen_environment(
                     environment, retained["recovery"],
@@ -301,7 +324,8 @@ def run_case(executable, test_name, requested_case):
                 before_files = combined.custody_files(production)
                 helpers.run_child(
                     executable, test_name,
-                    "continuation_offline" if case.startswith("continue") else "offline",
+                    ("guard_offline" if case.startswith("source_guard_") else
+                     "continuation_offline" if case.startswith("continue") else "offline"),
                     requested_case, offline,
                     retained_path, directory / "offline.json",
                 )
@@ -309,7 +333,7 @@ def run_case(executable, test_name, requested_case):
                 assert before_files == combined.custody_files(production), (
                     "Offline changed original custody"
                 )
-                if case.startswith("continue"):
+                if case.startswith("continue") or case.startswith("source_guard_"):
                     return
                 helpers.run_child(
                     executable, test_name, "reconcile", requested_case, reopened,
@@ -347,6 +371,11 @@ def main():
                        "assignment_multiple_extra", "assignment_multiple_retired",
                        "assignment_parent_regression", "assignment_parent_clock"),
         "continuation": ("continue", "continue_multiple", "assignment_continue", "assignment_continue_multiple"),
+        "source_guard": (
+            "source_guard_match", "source_guard_stale", "source_guard_drift",
+            "source_guard_omitted", "source_guard_already", "source_guard_already_stale",
+            "source_guard_continue",
+        ),
     }[campaign]
     for case in cases:
         run_case(executable, test_name, case)
