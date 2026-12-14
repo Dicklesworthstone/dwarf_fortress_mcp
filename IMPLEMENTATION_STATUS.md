@@ -1,5 +1,29 @@
 # Implementation Status
 
+## Unreleased — Derive finite furniture supply from a complete room shortage
+
+The read-only furniture route adapter now derives exact per-kind deficits from
+the complete matching graph and proposes bounded wooden furniture stock targets.
+Each target adds the route deficit to the complete AvailableFurniture census,
+including excluded, distant and disconnected inventory. Unknown targets never
+become zero deficits. Material/subtype requirements that a wooden recipe cannot
+guarantee, native census capacity and finite order limits withhold the entire
+production proposal. The original route report and complete room request stay
+unchanged, under the same source admission, cumulative work and deadline bounds.
+
+A separate versioned inventory-content digest binds both engine versions and
+every canonical operations/1.3 census field, excluding only the protocol-local
+bridge generation. This permits comparison between independently generated
+spatial and operations captures without transferring native source identity or
+authority. The native owner must still qualify its own source independently.
+
+Sixteen adapter regressions are authored, including an exhaustive 256-graph
+matching oracle and manifest/context/record drift coverage. Execution is pending
+toolchain recovery after an editing-host interruption. MCP query integration and
+the native initial-Plan content precondition are the next meaningful increment;
+this adapter change does not itself create orders or admit a live native profile.
+Owning bead: df-room-native-handoff-6e3.
+
 ## Unreleased — Route the exact retained original after room excavation
 
 The spatial furniture_route_allocation query now accepts a complete original

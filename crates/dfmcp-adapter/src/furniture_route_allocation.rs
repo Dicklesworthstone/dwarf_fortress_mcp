@@ -23,6 +23,7 @@ use std::time::Instant;
 mod optimal;
 mod sequence;
 mod source;
+mod supply;
 
 pub use dfmcp_world::map_region::ROUTE_POLICY;
 pub use optimal::{
@@ -32,6 +33,10 @@ pub use optimal::{
 pub use sequence::{
     DeliveryBlockage, DeliveryRoute, DeliverySequence, DeliveryStatus, SEQUENCE_MODEL,
     SEQUENCE_POLICY, SEQUENCE_SCOPE,
+};
+pub use supply::{
+    SUPPLY_GROWTH_POLICY, SupplyBlocker, SupplyOptions, SupplyQuantity, SupplyReport, SupplyTarget,
+    inventory_content_digest, plan_supply, plan_supply_with_check,
 };
 
 pub const POLICY: &str = "dfmcp.route-furniture-allocation/1";

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Derive complete room furniture shortages as finite stock targets
+
+Add a bounded read-only adapter that derives exact per-kind matching deficits,
+uses the existing complete AvailableFurniture census for stock baselines, and
+withholds partial proposals when constraints or finite native bounds fail.
+Preserve the original route report and share its work/deadline allowance.
+Introduce a census-content comparison digest that preserves every observation
+field and game version while excluding independent plugin generations.
+Sixteen focused regressions are authored; execution awaits toolchain recovery.
+MCP/native handoff follows separately (df-room-native-handoff-6e3).
+
 ## Unreleased — Continue exact original rooms into furniture delivery
 
 Accept the complete saved or recovered room_request in furniture_route_allocation,
