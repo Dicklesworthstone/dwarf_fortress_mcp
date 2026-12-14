@@ -19,6 +19,8 @@ mod construction;
 mod resilience;
 #[path = "spatial_room_excavation.rs"]
 mod room_excavation;
+#[path = "spatial_room_stock.rs"]
+mod room_stock;
 
 fn invalid(s: &str) -> DfmcpError {
     DfmcpError::new(ErrorCode::InvalidRequest, s)
@@ -38,6 +40,7 @@ struct Envelope {
 enum Query {
     BlueprintLayout(blueprint::Request),
     RoomExcavation(room_excavation::Request),
+    RoomStock(room_stock::Request),
     ConstructionProgress(construction::Request),
     MapConnectivity(connectivity::Request),
     MapRouteResilience(resilience::Request),
@@ -95,6 +98,7 @@ pub(super) fn handles(input: &Value) -> bool {
                 | "spatial_inventory_plan"
                 | "blueprint_layout"
                 | "room_excavation"
+                | "room_stock"
                 | "map_connectivity"
                 | "map_route_resilience"
                 | "construction_progress"
@@ -263,6 +267,13 @@ pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateVi
     c.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     validate(input)?;
     let raw_query = &input["query"];
+    if raw_query["kind"] == "room_stock"
+        && raw_query
+            .get("production")
+            .is_some_and(|value| !value.is_object())
+    {
+        return Err(invalid("room stock production selection must be an object"));
+    }
     if raw_query["kind"] == "room_excavation"
         && let Some(layout) = raw_query.get("room_layout")
         && (!layout.is_object() || !layout["template"].is_object())
@@ -297,6 +308,11 @@ pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateVi
             // not eagerly re-encode the unrelated operations/citizen roster.
             return room_excavation::execute(state, c, request, maximum_output_bytes);
         }
+        Query::RoomStock(request) => {
+            // Complete inventory and source admission precede any hashing;
+            // result reserves must not narrow the negotiated source allowance.
+            return room_stock::execute(state, c, request, maximum_output_bytes);
+        }
         query => query,
     };
     let source = state.source_digest()?;
@@ -305,9 +321,9 @@ pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateVi
     let c = &page_context;
     match query {
         Query::BlueprintLayout(request) => blueprint::execute(state, c, source, request),
-        Query::RoomExcavation(_) => Err(DfmcpError::new(
+        Query::RoomExcavation(_) | Query::RoomStock(_) => Err(DfmcpError::new(
             ErrorCode::InternalInvariantViolation,
-            "room excavation bypassed its source admission",
+            "room analysis bypassed its source admission",
         )),
         Query::ConstructionProgress(request) => construction::execute(state, c, source, request),
         Query::MapConnectivity(request) => connectivity::execute(state, c, source, request),
@@ -452,6 +468,10 @@ pub(super) fn schema() -> Result<Value> {
     variants.push(
         serde_json::from_str(include_str!("../../../schemas/mcp_room_excavation_v1.json"))
             .map_err(|_| invalid("room excavation schema invalid"))?,
+    );
+    variants.push(
+        serde_json::from_str(include_str!("../../../schemas/mcp_room_stock_v1.json"))
+            .map_err(|_| invalid("room stock schema invalid"))?,
     );
     Ok(base)
 }

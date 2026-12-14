@@ -484,6 +484,13 @@ exports an exact native room/furniture pair only after delivery, terrain and
 final access qualify together. See
 [retained-original delivery](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#continue-a-retained-original-room).
 
+Use `room_stock` with that same original to identify missing furniture and
+propose finite native stock targets. It accounts for excluded or distant stock,
+retains all room constraints, and can export a separately reviewed production
+request pinned to the complete cross-plugin inventory census. Worker selection
+and timing are explicit. After production, reassess the unchanged room through
+fresh delivery and placement review. See [room shortage production](docs/ROOM_STOCK_MCP.md).
+
 ### Durable whole-room readiness
 
 The development room workflow can monitor every original floor, required wall

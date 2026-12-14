@@ -1,5 +1,48 @@
 # Implementation Status
 
+## Unreleased — Hand complete-room furniture shortages to finite production
+
+The current spatial room_stock query now accepts the full retained original
+room and computes maximum distinct compatible matching separately for beds,
+chairs and tables. It uses the shared native available_furniture classifier;
+targets equal the complete available inventory baseline plus the missing
+pieces, so excluded or distant stock cannot silently suppress needed orders.
+All original floors, walls, entrance, furniture constraints, exclusions and
+dependencies remain unchanged in the exported room_request.
+
+Optional explicit native citizen/worker selection, CARPENTER labor consent and
+timing produce one finite stock_targets request accepted by the real parser.
+The request uses the separate cross-plugin census precondition; source and
+native authority remain independent. A deficient constrained kind, competing
+production, unpaused source or insufficient order cap withholds the whole
+proposal. No order, reservation, native owner or room completion is created.
+After stock changes, fresh exact delivery/placement review must use the same
+complete original. See [the workflow](docs/ROOM_STOCK_MCP.md).
+
+Complete source/scratch admission precedes hashing and matching, with current
+Query authority, cooperative cancellation, a one-million-unit ceiling and the
+original wall allowance. Oversized inventories that cannot fit native
+operations/1.3 refuse. Source analysis and complete response publishing retain
+separate byte budgets; no truncated or partial handoff is returned.
+
+Validation: the schema passed 128 Draft 2020-12 cases (18 accepted,
+110 rejected); subsequent schema edits clarified only description strings. Thirty-two Rust regressions are authored: 16 analyzer, nine MCP
+query, four shared census and three native parser/helper tests. Focused
+formatting and whitespace checks pass. The complete core/world/intent/adapter
+baseline and initial analyzer compiled before the later census changes.
+Post-census Rust execution remains unverified: even a minimal actual-source
+census harness stalled on filesystem page reads and timed out before producing
+a binary or diagnostics. No full Runtime acquisition, FastMCP/Asupersync
+transport, native TCP or live fortress execution is claimed.
+
+Repository verification was attempted but interrupted during source-integrity
+scanning while the host stalled; local release qualification rejected the
+then-dirty worktree. These attempts do not qualify the final head. Full
+workspace and native/live qualification, automatic shortage production,
+unattended stage control and room assignment remain open under
+df-room-native-handoff-6e3. The frozen tools, native protocols, dependencies and
+production admission remain unchanged.
+
 ## Unreleased — Compare complete inventory across plugin-local generations
 
 Native stock_targets accepts a separate optional

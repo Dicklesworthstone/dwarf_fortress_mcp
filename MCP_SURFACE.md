@@ -238,6 +238,15 @@ compilation, source admission and residual assessment share one total work
 allowance and deadline; a qualifying `dig_request` retains the same original for
 separate native review. See [recipe excavation](docs/ROOM_EXCAVATION_MCP.md#start-from-a-room-recipe).
 
+The current spatial `room_stock` query accepts the complete original
+`room_request` string and computes distinct furniture shortages against the
+complete native available inventory. Optional explicit worker/timing selection
+exports a finite `stock_targets` request with a cross-plugin inventory census
+precondition for separate native Plan/review. Full original constraints remain
+intact; blocked kinds never yield a partial proposal. No order, reservation,
+terrain/route proof or room completion is created. See
+[room shortage production](docs/ROOM_STOCK_MCP.md).
+
 The current spatial `furniture_route_allocation` query also accepts a closed
 `room_layout` recipe in place of manual slots, terrain and entrance. Bedroom and
 office clusters, dormitories and dining pairs compile to complete bounded room

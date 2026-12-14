@@ -77,6 +77,7 @@ pub mod room_condition;
 pub mod room_excavation;
 pub mod room_intent;
 pub mod room_layout;
+pub mod room_stock;
 pub mod semantic_dig;
 pub mod semantic_furniture;
 mod semantic_selection;

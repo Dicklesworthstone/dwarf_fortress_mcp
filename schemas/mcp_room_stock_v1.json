@@ -1,0 +1,90 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "room_request"
+  ],
+  "properties": {
+    "kind": {
+      "const": "room_stock"
+    },
+    "room_request": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536,
+      "description": "Complete closed dfmcp.room-construction-request/1 or /2 JSON string. Every floor, wall, furnishing constraint, exclusion, dependency and entrance is retained. The whole query must fit 64 KiB."
+    },
+    "max_work": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 1000000,
+      "description": "One total allowance for complete-source admission and distinct per-kind matching. Omission or null uses 1000000."
+    },
+    "production": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expected_observation",
+        "units",
+        "deadline_tick"
+      ],
+      "properties": {
+        "expected_observation": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "not": {
+            "const": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "description": "The separate combined-production owner's exact citizen observation seal; never substitute a spatial anchor or inventory digest."
+        },
+        "units": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "description": "Explicit canonical citizen IDs for the native production owner. Runtime additionally bounds each integer to u64. Native Plan must independently verify their observation and eligibility."
+        },
+        "assign_labor": {
+          "type": "boolean",
+          "default": false
+        },
+        "deadline_tick": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615,
+          "description": "Absolute original deadline, after the selected observation and at most one game year ahead. It must contain every requested stable sample."
+        },
+        "poll_interval_ticks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 403200,
+          "default": 10
+        },
+        "stable_samples": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "default": 1
+        },
+        "max_order_amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 100
+        }
+      },
+      "description": "Optional explicit review parameters. When every shortage is supported and within the cap, export a complete native stock_targets request with CARPENTER, available_furniture, and a separately domain-bound complete inventory-census content expectation across plugin-local generations. Native Plan independently qualifies its source. A null or positional array is refused."
+    }
+  },
+  "description": "Assess complete original room furniture shortages against one complete observed inventory, then optionally export a separate finite production request. Count distinct compatible items under original same-level distance and hard constraints; target the full available-stock baseline plus missing pieces. Block the whole proposal for deficient material/subtype-constrained kinds, conflicting producers, unpaused sources or finite limits. Terrain, native routes, worker eligibility and eventual room completion are separate checks."
+}

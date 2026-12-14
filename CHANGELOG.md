@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — Propose finite production for missing original-room furniture
+
+Add room_stock to current spatial queries. Match distinct furniture under the
+complete original, offset native targets by all available stock, and export a
+separately reviewed finite production request with explicit workers/timing and
+the cross-plugin census guard. Preserve the exact room through shortage
+diagnostics, production handoff and later fresh furniture delivery.
+Constrained deficits and competing production withhold the complete proposal.
+
+Add 25 analyzer/query regressions alongside the seven census/guard regressions.
+The schema passes 128 cases; final Rust execution remains blocked by host I/O,
+with no native/live or full-workspace qualification claim. See
+[room shortage production](docs/ROOM_STOCK_MCP.md) and
+[validation scope](IMPLEMENTATION_STATUS.md).
+
 ## Unreleased — Pin stock planning across independent native plugin generations
 
 Add a separate operations/1.3 inventory census digest and optional
