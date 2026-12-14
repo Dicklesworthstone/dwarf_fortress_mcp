@@ -1,5 +1,8 @@
 use super::super::{execute as query, handles, schema};
 use super::*;
+
+#[path = "spatial_room_recipe_excavation_tests.rs"]
+mod recipe_tests;
 use dfmcp_adapter::live_jobs::LiveJobObservation;
 use dfmcp_adapter::live_map::LiveMapObservation;
 use dfmcp_adapter::live_operations::{LiveOperationsObservation, OperationsProfile};

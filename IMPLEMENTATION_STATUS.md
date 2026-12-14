@@ -1,5 +1,43 @@
 # Implementation Status
 
+## Unreleased — Compile room recipes before excavation and furniture stock
+
+The existing room_excavation query now accepts the same closed bedroom, office,
+dormitory and dining-pair recipes as furniture delivery. It compiles the complete
+original room before inventory or terrain readiness is required, then surveys
+its residual excavation through the existing bounded adapter. The response keeps
+the canonical room_request through shortages, blocked terrain and unknown cells;
+an eligible residual also exports the existing dig_request for native review.
+Recipe mode and explicit-original mode are disjoint. Positional recipe arrays
+and overrides mixed into explicit originals are rejected.
+
+A shared typed compiler preserves the existing furniture-delivery recipe
+normalization and identity. Compilation, source admission and residual assessment
+share one checked work ceiling and the original deadline. The original-room
+assessment digest stays identical across equivalent recipe and explicit-original
+inputs. Native dig parent formats, review, custody, source freshness and effect
+ownership remain unchanged. Read [the workflow](docs/ROOM_EXCAVATION_MCP.md).
+
+All 110 focused actual-source MCP tests pass, with zero failures, ignored or
+filtered tests. This includes all ten new shared-compiler and recipe-excavation
+regressions, plus existing original codecs, source admission, furniture routing,
+sequencing, optimization and site selection. The complete unchanged core, world,
+intent and adapter production libraries also compile with the matching nightly
+Cranelift backend; no production modules or function bodies were excluded.
+The MCP harness executes the real synchronous query/codec modules against those
+libraries; it excludes asynchronous FastMCP/Asupersync delivery, stdio and live
+native I/O. One unrelated construction test module is excluded, while its
+production implementation is retained. This is component validation, not a
+full workspace or live fortress qualification.
+
+The updated schema passes 2,336 cases using jsonschema 4.26.0 Draft 2020-12,
+including 1,008 comparisons preserving the previous explicit-original grammar.
+Full workspace debug/release/Clippy/rustdoc and native/live qualification remain
+open. Recipe excavation uses one explicit origin; origin-grid site search remains
+a delivery-query feature. Automatic shortage production and an unattended
+excavation-to-furnishing controller remain separate work
+(df-room-native-handoff-6e3).
+
 ## Unreleased — Initial inventory-source guard for native stock portfolios
 
 Source implements optional expected_inventory_source_digest on the existing

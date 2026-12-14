@@ -154,7 +154,25 @@
     "original_replacement_or_removal_allowed": false,
     "new_tools": 0,
     "new_native_protocols": 0,
-    "automatically_produces_shortages": false
+    "automatically_produces_shortages": false,
+    "recipe_input": {
+      "grammar": "shared_closed_room_recipe_request",
+      "module": "crates/dfmcp-mcp/src/room_recipe_request.rs",
+      "families": [
+        "bedroom_cluster",
+        "office_cluster",
+        "dormitory",
+        "dining_pairs"
+      ],
+      "requires_explicit_world_and_site": true,
+      "exclusive_with_original_room_request": true,
+      "origin_grid_supported": false,
+      "compilation_shares_original_work_and_deadline": true,
+      "retains_complete_original_without_stock": true,
+      "shares_unchanged_native_original_codec": true,
+      "tests_added": 10,
+      "tests_executed": true
+    }
   },
   "inventory_source_guard": {
     "status": "source_present_unexecuted_development",
@@ -179,5 +197,39 @@
     "runtime_tcp_scenarios_authored": 7,
     "tests_executed": false,
     "documentation": "docs/STOCK_TARGET_SOURCE_GUARD.md"
+  },
+  "baseline_full_adapter_build": {
+    "source_commit": "e0867d72d8abcf88088ce82ec23c6b5b063dbdb4",
+    "core": "complete",
+    "world": "complete",
+    "intent": "complete",
+    "adapter": "complete",
+    "source_exclusions": false,
+    "rustc": "1.102.0-nightly a27f10be2 2026-12-13",
+    "codegen_backend": "matching Cranelift",
+    "completed": true,
+    "new_mcp_execution": true
+  },
+  "recipe_extension_validation": {
+    "passed_mcp_tests": 110,
+    "added_mcp_tests": 10,
+    "failures": 0,
+    "ignored": 0,
+    "filtered": 0,
+    "actual_query_and_codec_modules": true,
+    "changed_production_logic_stubbed": false,
+    "schema_engine": "jsonschema 4.26.0 Draft 2020-12",
+    "schema_cases": 2336,
+    "legacy_schema_parity_cases": 1008,
+    "mcp_test_exclusions": [
+      "unrelated_construction_test_module"
+    ],
+    "mcp_runtime_exclusions": [
+      "FastMCP_async_delivery_and_registration",
+      "stdio",
+      "Asupersync_worker_orchestration",
+      "live_native_IO_shells"
+    ],
+    "full_workspace_qualified": false
   }
 }

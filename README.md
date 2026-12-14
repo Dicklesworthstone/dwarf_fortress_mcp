@@ -474,6 +474,11 @@ and [geometry](docs/NATIVE_ROOM_LAYOUT.md). Optional `origin_grid` searches up t
 outcomes under one total allowance. The selected site and exact items stay
 fixed through the existing native workflow. See [bounded site selection](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#select-the-first-established-site-in-a-bounded-origin-grid).
 
+To start a room that still needs digging or furniture, pass the same fixed
+recipe directly to `room_excavation`. It exports the complete original room
+and surveys the exact remaining excavation without requiring stock. See
+[recipe-to-excavation planning](docs/ROOM_EXCAVATION_MCP.md#start-from-a-room-recipe).
+
 ### Durable whole-room readiness
 
 The development room workflow can monitor every original floor, required wall

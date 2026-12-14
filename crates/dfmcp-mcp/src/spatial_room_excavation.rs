@@ -2,7 +2,7 @@
 //! This query has no inventory prerequisite and creates no mutation authority.
 use super::anchor_json;
 use super::{base, budget, invalid};
-use crate::room_construction_request;
+use crate::{room_construction_request, room_recipe_request};
 use dfmcp_adapter::live_map::LiveMapObservation;
 use dfmcp_adapter::live_spatial::SpatialStateView;
 use dfmcp_adapter::operations_analysis::OperationsStateView;
@@ -24,10 +24,30 @@ const SOURCE_LOOKUP_WORK: u64 = 64;
 const SOURCE_WORK_POLICY: &str = "published-spatial-source-and-map-hash/1";
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Request {
-    room_request: String,
-    max_work: Option<u64>,
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Request {
+    Original {
+        room_request: String,
+        max_work: Option<u64>,
+    },
+    Recipe {
+        world_folder: String,
+        site: u32,
+        room_layout: room_recipe_request::Input,
+        #[serde(default)]
+        excluded_items: Vec<u32>,
+        max_work: Option<u64>,
+    },
+}
+
+impl Request {
+    fn maximum_work(&self) -> u64 {
+        match self {
+            Self::Original { max_work, .. } | Self::Recipe { max_work, .. } => {
+                max_work.unwrap_or(MAX_WORK)
+            }
+        }
+    }
 }
 
 fn counts(value: &Counts) -> Value {
@@ -165,7 +185,7 @@ pub(super) fn execute<S: SpatialStateView + OperationsStateView + ?Sized>(
         Ok(())
     };
     check()?;
-    let maximum_work = request.max_work.unwrap_or(MAX_WORK);
+    let maximum_work = request.maximum_work();
     if !(1..=MAX_WORK).contains(&maximum_work) {
         return Err(budget("room excavation max_work must be 1..1000000"));
     }
@@ -174,12 +194,35 @@ pub(super) fn execute<S: SpatialStateView + OperationsStateView + ?Sized>(
             "room source admission exceeds allowance before hashing",
         ));
     }
-    let room = room_construction_request::parse(&request.room_request)?;
+    let (room, compilation_work, recipe) = match request {
+        Request::Original { room_request, .. } => {
+            (room_construction_request::parse(&room_request)?, 0, None)
+        }
+        Request::Recipe {
+            world_folder,
+            site,
+            room_layout,
+            excluded_items,
+            ..
+        } => {
+            let compiled = room_layout.compile(
+                &world_folder,
+                site,
+                excluded_items,
+                maximum_work,
+                &mut check,
+            )?;
+            (compiled.room, compiled.work_units, Some(compiled.evidence))
+        }
+    };
+    let remaining_work = maximum_work
+        .checked_sub(compilation_work)
+        .ok_or_else(|| budget("room recipe compilation exhausted the shared work allowance"))?;
     let admitted = bind_source(
         state,
         context,
         &room,
-        maximum_work,
+        remaining_work,
         &mut check,
         LiveMapObservation::source_digest,
     )?;
@@ -273,8 +316,19 @@ pub(super) fn execute<S: SpatialStateView + OperationsStateView + ?Sized>(
     out["source_work_policy"] = json!(SOURCE_WORK_POLICY);
     out["source_work_units"] = json!(admitted.work_units);
     out["assessment_work_units"] = json!(report.work_units);
-    out["work_units"] = json!(admitted.work_units + report.work_units);
+    let total_work = compilation_work
+        .checked_add(admitted.work_units)
+        .and_then(|work| work.checked_add(report.work_units))
+        .filter(|work| *work <= maximum_work)
+        .ok_or_else(|| budget("complete room recipe survey exceeded its shared work allowance"))?;
+    out["work_units"] = json!(total_work);
     out["maximum_work"] = json!(maximum_work);
+    if let Some(recipe) = recipe {
+        // The assessment digest still names the exact original room and map.
+        // Compilation is declared intent, not an additional observed fact.
+        out["room_layout"] = recipe;
+        out["compilation_work_units"] = json!(compilation_work);
+    }
     out["native_eligibility_proven"] = json!(false);
     out["mutation_authority_granted"] = json!(false);
     out["furniture_allocated"] = json!(false);

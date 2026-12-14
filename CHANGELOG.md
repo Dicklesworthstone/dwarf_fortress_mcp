@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — Prepare complete room recipes before digging or furniture exists
+
+Compile bedrooms, offices, dormitories and dining pairs directly through
+room_excavation. Preserve the exact original room and all its constraints while
+surveying residual digging without inventory, and reuse the existing native
+dig handoff. Share the recipe compiler with furniture delivery and keep one
+checked work/deadline allowance. All 110 focused MCP tests pass, including ten
+new regressions; complete core/world/intent/adapter production libraries build.
+The closed schema passes 2,336 cases, including 1,008 legacy comparisons. See
+[the workflow](docs/ROOM_EXCAVATION_MCP.md) and
+[validation scope](IMPLEMENTATION_STATUS.md).
+
 ## Unreleased — Pin finite stock planning to the inspected complete census
 
 Add optional expected_inventory_source_digest to stock_targets. Initial Plan

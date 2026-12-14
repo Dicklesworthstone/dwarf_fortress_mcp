@@ -1,14 +1,260 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["kind", "room_request"],
+  "required": [
+    "kind"
+  ],
   "properties": {
-    "kind": {"const": "room_excavation"},
+    "kind": {
+      "const": "room_excavation"
+    },
     "room_request": {
-      "type": "string", "minLength": 1, "maxLength": 65536,
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536,
       "description": "The complete closed dfmcp.room-construction-request/1 or /2 JSON string. Nested duplicate fields and noninteger coordinates are rejected by the same native room intake decoder. The entire query must fit 64 KiB."
     },
-    "max_work": {"type": ["integer", "null"], "minimum": 1, "maximum": 1000000}
+    "max_work": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 1000000,
+      "description": "One total allowance for optional recipe compilation, complete source admission and residual assessment. Omission or null uses 1000000; no stage renews the allowance."
+    },
+    "world_folder": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[^\u0000]+$",
+      "description": "Exact world folder of the current enclosing spatial observation; the runtime applies the 512-byte UTF-8 bound."
+    },
+    "site": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "excluded_items": {
+      "type": "array",
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483646
+      },
+      "default": []
+    },
+    "room_layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "template"
+      ],
+      "properties": {
+        "origin": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32767
+          }
+        },
+        "template": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "rooms",
+                "room_size"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "bedroom_cluster"
+                },
+                "rooms": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 24
+                },
+                "room_size": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 255
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "rooms",
+                "room_size"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "office_cluster"
+                },
+                "rooms": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 24
+                },
+                "room_size": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 255
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "bed_count",
+                "columns"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "dormitory"
+                },
+                "bed_count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16
+                },
+                "columns": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "table_count",
+                "columns"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "dining_pairs"
+                },
+                "table_count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8
+                },
+                "columns": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4
+                }
+              }
+            }
+          ]
+        },
+        "material": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 2147483647
+            }
+          ],
+          "items": false
+        },
+        "subtype": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": -1,
+          "maximum": 2147483647
+        },
+        "max_distance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65532,
+          "default": 65532
+        }
+      },
+      "description": "Compile one complete native room original before surveying residual excavation. All floors, private walls, furnishings, hard constraints and retained entrance remain part of the original even without furniture stock. This form uses one fixed origin; origin_grid is not accepted."
+    }
   },
-  "description": "Derive exact remaining floor excavation from one observed map while preserving every original floor, wall, furniture constraint and entrance. No furniture stock is required. A complete candidate can be imported into the existing dig owner; native eligibility, explicit review and one-attempt designation remain separate."
+  "description": "Derive exact remaining floor excavation from one observed map while preserving every original floor, wall, furniture constraint and entrance. Supply either the complete original room_request string or a closed room_layout recipe with explicit world_folder and site. No furniture stock is required. A complete candidate can be imported into the existing dig owner; native eligibility, explicit review and one-attempt designation remain separate.",
+  "oneOf": [
+    {
+      "required": [
+        "room_request"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "room_layout"
+            ]
+          },
+          {
+            "required": [
+              "world_folder"
+            ]
+          },
+          {
+            "required": [
+              "site"
+            ]
+          },
+          {
+            "required": [
+              "excluded_items"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "world_folder",
+        "site",
+        "room_layout"
+      ],
+      "not": {
+        "required": [
+          "room_request"
+        ]
+      }
+    }
+  ]
 }

@@ -14,6 +14,58 @@ eleven tools and native protocols. The original room request is the closed
 same intake format; its pure converter can project an original RoomPlan without
 acquiring terrain or furniture.
 
+## Start from a room recipe
+
+The same query can compile a complete original directly from a bedroom cluster,
+office cluster, dormitory or dining-pair recipe:
+
+```json
+{
+  "schema": "dfmcp.query/1",
+  "query": {
+    "kind": "room_excavation",
+    "world_folder": "region1",
+    "site": 2,
+    "room_layout": {
+      "origin": [12, 12, 3],
+      "template": {
+        "kind": "bedroom_cluster",
+        "rooms": 2,
+        "room_size": [3, 3]
+      }
+    },
+    "max_work": 1000000
+  }
+}
+```
+
+This uses the same closed recipe grammar and complete geometry compiler as the
+spatial furnishing query. Optional `material`, `subtype` and `max_distance`
+inside `room_layout` apply to every generated furnishing; query-level
+`excluded_items` also survives in the complete original. The
+[recipe contract](NATIVE_ROOM_LAYOUT.md) defines the exact bounds and geometry.
+
+Choose exactly one input form. A retained `room_request` cannot be combined
+with `room_layout`, `world_folder`, `site` or `excluded_items`, even as null or
+empty overrides. A recipe requires explicit world and site and one fixed
+origin; `origin_grid` is not accepted. The world and site must agree with the
+current source. Recipe geometry is a declared objective, never proof that its
+floors, walls, furnishings or access already exist.
+
+Every successful survey response includes the complete canonical
+`room_request`, including when the original still needs excavation, furniture
+is absent, or unknown/unsafe terrain blocks a dig proposal. Save that original
+and reuse it for subsequent surveys and native intake instead of recompiling
+the recipe after the world changes. The returned `dig_request` uses exactly
+that original; its existing independent native review remains required.
+
+Recipe responses additionally carry `room_layout` compilation evidence and
+`compilation_work_units`. Total `work_units` is compilation plus source plus
+assessment work under the one original `max_work`. Compilation cannot renew
+the deadline or leave the later source hash uncharged. The assessment identity
+continues to describe the same exact original room and map. Explicit-original
+requests keep their prior result fields and assessment meanings.
+
 ## Survey before furniture is available
 
 In an existing spatial/1.6 or spatial/1.8 session, use `fortress.query` with:
@@ -42,7 +94,8 @@ The query reuses the exact composite source digest already bound to the
 published capture. Before computing the separate map digest it admits source
 entities, conservative encoding memory and minimum assessment work. The shared
 `max_work` includes `source_work_units` (64 plus the captured map cell count)
-and `assessment_work_units`; `work_units` is their sum. Source and result byte
+and `assessment_work_units`, plus `compilation_work_units` for recipe input;
+`work_units` is their total. Source and result byte
 allowances stay separate so packet framing does not accidentally remove the
 map analysis allowance. Neither helper renews the foreground deadline.
 

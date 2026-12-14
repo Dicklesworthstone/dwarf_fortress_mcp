@@ -231,6 +231,13 @@ an incarnation, endpoint and software versions, not a named fortress lineage;
 matching ticks and historical pause receipts do not establish current fortress
 identity, current pause or original-goal proof.
 
+The current spatial `room_excavation` query accepts either the complete original
+`room_request` string or explicit `world_folder`, `site` and a fixed `room_layout`
+recipe. Both preserve the full original even before furniture exists. Recipe
+compilation, source admission and residual assessment share one total work
+allowance and deadline; a qualifying `dig_request` retains the same original for
+separate native review. See [recipe excavation](docs/ROOM_EXCAVATION_MCP.md#start-from-a-room-recipe).
+
 The current spatial `furniture_route_allocation` query also accepts a closed
 `room_layout` recipe in place of manual slots, terrain and entrance. Bedroom and
 office clusters, dormitories and dining pairs compile to complete bounded room

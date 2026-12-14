@@ -262,6 +262,13 @@ pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateVi
 ) -> Result<Value> {
     c.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     validate(input)?;
+    let raw_query = &input["query"];
+    if raw_query["kind"] == "room_excavation"
+        && let Some(layout) = raw_query.get("room_layout")
+        && (!layout.is_object() || !layout["template"].is_object())
+    {
+        return Err(invalid("room_layout and its template must be objects"));
+    }
     let envelope: Envelope = serde_json::from_value(input.clone())
         .map_err(|_| invalid("invalid spatial query fields"))?;
     if envelope.schema != "dfmcp.query/1" {
