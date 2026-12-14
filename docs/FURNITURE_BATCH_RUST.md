@@ -27,10 +27,40 @@ generation, dimensions and software identities) and original child-journal ID.
 The legacy `DFMFBD01` representation is at most 17,456 bytes. Allocation-driven
 batches use `DFMFBD02` to retain the request and original selected-item evidence,
 bounded at 42,036 bytes; see [the allocation handoff](FURNITURE_HANDOFF_RUST.md).
+A terrain-backed original uses `DFMFBD03`, bounded at 43,098 bytes. An original
+that also requires access from a declared entrance uses `DFMFBD04`, bounded at
+43,110 bytes. Both store the full furniture request once in the handoff; the
+access generation appends exactly three big-endian `u32` coordinates to the
+terrain-backed definition. Every earlier generation keeps its exact bytes,
+digest domain and operation keys.
 A child key is
 `fb-<64-character batch ID>-<step name>`, at most 116 ASCII characters. Callers
 must compare the definition's complete binding with the actual opened journal;
 the inventory alone does not expose endpoint or software fields.
+
+## Preserve the original entrance requirement
+
+`RoomIntent::new(request, terrain)` retains the existing `DFMRIN01` intention.
+`RoomIntent::with_entrance(request, terrain, entrance)` constructs `DFMRIN02`
+with its own digest domain. The entrance must be a declared floor on the one
+original level and cannot be any selected furnishing target. The constructor
+establishes only a complete intention; observed access is checked later against
+the complete original room and furnishings.
+
+`BatchDefinition::from_room_handoff` selects the definition generation from the
+intention. `DFMFBD04` has a distinct batch digest domain, so changing or removing
+only the entrance changes every original placement key while retaining exactly
+the same selected items and request constraints. A retained parent's expected
+definition therefore cannot be reopened with an altered or omitted entrance.
+Reopening without a new definition reconstructs the original entrance from the
+private bytes, without allocating new items or restoring placement authority.
+
+Access-bearing intentions have a maximum canonical size of 17,470 bytes; the
+legacy intention remains bounded at 17,458 bytes. The maximum complete batch
+still fits the unchanged 64 KiB parent journal and existing construction-origin
+allowance. Old decoders reject the new generation rather than silently dropping
+the access goal. See [joint room conditions](ROOM_CONDITION_RUST.md) for the
+sampled observed-map model and its evidence limits.
 
 ## Progress and recovery
 

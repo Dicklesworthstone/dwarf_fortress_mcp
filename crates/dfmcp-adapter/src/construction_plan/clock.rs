@@ -119,6 +119,7 @@ pub struct Readiness {
     complete_count: u32,
     withdraws_stability: bool,
     terrain: Option<room::TerrainAssessment>,
+    access: Option<room::RoomAccess>,
 }
 fn start_tick(spec: &MonitorDefinition) -> u64 {
     spec.origin()
@@ -243,6 +244,7 @@ impl Readiness {
             complete_count,
             withdraws_stability,
             terrain: None,
+            access: None,
         })
     }
     pub(crate) fn from_room_capture(
@@ -263,6 +265,7 @@ impl Readiness {
             complete_count: assessment.complete_count,
             withdraws_stability: assessment.withdraws_stability,
             terrain: Some(assessment.terrain),
+            access: assessment.access,
         })
     }
     pub fn tick(&self) -> u64 {
@@ -286,6 +289,11 @@ impl Readiness {
     /// Ordinary furniture clock reviews retain their original representation.
     pub fn terrain(&self) -> Option<&room::TerrainAssessment> {
         self.terrain.as_ref()
+    }
+    /// Observed approaches for an access-bearing original room. A pending
+    /// approach withdraws stability and stays visible during clock review.
+    pub fn access(&self) -> Option<&room::RoomAccess> {
+        self.access.as_ref()
     }
 }
 

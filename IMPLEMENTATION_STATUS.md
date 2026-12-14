@@ -1,5 +1,38 @@
 # Implementation Status
 
+## Unreleased — Retain original room access through completion and recovery
+
+An original room can now require a declared non-target floor entrance.
+The versioned room and batch encodings bind that entrance into the original
+batch identity and every placement key. The joint monitor requires all
+original furnishings, declared terrain and observed cardinal approaches
+together under one stability policy. Blocked or disconnected access clears
+unfinished credit. Readiness and clock review retain the same condition,
+without earning positive completion credit, and raw-sample recovery
+recomputes it from the immutable original definition. Existing room bytes,
+identities and predicates remain unchanged.
+
+The complete current `dfmcp-core`, `dfmcp-world`, `dfmcp-intent` and
+`dfmcp-adapter` production libraries compiled successfully with
+rustc 1.102.0-nightly (fb83c26bd 2026-12-12), edition 2024, using their actual
+source and path dependencies. All four direct compiler invocations exited
+zero; the adapter emitted no diagnostics. This establishes production
+library compilation, not workspace qualification. Five codec/batch tests,
+seven joint access tests and one retained-preflight test were added; the
+maximum-size codec test now covers both generations. The full adapter test
+build was killed by SIGKILL before execution, and the focused retry could
+not start after executor loss. No Rust test execution, Clippy, MCP runtime,
+native or live qualification is claimed for this increment.
+
+Independent breadth-first and all-pairs models agreed on 167,574 target
+approach comparisons, including 5,524 equal-distance ties. These are model
+checks, not execution of the Rust implementation. Access proves only the
+bounded observed-floor model at accepted sample ticks, not native pathfinding
+or current room usability. See [original room conditions](docs/ROOM_CONDITION_RUST.md)
+and [room clock review](docs/ROOM_CONSTRUCTION_CLOCK.md)
+(df-original-room-access-a7r). MCP export and intake integration follows
+in a separate increment; production admission remains unchanged.
+
 ## Unreleased — Screen complete furniture deliveries against declared rooms
 
 The spatial query accepts optional `room_terrain` and `room_entrance`. It

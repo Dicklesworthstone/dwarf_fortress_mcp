@@ -1,7 +1,8 @@
 //! A complete declared room condition, retained before original furniture placement.
 //!
-//! This deliberately narrow Rust generation binds one floor/wall selection and
-//! the full existing furniture request. It is not the Python RoomPlan format,
+//! These deliberately narrow Rust generations bind one floor/wall selection and
+//! the full existing furniture request, optionally with a retained entrance.
+//! This is not the Python RoomPlan format,
 //! a room-layout compiler, observed terrain, or native room-assignment authority.
 //! Beads: df-dfhack-bridge-plane-c-pic.3/.4/.5.
 
@@ -12,9 +13,11 @@ use crate::furniture_handoff::{FurnitureRequest, MAX_REQUEST_BYTES};
 
 pub const MAX_ROOM_CELLS: usize = 4096;
 pub const MAX_TERRAIN_BYTES: usize = 8 + 24 + 2 + 2 * (MAX_ROOM_CELLS / 8);
-pub const MAX_ROOM_INTENT_BYTES: usize = 8 + 4 + MAX_REQUEST_BYTES + 4 + MAX_TERRAIN_BYTES;
+pub const MAX_LEGACY_ROOM_INTENT_BYTES: usize = 8 + 4 + MAX_REQUEST_BYTES + 4 + MAX_TERRAIN_BYTES;
+pub const MAX_ROOM_INTENT_BYTES: usize = MAX_LEGACY_ROOM_INTENT_BYTES + 12;
 const TERRAIN_MAGIC: &[u8; 8] = b"DFMRTN01";
 const ROOM_MAGIC: &[u8; 8] = b"DFMRIN01";
+const ACCESS_ROOM_MAGIC: &[u8; 8] = b"DFMRIN02";
 
 fn invalid(message: &str) -> DfmcpError {
     DfmcpError::new(ErrorCode::InvalidRequest, message)
@@ -207,11 +210,33 @@ impl TerrainRequirements {
 pub struct RoomIntent {
     furniture: FurnitureRequest,
     terrain: TerrainRequirements,
+    entrance: Option<[u32; 3]>,
     bytes: Vec<u8>,
     digest: Digest32,
 }
 impl RoomIntent {
+    /// Preserve the original terrain-and-furnishings generation exactly.
     pub fn new(furniture: FurnitureRequest, terrain: TerrainRequirements) -> Result<Self> {
+        Self::assemble(furniture, terrain, None)
+    }
+
+    /// Retain a same-level observed-model access requirement for every original
+    /// furnishing. The entrance must be a declared floor and cannot itself be a
+    /// furnishing target. Reachability is established from later observations,
+    /// never from these declared coordinates alone.
+    pub fn with_entrance(
+        furniture: FurnitureRequest,
+        terrain: TerrainRequirements,
+        entrance: [u32; 3],
+    ) -> Result<Self> {
+        Self::assemble(furniture, terrain, Some(entrance))
+    }
+
+    fn assemble(
+        furniture: FurnitureRequest,
+        terrain: TerrainRequirements,
+        entrance: Option<[u32; 3]>,
+    ) -> Result<Self> {
         require(
             furniture.request().slots.iter().all(|slot| {
                 terrain
@@ -221,19 +246,49 @@ impl RoomIntent {
             }),
             "every original furnishing target must be a required room floor",
         )?;
-        let mut bytes = ROOM_MAGIC.to_vec();
+        if let Some(position) = entrance {
+            require(
+                terrain
+                    .region
+                    .index(position)
+                    .is_some_and(|index| terrain.floor_mask[index / 8] & (1u8 << (index % 8)) != 0)
+                    && furniture
+                        .request()
+                        .slots
+                        .iter()
+                        .all(|slot| slot.target != position),
+                "room entrance requires a declared non-target floor",
+            )?;
+        }
+        let mut bytes = if entrance.is_some() {
+            ACCESS_ROOM_MAGIC
+        } else {
+            ROOM_MAGIC
+        }
+        .to_vec();
         field(&mut bytes, furniture.canonical_bytes());
         field(&mut bytes, terrain.canonical_bytes());
+        if let Some(position) = entrance {
+            for value in position {
+                bytes.extend_from_slice(&value.to_be_bytes());
+            }
+        }
         require(
             bytes.len() <= MAX_ROOM_INTENT_BYTES,
             "room intent exceeds bound",
         )?;
-        let mut digest_input = b"dfmcp-room-intent-rust/1\0".to_vec();
+        let mut digest_input = if entrance.is_some() {
+            b"dfmcp-room-intent-rust/2\0"
+        } else {
+            b"dfmcp-room-intent-rust/1\0"
+        }
+        .to_vec();
         digest_input.extend_from_slice(&bytes);
         let digest = Digest32::of_bytes(&digest_input);
         Ok(Self {
             furniture,
             terrain,
+            entrance,
             bytes,
             digest,
         })
@@ -244,14 +299,20 @@ impl RoomIntent {
             "room intent bytes exceed bound",
         )?;
         let mut reader = Reader(raw);
+        let magic = reader.take(8)?;
         require(
-            reader.take(8)? == ROOM_MAGIC,
+            magic == ROOM_MAGIC || magic == ACCESS_ROOM_MAGIC,
             "unsupported room intent generation",
         )?;
         let furniture = FurnitureRequest::decode(reader.field(MAX_REQUEST_BYTES)?)?;
         let terrain = TerrainRequirements::decode(reader.field(MAX_TERRAIN_BYTES)?)?;
+        let entrance = if magic == ACCESS_ROOM_MAGIC {
+            Some([reader.u32()?, reader.u32()?, reader.u32()?])
+        } else {
+            None
+        };
         require(reader.0.is_empty(), "trailing room intent bytes")?;
-        let value = Self::new(furniture, terrain)?;
+        let value = Self::assemble(furniture, terrain, entrance)?;
         require(
             value.canonical_bytes() == raw,
             "noncanonical room intent bytes",
@@ -263,6 +324,9 @@ impl RoomIntent {
     }
     pub fn terrain(&self) -> &TerrainRequirements {
         &self.terrain
+    }
+    pub fn entrance(&self) -> Option<[u32; 3]> {
+        self.entrance
     }
     pub fn canonical_bytes(&self) -> &[u8] {
         &self.bytes

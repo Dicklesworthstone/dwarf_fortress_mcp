@@ -21,6 +21,8 @@ use std::rc::Rc;
 
 #[path = "readiness_tests.rs"]
 mod readiness_tests;
+#[path = "access_tests.rs"]
+mod access_tests;
 
 fn corrupt() -> DfmcpError {
     invalid("synthetic original fixture invalid")
@@ -195,6 +197,18 @@ fn identity(name: &str, inode: u64) -> PrivateFileIdentity {
 }
 
 pub(super) fn fixture(count: usize) -> Result<(Definition, OperationContext)> {
+    room_fixture(count, false, false)
+}
+
+pub(super) fn access_fixture(count: usize, required: bool) -> Result<(Definition, OperationContext)> {
+    room_fixture(count, true, required)
+}
+
+fn room_fixture(
+    count: usize,
+    complete_floors: bool,
+    require_access: bool,
+) -> Result<(Definition, OperationContext)> {
     let originals = fixtures::goal(count);
     let first = originals.records()[0].plan().before();
     let endpoint = SocketAddr::from(([127, 0, 0, 1], 5000));
@@ -217,6 +231,12 @@ pub(super) fn fixture(count: usize) -> Result<(Definition, OperationContext)> {
     let extra = [x, ymax + 1, z];
     floors.push(extra);
     let wall = [x - 1, y - 1, z];
+    if complete_floors {
+        floors = (0..region.volume().map_err(|_| corrupt())?)
+            .filter_map(|index| region.position(index))
+            .filter(|&position| position != wall)
+            .collect();
+    }
     let request = FurnitureRequest::new(
         first.folder().into(),
         first.site(),
@@ -245,10 +265,12 @@ pub(super) fn fixture(count: usize) -> Result<(Definition, OperationContext)> {
             excluded_items: Vec::new(),
         },
     )?;
-    let room = RoomIntent::new(
-        request.clone(),
-        TerrainRequirements::new(region, floors, vec![wall])?,
-    )?;
+    let terrain = TerrainRequirements::new(region, floors, vec![wall])?;
+    let room = if require_access {
+        RoomIntent::with_entrance(request.clone(), terrain, [x - 1, y, z])?
+    } else {
+        RoomIntent::new(request.clone(), terrain)?
+    };
     let mut inventory = fixtures::observation(&originals, first.tick());
     inventory.jobs.next_job_id = first.next_job_id();
     inventory.next_building_id = first.next_building_id();

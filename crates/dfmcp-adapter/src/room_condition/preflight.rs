@@ -7,6 +7,7 @@ use super::{TerrainAssessment, assess_terrain, bounded};
 use crate::live_spatial::SpatialStateView;
 use crate::room_intent::RoomIntent;
 pub use access::{Approach, RoomAccess};
+pub(super) use access::assess as assess_access;
 use dfmcp_core::{Capability, DfmcpError, Digest32, ErrorCode, OperationContext, Result, RiskTier};
 use std::time::Instant;
 
@@ -42,7 +43,8 @@ pub fn preflight_with_check<S: SpatialStateView + ?Sized>(
 }
 
 /// With an entrance, additionally require a modeled cardinal approach to
-/// every furnishing after removing all targets. Access is advisory only.
+/// every furnishing after removing all targets. A retained room entrance is
+/// always checked; an explicit entrance cannot replace that original goal.
 pub fn preflight_with_access_check<S: SpatialStateView + ?Sized>(
     state: &S,
     context: &OperationContext,
@@ -52,6 +54,13 @@ pub fn preflight_with_access_check<S: SpatialStateView + ?Sized>(
     entrance: Option<[u32; 3]>,
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<RoomPreflight> {
+    if room.entrance().is_some() && entrance.is_some() && room.entrance() != entrance {
+        return Err(DfmcpError::new(
+            ErrorCode::InvalidRequest,
+            "room access check cannot replace the original entrance",
+        ));
+    }
+    let entrance = room.entrance().or(entrance);
     let started = Instant::now();
     let mut checkpoint = || {
         check()?;

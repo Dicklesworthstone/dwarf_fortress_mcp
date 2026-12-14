@@ -171,6 +171,11 @@ fn independent_definition(
     }
     if let Some(room) = room {
         field(&mut raw, room.terrain().canonical_bytes());
+        if let Some(entrance) = room.entrance() {
+            for value in entrance {
+                raw.extend_from_slice(&value.to_be_bytes());
+            }
+        }
     }
     raw
 }
@@ -619,46 +624,51 @@ fn maximum_request_and_4096_cell_room_survive_existing_parent_custody_stop_and_r
     let terrain = TerrainRequirements::new(region, floors, vec![[0, 0, 2]])?;
     assert_eq!(terrain.canonical_bytes().len(), MAX_TERRAIN_BYTES);
     let room = RoomIntent::new(largest, terrain)?;
-    assert!(room.canonical_bytes().len() > MAX_ROOM_INTENT_BYTES - 10);
-    let definition = BatchDefinition::from_room_handoff(
-        room.clone(),
-        handoff,
-        binding()?,
-        Digest32::of_bytes(b"journal"),
-    )?;
-    assert!(definition.canonical_bytes().len() <= MAX_DEFINITION_BYTES);
-    const _: () = assert!(MAX_DEFINITION_BYTES + 256 < MAX_STORE_BYTES);
-    const _: () = assert!(
-        MAX_DEFINITION_BYTES + 32 * crate::build_placement::MAX_RECORD_BYTES + 20_000
-            < crate::construction_plan::origin::MAX_ORIGIN_BYTES
-    );
-    let c = context(&observed(32)?)?;
-    let memory = Memory::default();
-    let mut owner = BatchStore::open(
-        memory.clone(),
-        &c,
-        BuildMode::Control,
-        Some(definition.clone()),
-        true,
-    )?;
-    owner.verify(&c)?;
-    assert_eq!(owner.definition().room(), Some(&room));
-    owner.stop(&c)?;
-    assert!(owner.durable_stopped());
-    drop(owner);
-    let mut reopened = BatchStore::open(
-        memory.clone(),
-        &c,
-        BuildMode::Offline,
-        Some(definition.clone()),
-        false,
-    )?;
-    reopened.verify(&c)?;
-    assert_eq!(reopened.definition(), &definition);
-    assert_eq!(reopened.definition().room(), Some(&room));
-    assert!(reopened.durable_stopped());
-    assert!(reopened.stop(&c).is_err());
-    assert!(memory.0.borrow().get_ref().len() < MAX_STORE_BYTES);
+    assert!(room.canonical_bytes().len() > MAX_LEGACY_ROOM_INTENT_BYTES - 10);
+    let access_room =
+        RoomIntent::with_entrance(room.furniture().clone(), room.terrain().clone(), [1, 0, 2])?;
+    assert!(access_room.canonical_bytes().len() > MAX_ROOM_INTENT_BYTES - 10);
+    for room in [room, access_room] {
+        let definition = BatchDefinition::from_room_handoff(
+            room.clone(),
+            handoff.clone(),
+            binding()?,
+            Digest32::of_bytes(b"journal"),
+        )?;
+        assert!(definition.canonical_bytes().len() <= MAX_DEFINITION_BYTES);
+        const _: () = assert!(MAX_DEFINITION_BYTES + 256 < MAX_STORE_BYTES);
+        const _: () = assert!(
+            MAX_DEFINITION_BYTES + 32 * crate::build_placement::MAX_RECORD_BYTES + 20_000
+                < crate::construction_plan::origin::MAX_ORIGIN_BYTES
+        );
+        let c = context(&observed(32)?)?;
+        let memory = Memory::default();
+        let mut owner = BatchStore::open(
+            memory.clone(),
+            &c,
+            BuildMode::Control,
+            Some(definition.clone()),
+            true,
+        )?;
+        owner.verify(&c)?;
+        assert_eq!(owner.definition().room(), Some(&room));
+        owner.stop(&c)?;
+        assert!(owner.durable_stopped());
+        drop(owner);
+        let mut reopened = BatchStore::open(
+            memory.clone(),
+            &c,
+            BuildMode::Offline,
+            Some(definition.clone()),
+            false,
+        )?;
+        reopened.verify(&c)?;
+        assert_eq!(reopened.definition(), &definition);
+        assert_eq!(reopened.definition().room(), Some(&room));
+        assert!(reopened.durable_stopped());
+        assert!(reopened.stop(&c).is_err());
+        assert!(memory.0.borrow().get_ref().len() < MAX_STORE_BYTES);
+    }
     Ok(())
 }
 
@@ -698,4 +708,280 @@ fn an_existing_parent_cannot_rebind_its_room_only_intent_on_reopen() -> Result<(
     reopened.verify(&c)?;
     assert_eq!(reopened.definition().room(), Some(&room));
     Ok(())
+}
+
+fn access_terrain(count: usize) -> Result<TerrainRequirements> {
+    let original = terrain(count)?;
+    let mut floors = original.floors().to_vec();
+    floors.extend([[14, 15, 2], [14, 16, 2]]);
+    TerrainRequirements::new(original.region(), floors, original.walls().to_vec())
+}
+
+#[test]
+fn access_intent_binds_the_entrance_and_keeps_the_exact_legacy_generation() -> Result<()> {
+    for count in [1, 32] {
+        let request = request(count)?;
+        let terrain = access_terrain(count)?;
+        let legacy = RoomIntent::new(request.clone(), terrain.clone())?;
+        let mut expected = b"DFMRIN01".to_vec();
+        field(&mut expected, request.canonical_bytes());
+        field(&mut expected, terrain.canonical_bytes());
+        assert_eq!(legacy.canonical_bytes(), expected);
+        assert_eq!(
+            legacy.digest(),
+            digest(b"dfmcp-room-intent-rust/1", &expected)
+        );
+        assert_eq!(legacy.entrance(), None);
+        assert_eq!(RoomIntent::decode(&expected)?, legacy);
+
+        let first = RoomIntent::with_entrance(request.clone(), terrain.clone(), [14, 15, 2])?;
+        expected[7] = b'2';
+        for value in [14u32, 15, 2] {
+            expected.extend_from_slice(&value.to_be_bytes());
+        }
+        assert_eq!(first.canonical_bytes(), expected);
+        assert_eq!(
+            first.digest(),
+            digest(b"dfmcp-room-intent-rust/2", &expected)
+        );
+        assert_eq!(RoomIntent::decode(&expected)?, first);
+        assert_eq!(first.entrance(), Some([14, 15, 2]));
+        assert_eq!(first.furniture(), legacy.furniture());
+        assert_eq!(first.terrain(), legacy.terrain());
+        assert_ne!(first.digest(), legacy.digest());
+
+        let second = RoomIntent::with_entrance(request, terrain, [14, 16, 2])?;
+        assert_ne!(first.digest(), second.digest());
+        assert_eq!(
+            second.canonical_bytes().len(),
+            first.canonical_bytes().len()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn access_intent_requires_a_declared_non_target_floor_without_version_aliases() -> Result<()> {
+    let request = request(1)?;
+    let terrain = access_terrain(1)?;
+    for entrance in [
+        [15, 15, 2], // furnishing target
+        [0, 0, 2],   // declared wall
+        [0, 1, 2],   // undeclared floor
+        [64, 15, 2], // outside original region
+        [14, 15, 1], // another level
+        [u32::MAX, 15, 2],
+    ] {
+        assert!(RoomIntent::with_entrance(request.clone(), terrain.clone(), entrance).is_err());
+    }
+    let room = RoomIntent::with_entrance(request.clone(), terrain.clone(), [14, 15, 2])?;
+    let raw = room.canonical_bytes();
+    for length in 0..raw.len() {
+        assert!(RoomIntent::decode(&raw[..length]).is_err());
+    }
+    let mut trailing = raw.to_vec();
+    trailing.push(0);
+    assert!(RoomIntent::decode(&trailing).is_err());
+    for version in *b"013" {
+        let mut substituted = raw.to_vec();
+        substituted[7] = version;
+        assert!(RoomIntent::decode(&substituted).is_err());
+    }
+    let mut missing_entrance = RoomIntent::new(request, terrain)?
+        .canonical_bytes()
+        .to_vec();
+    missing_entrance[7] = b'2';
+    assert!(RoomIntent::decode(&missing_entrance).is_err());
+    let mut invalid_entrance = raw.to_vec();
+    let end = invalid_entrance.len();
+    invalid_entrance[end - 12..end - 8].copy_from_slice(&15u32.to_be_bytes());
+    assert!(RoomIntent::decode(&invalid_entrance).is_err());
+    Ok(())
+}
+
+#[test]
+fn access_batch_binds_entrance_into_every_original_key_and_refuses_generation_substitution()
+-> Result<()> {
+    for count in [1, 32] {
+        let request = request(count)?;
+        let handoff = allocate(&request)?;
+        let terrain = access_terrain(count)?;
+        let binding = binding()?;
+        let journal = Digest32::of_bytes(b"access placements");
+        let room = RoomIntent::with_entrance(request.clone(), terrain.clone(), [14, 15, 2])?;
+        let batch = BatchDefinition::from_room_handoff(
+            room.clone(),
+            handoff.clone(),
+            binding.clone(),
+            journal,
+        )?;
+        let expected =
+            independent_definition(b"DFMFBD04", &handoff, &binding, journal, Some(&room));
+        assert_eq!(batch.canonical_bytes(), expected);
+        assert_eq!(
+            batch.id(),
+            digest(b"dfmcp-furniture-batch-rust/4", &expected)
+        );
+        assert_eq!(BatchDefinition::decode(&expected)?, batch);
+        assert_eq!(batch.room(), Some(&room));
+        for alternate in [
+            RoomIntent::new(request.clone(), terrain.clone())?,
+            RoomIntent::with_entrance(request, terrain, [14, 16, 2])?,
+        ] {
+            let other = BatchDefinition::from_room_handoff(
+                alternate,
+                handoff.clone(),
+                binding.clone(),
+                journal,
+            )?;
+            assert_eq!(other.plan(), batch.plan());
+            assert_eq!(other.handoff(), batch.handoff());
+            assert_ne!(other.id(), batch.id());
+            for step in batch.plan().steps() {
+                assert_ne!(other.key(step), batch.key(step));
+            }
+        }
+        for version in *b"01235" {
+            let mut substituted = expected.clone();
+            substituted[7] = version;
+            assert!(BatchDefinition::decode(&substituted).is_err());
+        }
+        for missing_bytes in 1..=12 {
+            assert!(BatchDefinition::decode(&expected[..expected.len() - missing_bytes]).is_err());
+        }
+        let mut trailing = expected;
+        trailing.push(0);
+        assert!(BatchDefinition::decode(&trailing).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn access_batch_reopen_preserves_the_original_goal_and_refuses_removal_or_rebinding() -> Result<()>
+{
+    let request = request(1)?;
+    let handoff = allocate(&request)?;
+    let terrain = access_terrain(1)?;
+    let room = RoomIntent::with_entrance(request.clone(), terrain.clone(), [14, 15, 2])?;
+    let journal = Digest32::of_bytes(b"access placements");
+    let original =
+        BatchDefinition::from_room_handoff(room.clone(), handoff.clone(), binding()?, journal)?;
+    let context = context(&observed(1)?)?;
+    let memory = Memory::default();
+    let mut owner = BatchStore::open(
+        memory.clone(),
+        &context,
+        BuildMode::Control,
+        Some(original.clone()),
+        true,
+    )?;
+    owner.stop(&context)?;
+    drop(owner);
+    let before = memory.0.borrow().get_ref().clone();
+    for alternate in [
+        RoomIntent::new(request.clone(), terrain.clone())?,
+        RoomIntent::with_entrance(request, terrain, [14, 16, 2])?,
+    ] {
+        let definition =
+            BatchDefinition::from_room_handoff(alternate, handoff.clone(), binding()?, journal)?;
+        assert!(
+            BatchStore::open(
+                memory.clone(),
+                &context,
+                BuildMode::Recover,
+                Some(definition),
+                false,
+            )
+            .is_err()
+        );
+        assert_eq!(*memory.0.borrow().get_ref(), before);
+    }
+    for mode in [BuildMode::Offline, BuildMode::Recover] {
+        let mut reopened = BatchStore::open(
+            memory.clone(),
+            &context,
+            mode,
+            Some(original.clone()),
+            false,
+        )?;
+        reopened.verify(&context)?;
+        assert_eq!(reopened.definition().room(), Some(&room));
+        assert!(reopened.durable_stopped());
+        drop(reopened);
+        assert_eq!(*memory.0.borrow().get_ref(), before);
+    }
+    Ok(())
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod private_access {
+    use super::*;
+    use crate::furniture_batch::store::open_private_batch;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    struct Directory(PathBuf);
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn access_room_survives_private_file_restart_without_new_authority_or_changed_keys()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = Directory(std::env::temp_dir().join(format!(
+            "dfmcp-room-access-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        )));
+        fs::create_dir(&directory.0)?;
+        fs::set_permissions(&directory.0, fs::Permissions::from_mode(0o700))?;
+        let path = directory.0.join("original-room.journal");
+        let request = request(1)?;
+        let handoff = allocate(&request)?;
+        let terrain = access_terrain(1)?;
+        let room = RoomIntent::with_entrance(request.clone(), terrain.clone(), [14, 15, 2])?;
+        let journal = Digest32::of_bytes(b"private access placements");
+        let definition =
+            BatchDefinition::from_room_handoff(room.clone(), handoff.clone(), binding()?, journal)?;
+        let context = context(&observed(1)?)?;
+        let mut owner = open_private_batch(
+            &path,
+            &context,
+            BuildMode::Control,
+            Some(definition.clone()),
+        )?;
+        owner.stop(&context)?;
+        drop(owner);
+        let before = fs::read(&path)?;
+        let substituted = BatchDefinition::from_room_handoff(
+            RoomIntent::with_entrance(request, terrain, [14, 16, 2])?,
+            handoff,
+            binding()?,
+            journal,
+        )?;
+        assert!(
+            open_private_batch(&path, &context, BuildMode::Recover, Some(substituted)).is_err()
+        );
+        assert_eq!(fs::read(&path)?, before);
+        let mut offline = open_private_batch(&path, &context, BuildMode::Offline, None)?;
+        offline.verify(&context)?;
+        assert_eq!(offline.definition(), &definition);
+        assert_eq!(offline.definition().room(), Some(&room));
+        assert!(offline.durable_stopped());
+        for step in definition.plan().steps() {
+            assert_eq!(offline.definition().key(step), definition.key(step));
+        }
+        assert!(offline.stop(&context).is_err());
+        drop(offline);
+        assert_eq!(fs::read(&path)?, before);
+        Ok(())
+    }
 }

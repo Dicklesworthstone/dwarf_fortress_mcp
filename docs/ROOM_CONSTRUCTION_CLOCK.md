@@ -2,7 +2,8 @@
 
 `dfmcp_adapter::room_condition::clock` connects the original joint room monitor
 to the existing run/1.13 coordinator. It supports separately reviewed finite
-intervals while preserving every original floor, wall and furnishing condition.
+intervals while preserving every original floor, wall, furnishing and optional
+entrance-access condition.
 A run can advance the game; only an ordinary joint observation can establish
 sampled room completion. No background loop or automatic interval chaining is
 introduced.
@@ -24,7 +25,7 @@ generations remain independent; none is replaced by the run generation.
 The target digest covers the full definition, all retained source identities and
 the independent run journal incarnation. Each run key and process-local review
 seal belongs to that exact target. Changing terrain, furnishings, receipt identity,
-timing, map incarnation or operations incarnation cannot adopt an earlier clock
+entrance, timing, map incarnation or operations incarnation cannot adopt an earlier clock
 history. An ordinary furniture monitor cannot be promoted into the room objective.
 
 The runtime supplies a verified first accepted joint source. Creating a clock
@@ -51,8 +52,12 @@ A clock review never selects a successful subset of the room.
 **Known unmet terrain can remain pending during an explicitly reviewed interval.**
 The complete counts and bounded deficit list remain visible. This permits a room
 whose furnishings are complete but whose declared terrain is not yet complete to
-retain its original goal. It does not prove that excavation, wall construction,
-hauling or another causal process exists. Global clock control has its own explicit
+retain its original goal. Known blocked observed approaches can likewise remain
+pending. `Readiness::access()` discloses the retained entrance and complete
+approach assessment for v2 intentions, and blocked access withdraws unfinished
+completion credit. Hidden or missing declared terrain still refuses clock review.
+A review does not prove that excavation, wall construction, hauling, obstruction
+removal or another causal process exists. Global clock control has its own explicit
 authority; the room condition supplies a bounded objective and observed blockers.
 
 ## Readiness consumes observations without earning completion
@@ -70,7 +75,7 @@ the shared streak or independently satisfies the room goal. The clock's pure pro
 rechecks pre- or post-acknowledgement progress without charging a second acquisition.
 
 A fully qualifying joint readiness sample can preserve an existing candidate.
-Known terrain deficits, pending furniture, unknowns, unpaused evidence, changed
+Known terrain or access deficits, pending furniture, unknowns, unpaused evidence, changed
 same-tick captures and excessive gaps withdraw unfinished stability. Source and
 stage regressions, removal, deadline and observation exhaustion retain their
 terminal meanings. These results survive journal replay. A readiness capture
@@ -137,7 +142,8 @@ Equal paused endpoints provide bounded bracket evidence. They do not prove an
 atomic cross-plugin snapshot, common process identity, run/1.13 named-fortress
 lineage, global controller exclusion or construction causality. Historical joint
 satisfaction does not establish current usability, native room assignment,
-pathfinding, access or effect discharge.
+native pathfinding, native access or effect discharge. A v2 joint goal proves only
+the declared observed-floor approach model at its accepted sample ticks.
 
 This adds no native method, wire generation, dependency, admitted compatibility
 entry or production runner. Component execution and exact qualification limits

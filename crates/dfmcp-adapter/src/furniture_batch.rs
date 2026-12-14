@@ -18,10 +18,11 @@ pub const MAX_STEPS: usize = 32;
 pub const MAX_PLAN_BYTES: usize = 16_384;
 pub const MAX_LEGACY_DEFINITION_BYTES: usize = MAX_PLAN_BYTES + 1024 + 48;
 pub const MAX_DEFINITION_BYTES: usize =
-    MAX_LEGACY_DEFINITION_BYTES + 4 + MAX_HANDOFF_BYTES + 4 + MAX_TERRAIN_BYTES;
+    MAX_LEGACY_DEFINITION_BYTES + 4 + MAX_HANDOFF_BYTES + 4 + MAX_TERRAIN_BYTES + 12;
 const DEFINITION_MAGIC: &[u8; 8] = b"DFMFBD01";
 const HANDOFF_DEFINITION_MAGIC: &[u8; 8] = b"DFMFBD02";
 const ROOM_DEFINITION_MAGIC: &[u8; 8] = b"DFMFBD03";
+const ACCESS_ROOM_DEFINITION_MAGIC: &[u8; 8] = b"DFMFBD04";
 
 fn invalid(message: &str) -> DfmcpError {
     DfmcpError::new(ErrorCode::InvalidRequest, message)
@@ -266,7 +267,8 @@ impl BatchDefinition {
     /// Preserve the complete declared room before any placement. The original
     /// allocation must concern exactly the same furniture request; matching only
     /// selected items or targets cannot substitute different constraints.
-    /// DFMFBD01/02 constructors and their operation keys remain unchanged.
+    /// Access-bearing rooms use DFMFBD04. DFMFBD01/02/03 definitions and their
+    /// operation keys remain unchanged.
     pub fn from_room_handoff(
         room: RoomIntent,
         handoff: Handoff,
@@ -288,8 +290,13 @@ impl BatchDefinition {
             "complete room terrain region exceeds the bound native map",
         )?;
         let mut out = Self::from_handoff(handoff, binding, journal_id)?;
+        let domain: &[u8] = if room.entrance().is_some() {
+            b"dfmcp-furniture-batch-rust/4"
+        } else {
+            b"dfmcp-furniture-batch-rust/3"
+        };
         out.room = Some(room);
-        out.id = hash(b"dfmcp-furniture-batch-rust/3", &out.canonical_bytes());
+        out.id = hash(domain, &out.canonical_bytes());
         Ok(out)
     }
     pub fn plan(&self) -> &FurniturePlan {
@@ -315,7 +322,13 @@ impl BatchDefinition {
     }
     pub fn canonical_bytes(&self) -> Vec<u8> {
         let binding = self.binding.encode();
-        let mut out = if self.room.is_some() {
+        let mut out = if self
+            .room
+            .as_ref()
+            .is_some_and(|room| room.entrance().is_some())
+        {
+            ACCESS_ROOM_DEFINITION_MAGIC
+        } else if self.room.is_some() {
             ROOM_DEFINITION_MAGIC
         } else if self.handoff.is_some() {
             HANDOFF_DEFINITION_MAGIC
@@ -338,6 +351,11 @@ impl BatchDefinition {
             // request, rather than duplicating it and widening origin custody.
             out.extend_from_slice(&(room.terrain().canonical_bytes().len() as u32).to_be_bytes());
             out.extend_from_slice(room.terrain().canonical_bytes());
+            if let Some(entrance) = room.entrance() {
+                for value in entrance {
+                    out.extend_from_slice(&value.to_be_bytes());
+                }
+            }
         }
         out
     }
@@ -351,7 +369,8 @@ impl BatchDefinition {
         require(
             magic == DEFINITION_MAGIC
                 || magic == HANDOFF_DEFINITION_MAGIC
-                || magic == ROOM_DEFINITION_MAGIC,
+                || magic == ROOM_DEFINITION_MAGIC
+                || magic == ACCESS_ROOM_DEFINITION_MAGIC,
             "invalid furniture batch definition",
         )?;
         let plan = FurniturePlan::decode(reader.field(MAX_PLAN_BYTES)?)?;
@@ -362,15 +381,20 @@ impl BatchDefinition {
                 .try_into()
                 .map_err(|_| invalid("invalid batch journal identity"))?,
         );
-        let handoff = if magic == HANDOFF_DEFINITION_MAGIC || magic == ROOM_DEFINITION_MAGIC {
+        let handoff = if magic != DEFINITION_MAGIC {
             Some(Handoff::decode(reader.field(MAX_HANDOFF_BYTES)?)?)
         } else {
             None
         };
-        let terrain = if magic == ROOM_DEFINITION_MAGIC {
+        let terrain = if magic == ROOM_DEFINITION_MAGIC || magic == ACCESS_ROOM_DEFINITION_MAGIC {
             Some(TerrainRequirements::decode(
                 reader.field(MAX_TERRAIN_BYTES)?,
             )?)
+        } else {
+            None
+        };
+        let entrance = if magic == ACCESS_ROOM_DEFINITION_MAGIC {
+            Some([reader.u32()?, reader.u32()?, reader.u32()?])
         } else {
             None
         };
@@ -384,7 +408,11 @@ impl BatchDefinition {
                 "batch plan differs from original allocation",
             )?;
             if let Some(terrain) = terrain {
-                let room = RoomIntent::new(handoff.request().clone(), terrain)?;
+                let room = if let Some(entrance) = entrance {
+                    RoomIntent::with_entrance(handoff.request().clone(), terrain, entrance)?
+                } else {
+                    RoomIntent::new(handoff.request().clone(), terrain)?
+                };
                 Self::from_room_handoff(room, handoff, binding, journal_id)?
             } else {
                 Self::from_handoff(handoff, binding, journal_id)?
@@ -619,12 +647,15 @@ impl<'a> Bytes<'a> {
         self.0 = remaining;
         Ok(value)
     }
-    fn field(&mut self, maximum: usize) -> Result<&'a [u8]> {
-        let length = u32::from_be_bytes(
+    fn u32(&mut self) -> Result<u32> {
+        Ok(u32::from_be_bytes(
             self.take(4)?
                 .try_into()
-                .map_err(|_| invalid("invalid furniture batch field length"))?,
-        ) as usize;
+                .map_err(|_| invalid("invalid furniture batch integer"))?,
+        ))
+    }
+    fn field(&mut self, maximum: usize) -> Result<&'a [u8]> {
+        let length = self.u32()? as usize;
         require(length <= maximum, "furniture batch field exceeds bound")?;
         self.take(length)
     }

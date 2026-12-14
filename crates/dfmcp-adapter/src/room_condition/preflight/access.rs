@@ -42,7 +42,7 @@ fn graph_error(error: MapCheckError<DfmcpError>) -> DfmcpError {
     }
 }
 
-pub(super) fn assess(
+pub(in crate::room_condition) fn assess(
     intent: &RoomIntent,
     source: &MapRegion,
     entrance: [u32; 3],

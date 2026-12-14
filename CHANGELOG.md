@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Keep original room access as a completion requirement
+
+Rooms can retain an original entrance through placement, restart and joint
+completion. Every furnishing must have a reachable adjacent declared floor
+in the observed same-level model, with all furnishing targets treated as
+obstacles. Blocked access clears unfinished progress; readiness and clock
+review expose the same result without awarding completion credit.
+Existing rooms preserve their original bytes and behavior. See
+[the room condition contract](docs/ROOM_CONDITION_RUST.md).
+
 ## Unreleased — Screen spatial deliveries before opening a room batch
 
 Use `room_terrain` to check required floors and walls on the delivery map,

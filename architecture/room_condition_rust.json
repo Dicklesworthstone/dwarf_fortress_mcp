@@ -4,7 +4,8 @@
   "beads": [
     "df-dfhack-bridge-plane-c-pic.3",
     "df-dfhack-bridge-plane-c-pic.4",
-    "df-dfhack-bridge-plane-c-pic.5"
+    "df-dfhack-bridge-plane-c-pic.5",
+    "df-original-room-access-a7r"
   ],
   "module": "dfmcp_adapter::room_condition",
   "native_reader": "dfmcp_adapter::construction_plan::rpc::room",
@@ -20,12 +21,18 @@
       "exact_region_and_disjoint_floor_wall_masks",
       "every_original_placement_receipt",
       "original_parent_and_placement_file_and_directory_identities",
-      "fixed_deadline_cadence_stability_gap_and_observation_allowance"
+      "fixed_deadline_cadence_stability_gap_and_observation_allowance",
+      "optional_original_non_target_floor_entrance"
     ],
     "roomless_origin_permitted": false,
     "successful_subset_permitted": false,
     "python_room_plan_compatible": false,
-    "layout_compiler": false
+    "layout_compiler": false,
+    "access_batch_magic": "DFMFBD04",
+    "room_intent_generations": {
+      "terrain_and_furnishings": "DFMRIN01",
+      "terrain_furnishings_and_entrance": "DFMRIN02"
+    }
   },
   "formats": {
     "definition_magic": "DFMRCG01",
@@ -34,32 +41,77 @@
     "whole_sample_hash_domain": "dfmcp.joint-room-sample/1\u0000",
     "journal_magic": "DFMRCJ01",
     "journal_hash_domain": "dfmcp.original-room-condition-journal/1\u0000",
-    "frame_header": ["body_length_u32_be", "sequence_u32_be", "previous_head_sha256"],
+    "frame_header": [
+      "body_length_u32_be",
+      "sequence_u32_be",
+      "previous_head_sha256"
+    ],
     "frame_suffix": "sha256_of_domain_and_frame_header_and_body",
     "frames": [
-      {"kind": 1, "payload": "complete_original_joint_definition"},
-      {"kind": 2, "payload": "monotonic_authority_floor_u64_be", "meaning": "read_started"},
-      {"kind": 3, "payload": "complete_raw_joint_sample", "meaning": "accepted_sample"},
-      {"kind": 4, "payload": "monotonic_authority_floor_u64_be", "meaning": "local_monitor_cancel"},
-      {"kind": 5, "payload": "complete_raw_joint_sample", "meaning": "readiness_without_positive_stability_credit"}
+      {
+        "kind": 1,
+        "payload": "complete_original_joint_definition"
+      },
+      {
+        "kind": 2,
+        "payload": "monotonic_authority_floor_u64_be",
+        "meaning": "read_started"
+      },
+      {
+        "kind": 3,
+        "payload": "complete_raw_joint_sample",
+        "meaning": "accepted_sample"
+      },
+      {
+        "kind": 4,
+        "payload": "monotonic_authority_floor_u64_be",
+        "meaning": "local_monitor_cancel"
+      },
+      {
+        "kind": 5,
+        "payload": "complete_raw_joint_sample",
+        "meaning": "readiness_without_positive_stability_credit"
+      }
     ],
     "legacy_furniture_monitor_formats_changed": false,
     "legacy_joint_room_frame_encodings_changed": false,
     "readiness_completed_acquisition_charge": 1,
     "readiness_positive_stability_credit": false,
-    "pure_readiness_probe_acquisition_charge": 0
+    "pure_readiness_probe_acquisition_charge": 0,
+    "access_generation": "nested_versioned_original_batch_binds_entrance_without_changing_outer_envelopes"
   },
   "native_acquisition": {
     "authority": "current_fortress_scoped_Query_and_operator_read_permission",
-    "entry_points": ["acquire_trusted", "acquire_trusted_with_floor"],
+    "entry_points": [
+      "acquire_trusted",
+      "acquire_trusted_with_floor"
+    ],
     "result": "Capture_with_complete_room_condition_Sample_fields",
     "fixed_bindings": [
-      {"plugin": "dfmcp_build_v1_19", "method": "Handshake"},
-      {"plugin": "dfmcp_build_v1_19", "method": "QueryPlacement"},
-      {"plugin": "dfmcp_operations_v1_4", "method": "Handshake"},
-      {"plugin": "dfmcp_operations_v1_4", "method": "ReadObservation"},
-      {"plugin": "dfmcp_map_v1_5", "method": "Handshake"},
-      {"plugin": "dfmcp_map_v1_5", "method": "ReadObservation"}
+      {
+        "plugin": "dfmcp_build_v1_19",
+        "method": "Handshake"
+      },
+      {
+        "plugin": "dfmcp_build_v1_19",
+        "method": "QueryPlacement"
+      },
+      {
+        "plugin": "dfmcp_operations_v1_4",
+        "method": "Handshake"
+      },
+      {
+        "plugin": "dfmcp_operations_v1_4",
+        "method": "ReadObservation"
+      },
+      {
+        "plugin": "dfmcp_map_v1_5",
+        "method": "Handshake"
+      },
+      {
+        "plugin": "dfmcp_map_v1_5",
+        "method": "ReadObservation"
+      }
     ],
     "sequence_after_handshakes": [
       "all_original_receipts",
@@ -78,9 +130,27 @@
     "native_protocol_changed": false
   },
   "conditions": {
-    "floor": ["visible", "shape_floor", "zero_liquid", "no_magma", "no_dig_designation"],
-    "wall": ["visible", "shape_wall", "zero_liquid", "no_magma", "no_dig_designation", "no_building_occupancy", "no_unit_occupancy"],
-    "furnishing_target": ["required_floor_condition", "nonzero_building_occupancy", "complete_original_receipt_linked_construction_condition"],
+    "floor": [
+      "visible",
+      "shape_floor",
+      "zero_liquid",
+      "no_magma",
+      "no_dig_designation"
+    ],
+    "wall": [
+      "visible",
+      "shape_wall",
+      "zero_liquid",
+      "no_magma",
+      "no_dig_designation",
+      "no_building_occupancy",
+      "no_unit_occupancy"
+    ],
+    "furnishing_target": [
+      "required_floor_condition",
+      "nonzero_building_occupancy",
+      "complete_original_receipt_linked_construction_condition"
+    ],
     "unselected_cells": "no_terrain_condition_but_included_in_continuity_digest",
     "hidden_or_unallocated": "unknown_clears_unfinished_shared_streak",
     "known_terrain_mismatch": "unmet_clears_unfinished_shared_streak",
@@ -91,12 +161,35 @@
     "positive_credit": "one_shared_streak_for_every_original_condition_at_advancing_ticks",
     "same_tick_changed_whole_sample": "reset_without_positive_credit",
     "reopen_gap_interruption": "withdraw_unfinished_stability",
-    "terminal_phases": ["satisfied", "failed", "invalidated", "expired", "cancelled"]
+    "terminal_phases": [
+      "satisfied",
+      "failed",
+      "invalidated",
+      "expired",
+      "cancelled"
+    ],
+    "optional_original_access": {
+      "required_when": "original_room_intent_has_entrance",
+      "entrance": "declared_non_target_floor",
+      "terrain_gate": "all_original_floors_and_walls_matched",
+      "model": "same_level_cardinal_observed_declared_floors_with_all_original_targets_removed",
+      "walkability": "nonzero_observed_walkability_and_no_unit_or_building_occupancy",
+      "terminal_condition": "every_original_slot_has_a_reachable_adjacent_floor",
+      "approach_order": "lexical_slot_name",
+      "approach_tie_break": "minimum_steps_then_lowest_x_fastest_tile_index",
+      "unestablished": "room_access_unestablished_clears_unfinished_shared_streak",
+      "unknown_terrain": "room_terrain_unknown_clears_unfinished_shared_streak",
+      "readiness": "same_condition_without_positive_credit_and_with_complete_access_diagnostics",
+      "legacy_intent": "no_access_requirement_added"
+    }
   },
   "durability": {
     "owner": "store::MonitorStore<EffectJournalStorage>",
     "private_opener": "store::open_private_monitor",
-    "creation_modes": ["Control", "Recover"],
+    "creation_modes": [
+      "Control",
+      "Recover"
+    ],
     "offline_appends": false,
     "write_ahead_read_intent": true,
     "full_semantic_replay": true,
@@ -106,7 +199,10 @@
     "reopen_restores_read_permission": false,
     "cancel_requires_original_files": false,
     "cancel_scope": "local_monitor_only",
-    "recovery_pin": ["monitor_id", "acknowledged_head"],
+    "recovery_pin": [
+      "monitor_id",
+      "acknowledged_head"
+    ],
     "initial_pin_api": "store::initial_recovery",
     "ancestry_verification": "verify_recovery_accepts_complete_replayed_descendants_only",
     "writable_reopen_resynchronizes_surviving_frames": true,
@@ -128,7 +224,10 @@
     "capture_levels": 1,
     "capture_cells": 4096,
     "capture_axis": 128,
-    "targets": [1, 32],
+    "targets": [
+      1,
+      32
+    ],
     "retained_map_payload_bytes": 82944,
     "operations_capture_bytes": 16777216,
     "joint_sample_bytes": 17341568,
@@ -146,9 +245,14 @@
     "semantic_work_per_operation": 20000000,
     "store_work_bytes": 2147483648,
     "operation_reserve_formula": "5*retained_bytes + (sample ? 12*MAX_SAMPLE : 0) + 16384",
-    "timeout_ms": [1, 60000],
+    "timeout_ms": [
+      1,
+      60000
+    ],
     "host_original_source_and_output_reservations_separate": true,
-    "cooperative_not_hard_realtime": true
+    "cooperative_not_hard_realtime": true,
+    "access_approaches": 32,
+    "access_work": "charged_to_same_20000000_unit_semantic_counter"
   },
   "claims": {
     "historical_joint_sampled_condition_only": true,
@@ -164,15 +268,20 @@
     "game_time_advanced": false,
     "native_game_qualified": false,
     "production_admitted": false,
-    "public_joint_monitor_routes_in_this_checkpoint": true
+    "public_joint_monitor_routes_in_this_checkpoint": true,
+    "observed_declared_floor_approaches_when_required": true
   },
   "tests": [
     "crates/dfmcp-adapter/src/room_condition/tests.rs",
     "crates/dfmcp-adapter/src/construction_plan/rpc/room_tests.rs",
-    "crates/dfmcp-adapter/src/construction_plan/tests.rs"
+    "crates/dfmcp-adapter/src/construction_plan/tests.rs",
+    "crates/dfmcp-adapter/src/room_condition/access_tests.rs",
+    "crates/dfmcp-adapter/src/room_intent/tests.rs",
+    "crates/dfmcp-adapter/src/room_preflight_tests.rs"
   ],
   "executed_evidence_reference": "IMPLEMENTATION_STATUS.md",
   "public_mcp_contract": "architecture/build_placement_mcp.json",
   "public_mcp_guide": "docs/ROOM_COMPLETION_MCP.md",
-  "finite_room_clock_contract": "architecture/room_clock_rust.json"
+  "finite_room_clock_contract": "architecture/room_clock_rust.json",
+  "access_policy": "complete-original-room-furnishings-and-access/2"
 }

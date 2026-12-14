@@ -1,7 +1,8 @@
 # Joint original-room conditions in Rust
 
 `dfmcp_adapter::room_condition` monitors the complete declared room terrain and
-every original furnishing together. One accepted sample must establish all
+every original furnishing together, plus observed floor access when the original
+intent declares an entrance. One accepted sample must establish all
 conditions before it can advance their single shared stability streak. Historical
 placement registration or completed furniture alone cannot establish this result.
 
@@ -20,8 +21,15 @@ a required floor. Unselected cells impose no terrain requirement. This narrow
 Rust format is independent of Python `RoomPlan`: it neither compiles a layout
 nor imports that format's circulation, access or routing claims.
 
-The room-backed `DFMFBD03` batch retains the unchanged allocation handoff and
-canonical terrain. After every original step has a resolved `Placed` receipt,
+`RoomIntent::new` preserves the exact `DFMRIN01` intention and `DFMFBD03`
+batch generation. `RoomIntent::with_entrance` uses `DFMRIN02` and
+`DFMFBD04` to retain one required, non-target floor as the entrance. Its
+coordinates participate in the intention, batch, placement keys and monitor
+identity. Removing or replacing the entrance cannot reopen the same original
+goal. Older readers reject the new nested generation rather than ignore access.
+
+The room-backed batch retains the unchanged allocation handoff and canonical
+terrain, plus the entrance for an access-bearing intention. After every original step has a resolved `Placed` receipt,
 `construction_plan::origin::Origin` retains the complete batch, all receipts and
 the original parent/placement file and directory identities. `MonitorDefinition`
 adds the fixed receipt goal and timing policy. `room_condition::Definition::new`
@@ -76,9 +84,26 @@ rows. Hidden or unallocated required cells remain unknown. Known shape, liquid,
 designation or occupancy defects remain unmet conditions. Both clear unfinished
 stability; they never become a successful subset or global absence claim.
 
-The shared construction reducer evaluates furniture and terrain before awarding
-any positive sample. Alternating successful room and furniture observations cannot
-combine. Repeated ticks earn no credit. A changed complete joint sample at the same
+An access-bearing goal also removes every original furniture target from the
+observed declared-floor graph and runs the same bounded flood as spatial
+preflight. Movement is same-level cardinal through visible, dry, undesignated
+floor cells with nonzero walkability and no observed unit or building occupancy.
+Every original slot requires a reachable adjacent floor. Minimum distance wins,
+then the lowest x-fastest tile index; results remain in lexical slot order.
+The entrance itself may be a zero-step approach. Undeclared padding cannot
+supply a shortcut, and completed targets cannot become transit cells.
+
+`Progress::access` contains the complete approach assessment after each accepted
+sample. Before a sample it is absent; absence never establishes access.
+`terrain_not_matched`, `entrance_excluded` and `disconnected` cannot earn
+joint completion credit. A known blocked approach yields
+`room_access_unestablished` and withdraws unfinished stability even when every
+furnishing and terrain condition is met. Unknown terrain retains its separate
+unknown reason. The route graph is an observed model, not the game's pathfinder.
+
+The shared construction reducer evaluates furniture, terrain and any original
+access requirement before awarding any positive sample. Alternating successful room and furniture observations cannot
+combine, nor can successful access at another tick. Repeated ticks earn no credit. A changed complete joint sample at the same
 tick, excessive gap, interruption or reopen resets unfinished stability. Even a
 change in unselected map padding affects this continuity digest. Unpaused evidence
 cannot earn positive credit; the native reader refuses it before publication.
@@ -146,7 +171,9 @@ at most 332 RPC calls, 22 MiB wire bytes, 2 MiB notifications and 60 seconds.
 
 The journal retains at most 128 MiB and 1,030 frames; the original goal permits
 at most 512 completed samples. Replay shares 20,000,000 semantic work units and
-one shrinking wall/byte allowance. `operation_reserve` accounts for monitor work;
+one shrinking wall/byte allowance. Access projection, flood and approach selection
+debit that same semantic counter; source admission does not create a new allowance.
+Authority, cancellation and wall-deadline checks cover the floor scan and flood. `operation_reserve` accounts for monitor work;
 native acquisition, source guards and output use separate prepaid portions of the
 same host request. Store work is capped at 2 GiB; this is accounting, not eager
 allocation. Synchronous work has cooperative bounds, not hard real-time preemption.
@@ -157,8 +184,11 @@ ancestry and real private-file recovery. Exact executed commands and counts belo
 to [implementation status](../IMPLEMENTATION_STATUS.md). No native SDK/live fortress,
 full-workspace qualification or production admission follows from these tests.
 Historical sampled satisfaction proves neither a current usable room nor native
-room assignment, circulation, pathfinding, structural safety, continuous wall
-preservation, causality or discharge of any original placement effect.
+room assignment, native circulation/pathfinding, structural safety, continuous
+wall preservation, causality or discharge of any original placement effect.
+For a v2 goal it additionally proves the declared observed-floor approaches at
+the retained sample ticks. It makes no claim about uncaptured routes or future
+access after those observations.
 
 ## Durable readiness for separately reviewed room clocks
 

@@ -11,7 +11,7 @@ use dfmcp_core::{
     Capability, DfmcpError, Digest32, ErrorCode, GameTick, OperationContext, Result, RiskTier,
 };
 
-use super::{Definition, Progress, Sample, SourceIdentity, TerrainAssessment};
+use super::{Definition, Progress, RoomAccess, Sample, SourceIdentity, TerrainAssessment};
 use crate::bounded_run::RunPlan;
 use crate::bounded_run::journal::{RunBinding, RunJournal, RunMode};
 use crate::bounded_run::rpc::RunSource;
@@ -78,6 +78,7 @@ pub(crate) struct Assessment {
     pub complete_count: u32,
     pub withdraws_stability: bool,
     pub terrain: TerrainAssessment,
+    pub access: Option<RoomAccess>,
 }
 
 pub(crate) fn assess(
@@ -150,6 +151,7 @@ pub(crate) fn assess(
         complete_count,
         withdraws_stability: progress.streak > 0 && checked.streak < progress.streak,
         terrain: checked.terrain,
+        access: checked.access,
     })
 }
 

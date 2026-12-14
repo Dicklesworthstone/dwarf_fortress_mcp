@@ -31,6 +31,7 @@ pub const MAX_SAMPLE: usize = construction::MAX_SAMPLE + 2 * MAX_MAP_CAPTURE + 1
 pub const MAX_DEFINITION_SIZE: usize = construction::origin::MAX_DEFINITION_SIZE + 12;
 pub const MAX_DEFICITS: usize = 64;
 pub const POLICY: &str = "complete-original-room-and-furnishings/1";
+pub const ACCESS_POLICY: &str = "complete-original-room-furnishings-and-access/2";
 
 fn invalid(message: &str) -> DfmcpError {
     DfmcpError::new(ErrorCode::AdapterRejected, message)
@@ -96,6 +97,13 @@ impl Definition {
     }
     pub fn room(&self) -> &RoomIntent {
         &self.room
+    }
+    pub fn policy(&self) -> &'static str {
+        if self.room.entrance().is_some() {
+            ACCESS_POLICY
+        } else {
+            POLICY
+        }
     }
     pub fn id(&self) -> Digest32 {
         self.id
@@ -245,6 +253,9 @@ pub struct Progress {
     pub definition_id: Digest32,
     pub construction: construction::Progress,
     pub terrain: TerrainAssessment,
+    /// Complete observed-model access at the latest accepted joint sample.
+    /// None means no retained entrance or no accepted sample, never success.
+    pub access: Option<RoomAccess>,
     pub source: Option<SourceIdentity>,
     /// Monotonic authority floor, including a later invalidating observation.
     pub observed_tick_floor: u64,
@@ -269,6 +280,7 @@ impl Progress {
             definition_id: definition.id(),
             construction: construction::Progress::new(definition.goal()),
             terrain: TerrainAssessment::default(),
+            access: None,
             source: None,
             observed_tick_floor: floor,
         }
@@ -482,7 +494,14 @@ fn advance_for_purpose(
     } else {
         None
     };
-    let mut terrain = assess_terrain(definition.room().terrain(), &before.map, &mut || Ok(()))?;
+    let mut checkpoint = || {
+        current.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
+        if start.elapsed().as_millis() >= u128::from(current.budget.max_wall_millis) {
+            return Err(bounded());
+        }
+        Ok(())
+    };
+    let mut terrain = assess_terrain(definition.room().terrain(), &before.map, &mut checkpoint)?;
     for record in definition.goal().records() {
         let position = record
             .insertion()
@@ -503,12 +522,35 @@ fn advance_for_purpose(
             });
         }
     }
+    let access = definition
+        .room()
+        .entrance()
+        .map(|entrance| {
+            preflight::assess_access(
+                definition.room(),
+                &before.map,
+                entrance,
+                terrain.terrain_met(),
+                construction::MAX_WORK.checked_sub(*used).ok_or_else(bounded)?,
+                &mut checkpoint,
+            )
+        })
+        .transpose()?;
+    *used = used
+        .checked_add(access.as_ref().map_or(0, |assessment| assessment.work_units))
+        .ok_or_else(bounded)?;
+    checkpoint()?;
     let unmet = if !before.paused || !observed.jobs.paused {
         Some("room_capture_unpaused")
     } else if terrain.unknown() {
         Some("room_terrain_unknown")
     } else if !terrain.condition_met() {
         Some("room_terrain_not_met")
+    } else if access
+        .as_ref()
+        .is_some_and(|assessment| !assessment.established())
+    {
+        Some("room_access_unestablished")
     } else {
         None
     };
@@ -536,12 +578,17 @@ fn advance_for_purpose(
         },
     )?;
     if construction.phase == "satisfied" {
-        construction.reason = "joint_original_room_sampled_condition";
+        construction.reason = if definition.room().entrance().is_some() {
+            "joint_original_room_and_access_sampled_condition"
+        } else {
+            "joint_original_room_sampled_condition"
+        };
     }
     Ok(Progress {
         definition_id: definition.id(),
         construction,
         terrain,
+        access,
         source: Some(source),
         observed_tick_floor: state.observed_tick_floor.max(tick),
     })
