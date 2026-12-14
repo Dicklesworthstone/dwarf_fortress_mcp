@@ -374,3 +374,6 @@ fn maximum_private_room_count_is_complete_or_wholly_refused_at_the_response_boun
     }
     Ok(())
 }
+
+#[path = "spatial_room_site_tests.rs"]
+mod room_site_tests;

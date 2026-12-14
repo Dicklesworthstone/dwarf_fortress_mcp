@@ -469,7 +469,10 @@ private walls, furnishings and an entrance, then qualifies exact item deliveries
 and finished access against one current observation. Successful results export
 the existing exact plan and durable version 2 room request. No excavation or
 room assignment is implied. See [recipe requests](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#compile-a-complete-room-recipe)
-and [geometry](docs/NATIVE_ROOM_LAYOUT.md).
+and [geometry](docs/NATIVE_ROOM_LAYOUT.md). Optional `origin_grid` searches up to
+16 nearby origins for the first complete observed handoff, retaining all attempt
+outcomes under one total allowance. The selected site and exact items stay
+fixed through the existing native workflow. See [bounded site selection](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#select-the-first-established-site-in-a-bounded-origin-grid).
 
 ### Durable whole-room readiness
 

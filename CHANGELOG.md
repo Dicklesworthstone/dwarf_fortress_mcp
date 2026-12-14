@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — Find the first complete observed room site
+
+Add an optional bounded origin grid to room recipes. Try up to 16 sites under
+one work and wall allowance, preserve each attempted outcome, and return the
+first complete exact furnishing/room handoff. Validate the whole translated
+domain before publication, retain unknowns and propagate hard errors. Freeze
+the selected site through native review and recovery. Add seven actual-query
+regression functions and schema coverage; execution limitations are recorded in
+[implementation status](IMPLEMENTATION_STATUS.md). See
+[the site-selection guide](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#select-the-first-established-site-in-a-bounded-origin-grid).
+
+
 ## Unreleased — Build complete room recipes through spatial MCP
 
 Let agents request bedrooms, offices, dormitories and dining pairs without

@@ -141,6 +141,75 @@ Recipe compilation, source admission, delivery analysis and access preflight
 share the one work ceiling and original deadline. The complete expanded result
 must fit the remaining response allowance.
 
+## Select the first established site in a bounded origin grid
+
+Add `origin_grid` inside `room_layout` to try nearby recipe origins. For example:
+
+```json
+{
+  "schema": "dfmcp.query/1",
+  "query": {
+    "kind": "furniture_route_allocation",
+    "world_folder": "region1",
+    "site": 2,
+    "sequence_deliveries": true,
+    "room_layout": {
+      "origin": [12, 12, 0],
+      "origin_grid": [2, 2],
+      "template": {"kind": "dormitory", "bed_count": 4, "columns": 2}
+    }
+  }
+}
+```
+
+Both extents must be positive integers and their product must be at most 16.
+The example evaluates origins `[12,12,0]`, `[13,12,0]`, `[12,13,0]`,
+`[13,13,0]`, stopping at the first complete handoff established by the selected
+delivery mode. Each candidate runs the complete recipe compiler, source
+admission, exact item allocation, delivery sequencing or optimization, terrain
+check and retained-access preflight. Delivery optimization applies within each
+candidate; site selection does not minimize cost across origins.
+
+The entire translated geometry domain must fit the real map dimensions and
+native coordinate bounds, even when its first origin could qualify. A missing
+or hidden captured cell inside those dimensions remains unknown. An unknown,
+mismatched, short-of-inventory or otherwise unestablished candidate remains
+visible in the attempt report; none is treated as proof that native placement
+is impossible. Authority, cancellation, stale-anchor, budget and invariant
+errors stop the call rather than being swallowed as site rejections.
+
+All candidates use the same immutable capture and original deadline. The
+query's `maximum_work` is a single total allowance, including the prepaid
+candidate enumeration and every attempted compilation, allocation and
+preflight. The complete combined response must fit the output allowance;
+neither a partial search report nor a partial room is returned.
+
+`site_search` describes the bounded search:
+
+| Field | Meaning |
+| --- | --- |
+| `policy` | `first-established-complete-room-x-fastest/1` |
+| `origin`, `origin_grid`, `candidate_count` | Original finite domain |
+| `candidates_tested`, `entire_domain_evaluated` | Exact extent of the completed search |
+| `status`, `selected_origin` | `selected` with the accepted origin, or `unestablished` with null |
+| `attempts` | Each evaluated origin's ordinary status, terrain status, analysis and room identities, charged work and complete-handoff availability |
+| `maximum_work`, `work_units` | Original total allowance and cumulative work |
+| `native_site_impossibility_proven` | Always false |
+| `selected_site_frozen_in_handoff` | True only when a complete handoff was selected |
+| `recovery_reruns_search` | Always false |
+
+A selected result preserves the exact `plan`, `room_request`, constraints and
+dependencies from that candidate. The top-level analysis digest additionally
+commits the search domain and attempt outcomes. Subsequent native review and
+recovery use the frozen handoff; they do not pick another site or item set.
+
+If the whole domain finishes without a handoff, top-level status is
+`room_site_unestablished`, and `plan`, `plan_digest` and `room_request` remain
+null. Top-level geometry and delivery diagnostics describe the last evaluated
+origin; the attempt list preserves the earlier outcomes. This result says
+only that the finite search did not establish a complete handoff under the
+requested mode and limits.
+
 ## Account for earlier placements
 
 Add this boolean to the query object to request delivery sequencing:

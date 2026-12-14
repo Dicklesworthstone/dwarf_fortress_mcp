@@ -237,7 +237,12 @@ office clusters, dormitories and dining pairs compile to complete bounded room
 goals with all furnishings, floors, private walls and a retained entrance.
 Sequencing is required. Compilation, observed delivery and whole-room preflight
 share one allowance; only a complete qualified result exports the exact plan
-and version 2 room request. See [room recipe lowering](docs/NATIVE_ROOM_LAYOUT.md).
+and version 2 room request. Optional `room_layout.origin_grid` searches up to
+16 candidate origins in x-fastest order under the same total work allowance and
+deadline. It freezes the first complete established handoff and retains each
+attempt's outcome; a finished no-hit domain returns `room_site_unestablished`
+without an impossibility claim. See [room recipe lowering](docs/NATIVE_ROOM_LAYOUT.md)
+and [bounded site selection](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#select-the-first-established-site-in-a-bounded-origin-grid).
 
 The current spatial `furniture_route_allocation` query supports opt-in joint
 item/order optimization with `sequence_deliveries=true` and

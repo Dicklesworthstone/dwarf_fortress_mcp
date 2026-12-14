@@ -15,6 +15,8 @@ use std::time::Instant;
 mod optimal;
 #[path = "spatial_room_layout.rs"]
 mod layout;
+#[path = "spatial_room_site.rs"]
+mod site;
 #[path = "spatial_furniture_room.rs"]
 mod room;
 #[path = "spatial_furniture_sequence.rs"]
@@ -278,6 +280,21 @@ pub(super) fn execute<S: SpatialStateView + OperationsStateView + ?Sized>(
 /// Admission reads the complete source under its original negotiated allowance.
 /// Presentation has a separate, smaller allowance after Agent Turn/watch reserves.
 pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateView + ?Sized>(
+    state: &S,
+    context: &OperationContext,
+    input: &Value,
+    maximum_output_bytes: u64,
+) -> Result<Value> {
+    let started = Instant::now();
+    check(context, started)?;
+    validate_shape(input)?;
+    if input["query"]["room_layout"].get("origin_grid").is_some() {
+        return site::execute(state, context, input, maximum_output_bytes, started);
+    }
+    execute_single(state, context, input, maximum_output_bytes)
+}
+
+fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
     state: &S,
     context: &OperationContext,
     input: &Value,

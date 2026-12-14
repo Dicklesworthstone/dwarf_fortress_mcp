@@ -1,5 +1,38 @@
 # Implementation Status
 
+## Unreleased — Select a complete observed room site
+
+Optional room_layout.origin_grid now evaluates at most 16 nearby origins in
+x-fastest order and returns the first established complete recipe/delivery/
+terrain/access handoff. Every attempt uses the same immutable capture and one
+shared work ceiling and original deadline. The complete translated geometry
+domain must fit world/native bounds before any early winner is returned.
+Candidate shortages, terrain mismatches and unknowns remain distinct; authority,
+cancellation, stale-source and budget errors propagate. Exhausting the finite
+domain returns room_site_unestablished without claiming native infeasibility.
+The selected exact geometry, constraints, items and dependencies stay fixed in
+the ordinary room handoff. Recovery never reruns site selection. See
+[bounded site selection](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#select-the-first-established-site-in-a-bounded-origin-grid)
+(df-native-room-recipes-h3n).
+
+Seven additional actual-query regression functions cover x-fastest selection,
+unknown earlier candidates, complete no-hit domains, cumulative exact work,
+whole-response limits, full translated world bounds, singleton artifact parity
+and authority/source/cancellation failures. The session now contributes 22 new
+adapter/MCP regression functions, including 592 adapter recipe shapes.
+The final staged schema passed 21,210 hosted JavaScript structural-model cases,
+including 1,164 site cases, all 50 allowed and 206 disallowed positive grid pairs
+in 1..16 x 1..16 across all four recipes, and 9,748 legacy comparisons.
+This model is not a full JSON Schema validator.
+
+Final source and test blobs were independently reviewed and verified through
+GitHub after the executor became unavailable. Final reconstructed Rust remains
+unformatted, uncompiled and unexecuted; none of the 22 new tests has a passing
+execution claim. Earlier core/world/intent checks and the unsuccessful adapter/
+MCP compilation attempts are recorded below. Full workspace and native/live
+qualification remain open, and production admission is unchanged.
+
+
 ## Unreleased — Compile complete room recipes through spatial MCP
 
 The existing furniture_route_allocation query now accepts a closed room_layout
