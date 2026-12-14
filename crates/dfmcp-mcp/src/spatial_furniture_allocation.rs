@@ -13,6 +13,8 @@ use std::time::Instant;
 
 #[path = "spatial_furniture_optimal.rs"]
 mod optimal;
+#[path = "spatial_room_layout.rs"]
+mod layout;
 #[path = "spatial_furniture_room.rs"]
 mod room;
 #[path = "spatial_furniture_sequence.rs"]
@@ -45,7 +47,7 @@ enum Query {
     FurnitureRouteAllocation {
         world_folder: String,
         site: u32,
-        slots: Vec<Slot>,
+        slots: Option<Vec<Slot>>,
         #[serde(default)]
         excluded_items: Vec<u32>,
         max_route_steps: Option<u32>,
@@ -59,6 +61,7 @@ enum Query {
         delivery_search_nodes: Option<u32>,
         room_terrain: Option<room::Input>,
         room_entrance: Option<[u32; 3]>,
+        room_layout: Option<layout::Input>,
     },
 }
 
@@ -310,7 +313,25 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
         delivery_search_nodes,
         room_terrain,
         room_entrance,
+        room_layout,
     } = envelope.query;
+    let raw_query = &input["query"];
+    if let Some(raw) = raw_query.get("room_layout") {
+        if !raw.is_object()
+            || !raw["template"].is_object()
+            || room_layout.is_none()
+            || !sequence_deliveries
+            || ["slots", "room_terrain", "room_entrance"]
+                .iter()
+                .any(|name| raw_query.get(*name).is_some())
+        {
+            return Err(invalid(
+                "room_layout requires sequencing and replaces slots, room_terrain and room_entrance",
+            ));
+        }
+    } else if slots.is_none() {
+        return Err(invalid("route furniture requires slots or a complete room_layout"));
+    }
     if let Some(raw) = input["query"].get("room_terrain")
         && (!raw.is_object() || !raw["region"].is_object())
     {
@@ -323,7 +344,7 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
             "room_entrance requires coordinates and room_terrain",
         ));
     }
-    let terrain = room_terrain
+    let mut terrain = room_terrain
         .map(|value| value.normalize(room_entrance))
         .transpose()?;
     let explicit_search_nodes = input["query"].get("delivery_search_nodes").is_some();
@@ -340,13 +361,38 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
         return Err(invalid("delivery search nodes must be in 1..4096"));
     }
     let maximum_work = maximum_work.unwrap_or(route::MAX_WORK);
+    if maximum_work == 0 || maximum_work > route::MAX_WORK {
+        return Err(budget("invalid complete room and delivery work allowance"));
+    }
+    let mut layout_evidence = None;
+    let mut layout_work = 0;
+    let requested = if let Some(input) = room_layout {
+        let compiled = input.compile(
+            &world_folder,
+            site,
+            excluded_items,
+            maximum_work,
+            &mut || check(context, started),
+        )?;
+        terrain = Some(compiled.terrain);
+        layout_work = compiled.work_units;
+        layout_evidence = Some(compiled.evidence);
+        compiled.request
+    } else {
+        furniture::Request {
+            slots: slots
+                .ok_or_else(|| invalid("route furniture slots are missing"))?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            excluded_items,
+        }
+    };
     let options = route::Options {
         max_route_steps: max_route_steps.unwrap_or(route::MAX_ROUTE_STEPS),
-        maximum_work,
-    };
-    let requested = furniture::Request {
-        slots: slots.into_iter().map(Into::into).collect(),
-        excluded_items,
+        maximum_work: maximum_work.checked_sub(layout_work)
+            .filter(|remaining| *remaining > 0)
+            .ok_or_else(|| budget("no work remains after complete room layout compilation"))?,
     };
     let elapsed = started.elapsed().as_millis();
     if elapsed >= u128::from(context.budget.max_wall_millis) {
@@ -612,6 +658,10 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
         )?;
     }
     if let Some(terrain) = terrain {
+        let used = payload["work_units"].as_u64()
+            .ok_or_else(|| invariant("route furniture work accounting is absent"))?;
+        payload["work_units"] = json!(used.checked_add(layout_work)
+            .ok_or_else(|| budget("complete room work accounting overflow"))?);
         room::apply(
             &mut payload,
             state,
@@ -621,6 +671,9 @@ pub(super) fn execute_with_output_budget<S: SpatialStateView + OperationsStateVi
             maximum_work,
             &mut || check(context, started),
         )?;
+    }
+    if let Some(evidence) = layout_evidence {
+        layout::apply(&mut payload, evidence)?;
     }
     let maximum_bytes = maximum_output_bytes
         .min(context.budget.max_bytes)

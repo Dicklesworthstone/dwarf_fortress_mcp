@@ -32,6 +32,15 @@ pub(super) struct Layout {
     entrance: Option<[u32; 3]>,
 }
 
+impl Layout {
+    pub(super) fn from_intent(intent: &RoomIntent) -> Self {
+        Self {
+            requirements: intent.terrain().clone(),
+            entrance: intent.entrance(),
+        }
+    }
+}
+
 impl Input {
     pub(super) fn normalize(self, entrance: Option<[u32; 3]>) -> Result<Layout> {
         let requirements = TerrainRequirements::new(

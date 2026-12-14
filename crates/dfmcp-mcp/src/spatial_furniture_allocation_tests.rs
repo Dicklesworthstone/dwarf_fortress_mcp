@@ -695,6 +695,9 @@ fn route_query_schema_is_additive_closed_and_nonpaginated() -> Result<()> {
 #[path = "spatial_furniture_room_tests.rs"]
 mod room_tests;
 
+#[path = "spatial_room_layout_tests.rs"]
+mod room_layout_tests;
+
 #[path = "spatial_furniture_sequence_tests.rs"]
 mod sequence;
 

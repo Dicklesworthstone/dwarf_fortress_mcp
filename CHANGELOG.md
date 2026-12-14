@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Build complete room recipes through spatial MCP
+
+Let agents request bedrooms, offices, dormitories and dining pairs without
+enumerating their slots or terrain. Return a complete source-qualified exact
+delivery plan and original access-bearing room request only when all checks
+pass. Preserve manual query behavior and charge the full recipe workflow to
+one allowance. Add eight actual-query regression functions and closed schema
+coverage. See [the query guide](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md).
+
+
 ## Unreleased — Compile native room recipes
 
 Add bounded bedroom, office, dormitory and dining recipe lowering into the

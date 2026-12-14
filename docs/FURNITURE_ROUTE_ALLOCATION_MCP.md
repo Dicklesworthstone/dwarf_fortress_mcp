@@ -74,6 +74,73 @@ stairs and return to the target's level. Cross-level item endpoints are not
 accepted by this query. A zero route limit allows only an item already at its
 target.
 
+## Compile a complete room recipe
+
+Instead of enumerating slots and terrain cells, supply `room_layout` and enable
+delivery sequencing. This example proposes four private sleeping rooms with
+one bed each, preserving their corridors, doorways, walls and generated entrance.
+
+```json
+{
+  "schema": "dfmcp.query/1",
+  "query": {
+    "kind": "furniture_route_allocation",
+    "world_folder": "region1",
+    "site": 2,
+    "sequence_deliveries": true,
+    "room_layout": {
+      "origin": [12, 12, 0],
+      "template": {
+        "kind": "bedroom_cluster",
+        "rooms": 4,
+        "room_size": [3, 3]
+      }
+    }
+  }
+}
+```
+
+The closed template variants are:
+
+| Template kind | Required fields | Complete objective |
+| --- | --- | --- |
+| `bedroom_cluster` | `rooms` in 1..24; `room_size` with two dimensions at least 2 | One bed per private interior, full walls except the south doorway, connected corridors and entrance |
+| `office_cluster` | The same cluster bounds | One chair per private interior with the same enclosure and approach requirements |
+| `dormitory` | `bed_count` in 1..16; `columns` in 1..8 | All shared floor cells, beds and open approach aisles |
+| `dining_pairs` | `table_count` in 1..8; `columns` in 1..4 | Every table and chair, shared floors and connecting aisles |
+
+The origin is the first interior's northwest cell. Private layouts extend west
+and north for walls and entrance. Their complete hull must fit a single level,
+4,096 cells, 128 cells per axis and native coordinates. Every intended remaining
+floor and furnishing approach must connect after all targets are removed.
+Shared templates impose no enclosing-wall requirement. See
+[the geometry contract](NATIVE_ROOM_LAYOUT.md) for the exact patterns and limits.
+
+Optional `material`, `subtype` and `max_distance` inside `room_layout` apply to
+every generated slot. The query's `excluded_items` also applies. They remain
+hard selection constraints in the final original room. Use manual slots when
+different furnishings need different constraints. A recipe cannot be combined
+with `slots`, `room_terrain` or `room_entrance`; its complete geometry owns those
+fields. It requires `sequence_deliveries=true`. Joint delivery optimization and
+strict-optimality options remain available with their existing semantics.
+
+A successful result returns the usual exact `plan` and
+`dfmcp.room-construction-request/2` in `room_request`. The request preserves
+every generated requirement and the effective sequenced dependencies. Import
+both into the existing furniture host; reopening never regenerates or replaces
+this original geometry. `room_layout` in the result records normalized recipe,
+bounds, counts, original room/request digests and compilation work. The final
+analysis identity also binds the observed room and delivery assessments.
+
+Compilation is declared geometry, not an observation or an excavation plan.
+All required terrain must match the current captured map before a handoff is
+available. Missing inventory, unobserved or incorrect terrain, disconnected
+access and incomplete strict optimization keep their existing distinct outcomes;
+none exports a smaller room. No digging, room assignment or game effect occurs.
+Recipe compilation, source admission, delivery analysis and access preflight
+share the one work ceiling and original deadline. The complete expanded result
+must fit the remaining response allowance.
+
 ## Account for earlier placements
 
 Add this boolean to the query object to request delivery sequencing:

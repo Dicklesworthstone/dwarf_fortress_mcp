@@ -1,5 +1,31 @@
 # Implementation Status
 
+## Unreleased — Compile complete room recipes through spatial MCP
+
+The existing furniture_route_allocation query now accepts a closed room_layout
+in place of manual slots, terrain and entrance. Bedroom/office clusters,
+dormitories and dining pairs lower through the adapter compiler, retain hard
+constraints, and require complete delivery sequencing. Source admission,
+compilation, allocation/optimization and whole-room access preflight share one
+work allowance and deadline. Successful queries export the existing exact
+furniture plan with the effective version 2 room request; shortages and
+unestablished requirements export neither. Runtime discovery and schemas
+advertise the mode. See [recipe requests](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#compile-a-complete-room-recipe).
+
+Eight actual-query regression functions cover every recipe, explicit-layout
+parity, exact artifact codecs, constraints, malformed mixed modes, source and
+authority limits, complete response bounds and the 24-room case. They remain
+unexecuted: the exact serde_derive prerequisite was killed before MCP typing,
+and the execution host went offline. Final source was reconstructed from the
+successful writes, independently reviewed and verified through GitHub.
+A hosted JavaScript structural model passed 20,046 cases against the actual
+schema and common slot definition, including 9,748 legacy comparisons against
+the predecessor. This is structural-model evidence, not execution of Rust or a
+full JSON Schema validator. Final Rust formatting, workspace qualification,
+native/live qualification and admission remain unestablished
+(df-native-room-recipes-h3n).
+
+
 ## Unreleased — Lower complete native room recipes
 
 The Rust adapter now lowers bedroom clusters, office clusters, dormitories and

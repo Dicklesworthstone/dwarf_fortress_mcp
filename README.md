@@ -461,6 +461,16 @@ receipts and distinguish fresh results from historical achievement. See the
 monitor-only recovery can inspect or stop intact progress history even after
 the original native journal or blueprint parent becomes unavailable.
 
+### Complete native room recipes
+
+The spatial furniture query can compile bedroom clusters, office clusters,
+dormitories and dining pairs into complete room goals. It derives corridors,
+private walls, furnishings and an entrance, then qualifies exact item deliveries
+and finished access against one current observation. Successful results export
+the existing exact plan and durable version 2 room request. No excavation or
+room assignment is implied. See [recipe requests](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#compile-a-complete-room-recipe)
+and [geometry](docs/NATIVE_ROOM_LAYOUT.md).
+
 ### Durable whole-room readiness
 
 The development room workflow can monitor every original floor, required wall

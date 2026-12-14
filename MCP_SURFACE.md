@@ -231,6 +231,14 @@ an incarnation, endpoint and software versions, not a named fortress lineage;
 matching ticks and historical pause receipts do not establish current fortress
 identity, current pause or original-goal proof.
 
+The current spatial `furniture_route_allocation` query also accepts a closed
+`room_layout` recipe in place of manual slots, terrain and entrance. Bedroom and
+office clusters, dormitories and dining pairs compile to complete bounded room
+goals with all furnishings, floors, private walls and a retained entrance.
+Sequencing is required. Compilation, observed delivery and whole-room preflight
+share one allowance; only a complete qualified result exports the exact plan
+and version 2 room request. See [room recipe lowering](docs/NATIVE_ROOM_LAYOUT.md).
+
 The current spatial `furniture_route_allocation` query supports opt-in joint
 item/order optimization with `sequence_deliveries=true` and
 `minimize_delivery_cost=true`. `delivery_search_nodes` bounds search to 1..4096;
@@ -245,7 +253,8 @@ to the furniture development host. A mismatch or unknown cell withholds both
 artifacts. The underlying furniture diagnosis remains available.
 With `room_terrain`, optional `room_entrance` also requires a reachable
 cardinal approach to each furnishing on declared floors after all targets
-are removed. This advisory check does not extend the completion monitor.
+are removed. Successful version 2 room requests retain this entrance in the
+original joint completion predicate.
 See [the query contract](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md) and
 [the Rust optimization model](docs/FURNITURE_DELIVERY_OPTIMIZATION_RUST.md).
 
