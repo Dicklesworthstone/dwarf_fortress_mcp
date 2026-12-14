@@ -54,23 +54,35 @@ the ordinary room handoff. Recovery never reruns site selection. See
 [bounded site selection](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#select-the-first-established-site-in-a-bounded-origin-grid)
 (df-native-room-recipes-h3n).
 
-Seven additional actual-query regression functions cover x-fastest selection,
-unknown earlier candidates, complete no-hit domains, cumulative exact work,
-whole-response limits, full translated world bounds, singleton artifact parity
-and authority/source/cancellation failures. The session now contributes 22 new
-adapter/MCP regression functions, including 592 adapter recipe shapes.
-The final staged schema passed 21,210 hosted JavaScript structural-model cases,
-including 1,164 site cases, all 50 allowed and 206 disallowed positive grid pairs
-in 1..16 x 1..16 across all four recipes, and 9,748 legacy comparisons.
-This model is not a full JSON Schema validator.
+Focused Rust execution now passes all 146 tests: 87 adapter and 59 MCP tests,
+with zero failures, ignored or filtered cases. All 22 new regression functions
+pass: seven compiler tests exercising 592 room configurations, eight recipe
+query tests and seven site-selection tests. Existing exact allocation, delivery
+ordering/optimization, room preflight, canonical handoff and recovery controls
+also pass. The maximum 24-room regression now separately checks complete-source
+admission and 512 KiB/64 KiB response limits. The existing optimizer schema test
+checks its three actual implications without forbidding the independent room
+selector. Affected Rust files are formatted with the repository configuration.
 
-Final source and test blobs were independently reviewed and verified through
-GitHub after the executor became unavailable. Final reconstructed Rust remains
-unformatted, uncompiled and unexecuted; none of the 22 new tests has a passing
-execution claim. Earlier core/world/intent checks and the unsuccessful adapter/
-MCP compilation attempts are recorded below. Full workspace and native/live
-qualification remain open, and production admission is unchanged.
+The restored nightly is rustc 1.102.0-nightly (a27f10be2, 2026-12-13). The focused
+harness retains the exercised production bodies and actual coherent observation
+codecs, with all 11 registry dependencies matching the repository lockfile.
+Repository crates use the matching Cranelift backend; unchanged zmij uses LLVM
+because its SIMD float-formatting intrinsic is not supported by that backend.
+The source starts at e21759f with formatting and the two reviewed test fixes;
+the later dc230437 room-condition dependency differs only by two pub(crate)
+visibility additions, which were verified and included in the tested tree.
+Unrelated adapter roots/tests and full FastMCP registration/stdio, Asupersync
+workers and native shells are outside this component execution.
 
+The actual jsonschema 4.26.0 Draft 2020-12 validator passes 4,468 cases against
+the published query fragment with the original common slot definition, including
+3,192 predecessor comparisons and every positive 1..16 x 1..16 grid pair across
+all four recipes. Both schema versions also pass meta-validation. Separately,
+the hosted JavaScript structural model passes 21,210 cases, including 9,748
+legacy comparisons and 1,164 site cases. These establish the stated schema and
+component checks, not a full workspace or live fortress campaign. Full workspace,
+native DFHack/live qualification and production admission remain unestablished.
 
 ## Unreleased — Compile complete room recipes through spatial MCP
 
@@ -84,19 +96,13 @@ furniture plan with the effective version 2 room request; shortages and
 unestablished requirements export neither. Runtime discovery and schemas
 advertise the mode. See [recipe requests](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#compile-a-complete-room-recipe).
 
-Eight actual-query regression functions cover every recipe, explicit-layout
-parity, exact artifact codecs, constraints, malformed mixed modes, source and
-authority limits, complete response bounds and the 24-room case. They remain
-unexecuted: the exact serde_derive prerequisite was killed before MCP typing,
-and the execution host went offline. Final source was reconstructed from the
-successful writes, independently reviewed and verified through GitHub.
-A hosted JavaScript structural model passed 20,046 cases against the actual
-schema and common slot definition, including 9,748 legacy comparisons against
-the predecessor. This is structural-model evidence, not execution of Rust or a
-full JSON Schema validator. Final Rust formatting, workspace qualification,
-native/live qualification and admission remain unestablished
-(df-native-room-recipes-h3n).
-
+All eight actual-query regression functions pass, covering every recipe,
+explicit-layout parity, exact artifact codecs, constraints, malformed mixed
+modes, source and authority limits, complete response bounds and the 24-room
+case. The initial compiler attempts were interrupted before execution; after
+the host recovered, the actual formatted sources passed the focused suites and
+schema checks recorded above. Full workspace and native/live qualification
+remain open (df-native-room-recipes-h3n).
 
 ## Unreleased — Lower complete native room recipes
 
@@ -104,24 +110,17 @@ The Rust adapter now lowers bedroom clusters, office clusters, dormitories and
 dining pairs through the existing blueprint compiler into complete original room
 version 2 intentions. It preserves floors, private-room wall perimeters, hard
 furniture constraints, corridors and a non-target entrance. Intended finished
-access is checked after every target is removed. Seven regression functions
-cover 592 recipe shapes and actual source/delivery/preflight composition.
-See [the compiler contract](docs/NATIVE_ROOM_LAYOUT.md)
-(df-native-room-recipes-h3n).
+access is checked after every target is removed. All seven new regression
+functions pass, including 592 recipe shapes and actual coherent source,
+delivery sequencing and retained-access preflight composition. See
+[the compiler contract](docs/NATIVE_ROOM_LAYOUT.md) (df-native-room-recipes-h3n).
 
-Validation is limited. Complete actual core/world/intent production metadata
-checks and their component-library builds passed on rustc 1.102.0-nightly
-(a27f10be2, 2026-12-13). Exact locked/offline Linux dependency metadata resolved.
-Full adapter metadata was killed by SIGKILL. Two focused adapter test builds
-reached typing without Rust diagnostics, then were also killed before execution.
-A final metadata retry exited unsuccessfully; its diagnostic log became
-unreadable when the execution host disconnected. No adapter or MCP tests ran.
-The final source was reconstructed from the successfully written, independently
-reviewed implementation and verified byte-for-byte through GitHub. Those final
-bytes have not been Rust-compiled or formatted. Full workspace, native and live
-qualification remain open; production admission is unchanged. MCP integration
-follows in a separate increment.
-
+Complete actual core/world/intent production metadata and component-library
+builds passed. Initial adapter/MCP compiler attempts were killed, and the
+execution host disconnected before those tests could run. The recovered final
+implementation is now formatted and passes the focused adapter/MCP execution
+recorded above. Full workspace, native and live qualification remain open;
+production admission is unchanged.
 
 ## Unreleased — Preserve complete room conditions across the excavation-to-furnishing handoff
 

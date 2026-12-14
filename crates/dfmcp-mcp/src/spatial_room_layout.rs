@@ -40,9 +40,13 @@ impl Template {
             Self::Dormitory { bed_count, columns } => {
                 room_layout::Recipe::Dormitory { bed_count, columns }
             }
-            Self::DiningPairs { table_count, columns } => {
-                room_layout::Recipe::DiningPairs { table_count, columns }
-            }
+            Self::DiningPairs {
+                table_count,
+                columns,
+            } => room_layout::Recipe::DiningPairs {
+                table_count,
+                columns,
+            },
         }
     }
 
@@ -57,7 +61,10 @@ impl Template {
             Self::Dormitory { bed_count, columns } => {
                 json!({"kind":"dormitory","bed_count":bed_count,"columns":columns})
             }
-            Self::DiningPairs { table_count, columns } => {
+            Self::DiningPairs {
+                table_count,
+                columns,
+            } => {
                 json!({"kind":"dining_pairs","table_count":table_count,"columns":columns})
             }
         }

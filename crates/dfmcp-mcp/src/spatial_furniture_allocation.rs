@@ -11,16 +11,16 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Instant;
 
-#[path = "spatial_furniture_optimal.rs"]
-mod optimal;
 #[path = "spatial_room_layout.rs"]
 mod layout;
-#[path = "spatial_room_site.rs"]
-mod site;
+#[path = "spatial_furniture_optimal.rs"]
+mod optimal;
 #[path = "spatial_furniture_room.rs"]
 mod room;
 #[path = "spatial_furniture_sequence.rs"]
 mod sequence;
+#[path = "spatial_room_site.rs"]
+mod site;
 
 const OBJECTIVE: &str = "total_modeled_route_steps_then_lexical_slot_item_ids";
 const MAX_ARTIFACT_BYTES: usize = 16_384;
@@ -347,7 +347,9 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
             ));
         }
     } else if slots.is_none() {
-        return Err(invalid("route furniture requires slots or a complete room_layout"));
+        return Err(invalid(
+            "route furniture requires slots or a complete room_layout",
+        ));
     }
     if let Some(raw) = input["query"].get("room_terrain")
         && (!raw.is_object() || !raw["region"].is_object())
@@ -407,7 +409,8 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
     };
     let options = route::Options {
         max_route_steps: max_route_steps.unwrap_or(route::MAX_ROUTE_STEPS),
-        maximum_work: maximum_work.checked_sub(layout_work)
+        maximum_work: maximum_work
+            .checked_sub(layout_work)
             .filter(|remaining| *remaining > 0)
             .ok_or_else(|| budget("no work remains after complete room layout compilation"))?,
     };
@@ -675,10 +678,13 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
         )?;
     }
     if let Some(terrain) = terrain {
-        let used = payload["work_units"].as_u64()
+        let used = payload["work_units"]
+            .as_u64()
             .ok_or_else(|| invariant("route furniture work accounting is absent"))?;
-        payload["work_units"] = json!(used.checked_add(layout_work)
-            .ok_or_else(|| budget("complete room work accounting overflow"))?);
+        payload["work_units"] = json!(
+            used.checked_add(layout_work)
+                .ok_or_else(|| budget("complete room work accounting overflow"))?
+        );
         room::apply(
             &mut payload,
             state,

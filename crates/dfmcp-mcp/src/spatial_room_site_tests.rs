@@ -3,7 +3,10 @@ use super::*;
 
 fn one_bed() -> Result<Fixture> {
     fixture(
-        Recipe::Dormitory { bed_count: 1, columns: 1 },
+        Recipe::Dormitory {
+            bed_count: 1,
+            columns: 1,
+        },
         json!({"kind":"dormitory","bed_count":1,"columns":1}),
     )
 }
@@ -13,11 +16,19 @@ fn with_grid(f: &Fixture, grid: Value) -> Value {
     input
 }
 fn attempts(result: &Value) -> Result<&Vec<Value>> {
-    result["site_search"]["attempts"].as_array()
+    result["site_search"]["attempts"]
+        .as_array()
         .ok_or_else(|| invariant("site attempts absent"))
 }
 fn assert_same_artifacts(a: &Value, b: &Value) {
-    for field in ["plan", "plan_digest", "request", "request_digest", "room_request", "assignments"] {
+    for field in [
+        "plan",
+        "plan_digest",
+        "request",
+        "request_digest",
+        "room_request",
+        "assignments",
+    ] {
         assert_eq!(a[field], b[field], "site changed artifact {field}");
     }
 }
@@ -33,7 +44,10 @@ fn search_selects_the_first_complete_x_fastest_origin_and_freezes_its_room() -> 
     let result = execute(&source, &c, &input)?;
     let search = &result["site_search"];
     assert_eq!(result["status"], "allocated");
-    assert_eq!(search["policy"], "first-established-complete-room-x-fastest/1");
+    assert_eq!(
+        search["policy"],
+        "first-established-complete-room-x-fastest/1"
+    );
     assert_eq!(search["candidate_count"], 4);
     assert_eq!(search["candidates_tested"], 2);
     assert_eq!(search["entire_domain_evaluated"], false);
@@ -63,7 +77,10 @@ fn search_selects_the_first_complete_x_fastest_origin_and_freezes_its_room() -> 
     assert_same_artifacts(&result, &selected);
     assert_eq!(result["anchor"], selected["anchor"]);
     assert_eq!(result["source_digest"], selected["source_digest"]);
-    assert_eq!(result["room_preflight"]["map_digest"], selected["room_preflight"]["map_digest"]);
+    assert_eq!(
+        result["room_preflight"]["map_digest"],
+        selected["room_preflight"]["map_digest"]
+    );
     assert_ne!(result["analysis_digest"], selected["analysis_digest"]);
     let repeated = execute(&source, &c, &input)?;
     assert_eq!(result["analysis_digest"], repeated["analysis_digest"]);
@@ -88,13 +105,17 @@ fn unknown_first_sites_remain_unknown_while_a_later_complete_site_can_be_selecte
         assert_eq!(rows[0]["handoff_available"], false);
         assert_eq!(rows[1]["handoff_available"], true);
         assert_eq!(result["room_preflight"]["terrain_matched"], true);
-        assert_eq!(result["site_search"]["native_site_impossibility_proven"], false);
+        assert_eq!(
+            result["site_search"]["native_site_impossibility_proven"],
+            false
+        );
     }
     Ok(())
 }
 
 #[test]
-fn exhausted_finite_domain_retains_each_shortage_without_partial_handoff_or_impossibility() -> Result<()> {
+fn exhausted_finite_domain_retains_each_shortage_without_partial_handoff_or_impossibility()
+-> Result<()> {
     let mut f = one_bed()?;
     f.items.clear();
     let source = f.published()?;
@@ -106,8 +127,14 @@ fn exhausted_finite_domain_retains_each_shortage_without_partial_handoff_or_impo
     assert_eq!(result["site_search"]["candidates_tested"], 2);
     assert_eq!(result["site_search"]["entire_domain_evaluated"], true);
     assert!(result["site_search"]["selected_origin"].is_null());
-    assert_eq!(result["site_search"]["native_site_impossibility_proven"], false);
-    assert_eq!(result["site_search"]["selected_site_frozen_in_handoff"], false);
+    assert_eq!(
+        result["site_search"]["native_site_impossibility_proven"],
+        false
+    );
+    assert_eq!(
+        result["site_search"]["selected_site_frozen_in_handoff"],
+        false
+    );
     assert_eq!(result["site_search"]["recovery_reruns_search"], false);
     assert_eq!(result["room_layout"]["origin"], json!([13, 12, 0]));
     assert_eq!(result["shortage"]["missing"], 1);
@@ -128,9 +155,13 @@ fn all_attempts_share_exact_work_and_the_final_combined_output_allowance() -> Re
     let c = context(&source)?;
     let input = with_grid(&f, json!([2, 2]));
     let result = execute(&source, &c, &input)?;
-    let used = result["work_units"].as_u64().ok_or_else(|| invariant("site work absent"))?;
+    let used = result["work_units"]
+        .as_u64()
+        .ok_or_else(|| invariant("site work absent"))?;
     let sum = attempts(&result)?.iter().try_fold(0u64, |sum, row| {
-        row["work_units"].as_u64().map(|n| sum + n)
+        row["work_units"]
+            .as_u64()
+            .map(|n| sum + n)
             .ok_or_else(|| invariant("candidate work absent"))
     })?;
     assert_eq!(used, sum + 5);
@@ -146,12 +177,16 @@ fn all_attempts_share_exact_work_and_the_final_combined_output_allowance() -> Re
     let exact = execute(&source, &c, &exact_input)?;
     assert_eq!(exact["work_units"], used);
     assert_same_artifacts(&exact, &result);
-    let bytes = serde_json::to_vec(&result).map_err(|_| invariant("site result encoding"))?.len() as u64;
+    let bytes = serde_json::to_vec(&result)
+        .map_err(|_| invariant("site result encoding"))?
+        .len() as u64;
     let fits = execute_with_output_budget(&source, &c, &input, bytes)?;
     assert_eq!(fits["analysis_digest"], result["analysis_digest"]);
     assert_eq!(fits["site_search"], result["site_search"]);
-    assert!(matches!(execute_with_output_budget(&source, &c, &input, bytes - 1),
-        Err(error) if error.code == ErrorCode::BudgetExceeded));
+    assert!(
+        matches!(execute_with_output_budget(&source, &c, &input, bytes - 1),
+        Err(error) if error.code == ErrorCode::BudgetExceeded)
+    );
     Ok(())
 }
 
@@ -161,17 +196,32 @@ fn invalid_grids_and_whole_translated_hulls_outside_the_world_are_refused() -> R
     let source = f.published()?;
     let c = context(&source)?;
     for grid in [
-        Value::Null, json!([]), json!([1]), json!([1, 1, 1]), json!([0, 1]), json!([1, 0]),
-        json!([5, 4]), json!([u32::MAX, 2]), json!([-1, 1]), json!([1.5, 1]),
-        json!([true, 1]), json!({"x":1,"y":1}),
+        Value::Null,
+        json!([]),
+        json!([1]),
+        json!([1, 1, 1]),
+        json!([0, 1]),
+        json!([1, 0]),
+        json!([5, 4]),
+        json!([u32::MAX, 2]),
+        json!([-1, 1]),
+        json!([1.5, 1]),
+        json!([true, 1]),
+        json!({"x":1,"y":1}),
     ] {
         let input = with_grid(&f, grid);
-        assert!(execute(&source, &c, &input).is_err(), "accepted invalid origin grid");
+        assert!(
+            execute(&source, &c, &input).is_err(),
+            "accepted invalid origin grid"
+        );
     }
     let mut edge = one_bed()?;
     edge.input["query"]["room_layout"]["origin"] = json!([126, 12, 0]);
     edge.terrain = MapRegion {
-        region: Region { origin: [124, 10, 0], size: [4, 6, 1] },
+        region: Region {
+            origin: [124, 10, 0],
+            size: [4, 6, 1],
+        },
         cells: vec![floor(); 24],
     };
     edge.items[0].raw_position = MapCoord::new(124, 12, 0);
@@ -185,7 +235,8 @@ fn invalid_grids_and_whole_translated_hulls_outside_the_world_are_refused() -> R
 }
 
 #[test]
-fn singleton_site_domain_preserves_exact_artifacts_and_source_but_binds_search_identity() -> Result<()> {
+fn singleton_site_domain_preserves_exact_artifacts_and_source_but_binds_search_identity()
+-> Result<()> {
     let f = one_bed()?;
     let source = f.published()?;
     let c = context(&source)?;
@@ -194,23 +245,32 @@ fn singleton_site_domain_preserves_exact_artifacts_and_source_but_binds_search_i
     assert_same_artifacts(&result, &fixed);
     assert_eq!(result["anchor"], fixed["anchor"]);
     assert_eq!(result["source_digest"], fixed["source_digest"]);
-    assert_eq!(result["room_preflight"]["map_digest"], fixed["room_preflight"]["map_digest"]);
+    assert_eq!(
+        result["room_preflight"]["map_digest"],
+        fixed["room_preflight"]["map_digest"]
+    );
     assert_eq!(result["site_search"]["candidate_count"], 1);
     assert_eq!(result["site_search"]["candidates_tested"], 1);
     assert_eq!(result["site_search"]["entire_domain_evaluated"], true);
     assert_eq!(result["site_search"]["selected_origin"], json!([12, 12, 0]));
     assert_ne!(result["analysis_digest"], fixed["analysis_digest"]);
-    assert_eq!(result["work_units"].as_u64(),
-        fixed["work_units"].as_u64().map(|n| n + 2));
+    assert_eq!(
+        result["work_units"].as_u64(),
+        fixed["work_units"].as_u64().map(|n| n + 2)
+    );
     Ok(())
 }
 
 #[test]
-fn site_search_propagates_control_source_and_authority_errors_without_site_diagnoses() -> Result<()> {
+fn site_search_propagates_control_source_and_authority_errors_without_site_diagnoses() -> Result<()>
+{
     let f = one_bed()?;
     let source = f.published()?;
     let c = context(&source)?;
-    let original = source.snapshot().ok_or_else(|| invariant("site snapshot absent"))?.anchor();
+    let original = source
+        .snapshot()
+        .ok_or_else(|| invariant("site snapshot absent"))?
+        .anchor();
     let input = with_grid(&f, json!([2, 2]));
     let mut denied = c.clone();
     denied.grants.clear();
@@ -231,6 +291,12 @@ fn site_search_propagates_control_source_and_authority_errors_without_site_diagn
     stale["expected_anchor"] = anchor_json(c.anchor);
     let good = execute(&source, &c, &stale)?;
     assert_eq!(good["anchor"], anchor_json(c.anchor));
-    assert_eq!(source.snapshot().ok_or_else(|| invariant("site snapshot absent"))?.anchor(), original);
+    assert_eq!(
+        source
+            .snapshot()
+            .ok_or_else(|| invariant("site snapshot absent"))?
+            .anchor(),
+        original
+    );
     Ok(())
 }

@@ -370,9 +370,7 @@ fn access(
 ) -> Result<()> {
     let volume = region.volume().map_err(|_| bounded())?;
     work.charge(volume as u64 + slots.len() as u64)?;
-    let mut open = (0..volume)
-        .map(|i| selected(floors, i))
-        .collect::<Vec<_>>();
+    let mut open = (0..volume).map(|i| selected(floors, i)).collect::<Vec<_>>();
     for slot in slots {
         open[index(region, slot.target)?] = false;
     }

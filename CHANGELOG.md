@@ -18,8 +18,11 @@ one work and wall allowance, preserve each attempted outcome, and return the
 first complete exact furnishing/room handoff. Validate the whole translated
 domain before publication, retain unknowns and propagate hard errors. Freeze
 the selected site through native review and recovery. Add seven actual-query
-regression functions and schema coverage; execution limitations are recorded in
-[implementation status](IMPLEMENTATION_STATUS.md). See
+regression functions and schema coverage. All 146 focused adapter/MCP tests now
+pass, including the 22 new recipe/site tests and 592 room configurations; 4,468
+Draft 2020-12 schema cases also pass. Correct the legacy schema assertion and
+keep large-room source/output allowances separate. Full workspace and native/
+live limitations are recorded in [implementation status](IMPLEMENTATION_STATUS.md). See
 [the site-selection guide](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#select-the-first-established-site-in-a-bounded-origin-grid).
 
 
