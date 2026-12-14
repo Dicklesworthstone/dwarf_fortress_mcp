@@ -209,7 +209,8 @@ fn fixed_room_keeps_selected_items_and_delivery_order_through_restart() -> Resul
         Some(&fixed),
         dfmcp_adapter::furniture_supply::MAX_WORK,
         &mut || Ok(()),
-    )? else {
+    )?
+    else {
         return Err(exhausted());
     };
     let binding = BuildBinding::new(config.endpoint, "fake-df", "fake-dfhack", &capture()?)?;
@@ -254,15 +255,18 @@ fn fixed_room_refuses_mismatches_and_missing_items_even_with_a_substitute() -> R
     let (alternative, c) = allocate(&room, 1)?;
     assert!(alternative.handoff.is_some());
     Handoff::validate_fixed_plan(room.furniture(), &fixed)?;
-    assert!(intake::select(
-        &source(1)?,
-        &c,
-        config()?.endpoint,
-        room.furniture(),
-        Some(&fixed),
-        dfmcp_adapter::furniture_supply::MAX_WORK,
-        &mut || Ok(()),
-    ).is_err());
+    assert!(
+        intake::select(
+            &source(1)?,
+            &c,
+            config()?.endpoint,
+            room.furniture(),
+            Some(&fixed),
+            dfmcp_adapter::furniture_supply::MAX_WORK,
+            &mut || Ok(()),
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -401,7 +405,8 @@ fn room_origin_cannot_be_retargeted_or_dropped_from_an_allocated_batch() -> Resu
 }
 
 #[test]
-fn closed_access_request_requires_its_explicit_generation_and_valid_original_entrance() -> Result<()> {
+fn closed_access_request_requires_its_explicit_generation_and_valid_original_entrance() -> Result<()>
+{
     let input = access_request(2)?;
     let raw = input.to_string();
     let room = room_intake::parse(&raw)?;
@@ -416,15 +421,25 @@ fn closed_access_request_requires_its_explicit_generation_and_valid_original_ent
     );
 
     let mut missing = input.clone();
-    missing.as_object_mut().ok_or_else(exhausted)?.remove("entrance");
+    missing
+        .as_object_mut()
+        .ok_or_else(exhausted)?
+        .remove("entrance");
     let mut downgrade = input.clone();
     downgrade["schema"] = json!(room_intake::SCHEMA);
     let mut legacy = downgrade.clone();
-    legacy.as_object_mut().ok_or_else(exhausted)?.remove("entrance");
+    legacy
+        .as_object_mut()
+        .ok_or_else(exhausted)?
+        .remove("entrance");
     let original = room_intake::parse(&legacy.to_string())?;
     assert_eq!(original.entrance(), None);
     assert_ne!(original.digest(), room.digest());
-    assert!(room_intake::display(&original).get("access_required").is_none());
+    assert!(
+        room_intake::display(&original)
+            .get("access_required")
+            .is_none()
+    );
     for mut bad in [missing, downgrade] {
         assert!(room_intake::parse(&bad.to_string()).is_err());
         bad["entrance"] = Value::Null;
@@ -448,7 +463,10 @@ fn closed_access_request_requires_its_explicit_generation_and_valid_original_ent
     }
     for bad in [
         raw.replace("\"entrance\":", "\"entrance\":[15,16,2],\"entrance\":"),
-        raw.replace("\"entrance\":", "\"entr\\u0061nce\":[15,16,2],\"entrance\":"),
+        raw.replace(
+            "\"entrance\":",
+            "\"entr\\u0061nce\":[15,16,2],\"entrance\":",
+        ),
         raw.replace("\"kind\":\"bed\"", "\"kind\":\"bed\",\"kind\":\"chair\""),
         raw.replace("\"site\":2", "\"site\":2.0"),
     ] {
@@ -456,12 +474,16 @@ fn closed_access_request_requires_its_explicit_generation_and_valid_original_ent
     }
     let mut other = input;
     other["entrance"] = json!([16, 16, 2]);
-    assert_ne!(room_intake::parse(&other.to_string())?.digest(), room.digest());
+    assert_ne!(
+        room_intake::parse(&other.to_string())?.digest(),
+        room.digest()
+    );
     Ok(())
 }
 
 #[test]
-fn access_room_preserves_fixed_deliveries_and_original_entrance_through_private_restart() -> Result<()> {
+fn access_room_preserves_fixed_deliveries_and_original_entrance_through_private_restart()
+-> Result<()> {
     let directory = Directory::new()?;
     let mut input = access_request(2)?;
     input["furniture"]["slots"][0]["after"] = json!(["s01"]);
@@ -487,7 +509,8 @@ fn access_room_preserves_fixed_deliveries_and_original_entrance_through_private_
         Some(&fixed),
         dfmcp_adapter::furniture_supply::MAX_WORK,
         &mut || Ok(()),
-    )? else {
+    )?
+    else {
         return Err(exhausted());
     };
     let binding = BuildBinding::new(config.endpoint, "fake-df", "fake-dfhack", &capture()?)?;
@@ -499,12 +522,8 @@ fn access_room_preserves_fixed_deliveries_and_original_entrance_through_private_
         Some([76; 32]),
     )?;
     let view = journal.inventory(&c)?;
-    let definition = BatchDefinition::from_room_handoff(
-        room.clone(),
-        *handoff,
-        binding,
-        view.journal_id,
-    )?;
+    let definition =
+        BatchDefinition::from_room_handoff(room.clone(), *handoff, binding, view.journal_id)?;
     let path = directory.0.join("access-batch");
     let parent = open_private_batch(&path, &c, BuildMode::Control, Some(definition.clone()))?;
     assert_eq!(batch::next(&parent, &view)?.1.item_id(), 43);
@@ -519,7 +538,10 @@ fn access_room_preserves_fixed_deliveries_and_original_entrance_through_private_
     assert_eq!(reopened.definition().room(), Some(&room));
     assert_eq!(reopened.definition().plan(), &fixed);
     assert_eq!(batch::next(&reopened, &view)?.1.item_id(), 43);
-    assert_eq!(batch::display(&reopened, Some(&view), true)["room"], displayed["room"]);
+    assert_eq!(
+        batch::display(&reopened, Some(&view), true)["room"],
+        displayed["room"]
+    );
     assert_eq!(fs::read(&path).map_err(storage_error)?, raw);
     assert!(view.entries().is_empty());
     Ok(())
@@ -537,7 +559,9 @@ fn access_room_shortage_preserves_the_whole_access_goal_without_custody() -> Res
     assert_eq!(result["room"]["access_required"], true);
     assert_eq!(result["room"]["terrain"]["floor_tiles"], 64);
     assert_eq!(
-        result["room"]["furniture_request"]["slots"].as_array().map(Vec::len),
+        result["room"]["furniture_request"]["slots"]
+            .as_array()
+            .map(Vec::len),
         Some(32)
     );
     assert!(result.to_string().len() < OUTPUT_BYTES as usize);
@@ -548,15 +572,33 @@ fn access_room_shortage_preserves_the_whole_access_goal_without_custody() -> Res
 fn room_intake_discovery_embeds_the_complete_closed_access_generation() -> Result<()> {
     let discovery = schema()?;
     let input = &discovery["room_intake"]["access_input_schema"];
-    assert_eq!(input["$schema"], "https://json-schema.org/draft/2020-12/schema");
+    assert_eq!(
+        input["$schema"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
     assert_eq!(input["additionalProperties"], false);
-    assert_eq!(input["properties"]["schema"]["const"], room_intake::ACCESS_SCHEMA);
-    assert_eq!(input["required"], json!(["schema", "terrain", "furniture", "entrance"]));
+    assert_eq!(
+        input["properties"]["schema"]["const"],
+        room_intake::ACCESS_SCHEMA
+    );
+    assert_eq!(
+        input["required"],
+        json!(["schema", "terrain", "furniture", "entrance"])
+    );
     assert_eq!(input["properties"]["entrance"]["minItems"], 3);
     assert_eq!(input["properties"]["entrance"]["maxItems"], 3);
-    assert_eq!(input["properties"]["furniture"]["additionalProperties"], false);
-    assert_eq!(input["properties"]["furniture"]["properties"]["slots"]["items"]["$ref"], "#/$defs/furniture_slot");
-    assert_eq!(input["$defs"]["furniture_slot"]["additionalProperties"], false);
+    assert_eq!(
+        input["properties"]["furniture"]["additionalProperties"],
+        false
+    );
+    assert_eq!(
+        input["properties"]["furniture"]["properties"]["slots"]["items"]["$ref"],
+        "#/$defs/furniture_slot"
+    );
+    assert_eq!(
+        input["$defs"]["furniture_slot"]["additionalProperties"],
+        false
+    );
     assert_eq!(discovery["room_intake"]["schema_v1"], room_intake::SCHEMA);
     assert_eq!(discovery["native_calls"], 0);
     Ok(())

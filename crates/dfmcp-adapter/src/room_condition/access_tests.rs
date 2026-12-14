@@ -25,18 +25,28 @@ fn finished_furniture_and_terrain_cannot_satisfy_a_blocked_original_entrance() -
         let access = first.access.as_ref().ok_or_else(corrupt)?;
         assert!(access.established());
         assert_eq!(access.approaches.len(), count);
-        assert!(access.approaches.windows(2).all(|rows| rows[0].slot < rows[1].slot));
-        assert!(access
-            .approaches
-            .iter()
-            .all(|row| row.position.is_some() && row.steps.is_some()));
+        assert!(
+            access
+                .approaches
+                .windows(2)
+                .all(|rows| rows[0].slot < rows[1].slot)
+        );
+        assert!(
+            access
+                .approaches
+                .iter()
+                .all(|row| row.position.is_some() && row.steps.is_some())
+        );
 
         let mut blocked = evidence(&definition, fixtures::TICK + 10)?;
         block_entrance(&definition, &mut blocked)?;
         let lost = step(&first, &definition, &blocked, &context)?;
         assert!(lost.terrain.condition_met());
         assert_eq!(lost.condition_met_count(), count);
-        assert_eq!(lost.access.as_ref().map(|value| value.status), Some("entrance_excluded"));
+        assert_eq!(
+            lost.access.as_ref().map(|value| value.status),
+            Some("entrance_excluded")
+        );
         assert_eq!(
             (lost.phase, lost.reason, lost.streak),
             ("active", "room_access_unestablished", 0)
@@ -58,7 +68,10 @@ fn finished_furniture_and_terrain_cannot_satisfy_a_blocked_original_entrance() -
         )?;
         assert_eq!(
             (complete.phase, complete.reason),
-            ("satisfied", "joint_original_room_and_access_sampled_condition")
+            (
+                "satisfied",
+                "joint_original_room_and_access_sampled_condition"
+            )
         );
         assert!(complete.begin_read().is_err());
     }
@@ -69,7 +82,11 @@ fn finished_furniture_and_terrain_cannot_satisfy_a_blocked_original_entrance() -
 fn legacy_room_does_not_acquire_an_unrequested_access_goal() -> Result<()> {
     let (definition, context) = access_fixture(2, false)?;
     assert_eq!(definition.policy(), POLICY);
-    let target = definition.goal().records()[0].plan().before().selection().target();
+    let target = definition.goal().records()[0]
+        .plan()
+        .before()
+        .selection()
+        .target();
     let entrance = [target[0] - 1, target[1], target[2]];
     let mut state = Progress::new(&definition);
     for tick in [fixtures::TICK, fixtures::TICK + 10] {
@@ -101,7 +118,9 @@ fn every_approach_must_be_reachable_without_crossing_completed_targets() -> Resu
     change_map(&mut sample, |map| {
         for (axis, delta) in [(0, -1), (0, 1), (1, -1), (1, 1)] {
             let mut position = target;
-            position[axis] = position[axis].checked_add_signed(delta).ok_or_else(corrupt)?;
+            position[axis] = position[axis]
+                .checked_add_signed(delta)
+                .ok_or_else(corrupt)?;
             let Some(index) = map.map.region.index(position) else {
                 continue;
             };
@@ -121,7 +140,10 @@ fn every_approach_must_be_reachable_without_crossing_completed_targets() -> Resu
         (access.approaches[1].position, access.approaches[1].steps),
         (None, None)
     );
-    assert_eq!((progress.streak, progress.reason), (0, "room_access_unestablished"));
+    assert_eq!(
+        (progress.streak, progress.reason),
+        (0, "room_access_unestablished")
+    );
     Ok(())
 }
 
@@ -139,7 +161,10 @@ fn unknown_changed_source_and_cancelled_work_cannot_prove_access() -> Result<()>
     })?;
     let lost = step(&first, &definition, &hidden, &context)?;
     assert_eq!((lost.reason, lost.streak), ("room_terrain_unknown", 0));
-    assert_eq!(lost.access.as_ref().map(|value| value.status), Some("terrain_not_matched"));
+    assert_eq!(
+        lost.access.as_ref().map(|value| value.status),
+        Some("terrain_not_matched")
+    );
     let mut changed = evidence(&definition, fixtures::TICK + 10)?;
     changed.before.generation += 1;
     changed.after.generation += 1;
@@ -205,8 +230,15 @@ fn readiness_rechecks_original_access_without_awarding_completion_credit() -> Re
         &context,
     )?;
     assert!(ready.withdraws_stability());
-    assert!(ready.terrain().is_some_and(TerrainAssessment::condition_met));
-    assert_eq!(ready.access().map(|value| value.status), Some("entrance_excluded"));
+    assert!(
+        ready
+            .terrain()
+            .is_some_and(TerrainAssessment::condition_met)
+    );
+    assert_eq!(
+        ready.access().map(|value| value.status),
+        Some("entrance_excluded")
+    );
     assert_eq!(ready.complete_count(), 2);
     let restored = readiness::advance(
         &readiness.begin_read()?,
@@ -215,18 +247,28 @@ fn readiness_rechecks_original_access_without_awarding_completion_credit() -> Re
         &context,
     )?;
     assert_eq!(restored.streak, 0);
-    assert!(restored.access.as_ref().is_some_and(RoomAccess::established));
+    assert!(
+        restored
+            .access
+            .as_ref()
+            .is_some_and(RoomAccess::established)
+    );
     assert!(!restored.terminal());
     Ok(())
 }
 
 #[test]
-fn original_entrance_and_blocked_access_survive_durable_replay_without_substitution() -> Result<()> {
+fn original_entrance_and_blocked_access_survive_durable_replay_without_substitution() -> Result<()>
+{
     let (definition, context) = access_fixture(2, true)?;
     let disk = Memory::default();
     let mut monitor = opened(&definition, &context, disk.clone())?;
     let initial = monitor.recovery();
-    publish(&mut monitor, &context, &evidence(&definition, fixtures::TICK)?)?;
+    publish(
+        &mut monitor,
+        &context,
+        &evidence(&definition, fixtures::TICK)?,
+    )?;
     let mut blocked = evidence(&definition, fixtures::TICK + 10)?;
     block_entrance(&definition, &mut blocked)?;
     monitor.begin_read(&context, &mut admit, &mut guard)?;
@@ -238,17 +280,34 @@ fn original_entrance_and_blocked_access_survive_durable_replay_without_substitut
     let mut reopened = MonitorStore::open(disk.clone(), &context, BuildMode::Recover, None, false)?;
     reopened.verify_recovery(&context, initial)?;
     reopened.verify_recovery(&context, acknowledged)?;
-    assert_eq!(reopened.definition().room().entrance(), definition.room().entrance());
+    assert_eq!(
+        reopened.definition().room().entrance(),
+        definition.room().entrance()
+    );
     assert_eq!(reopened.definition().id(), definition.id());
-    assert_eq!(reopened.definition().goal().timing(), definition.goal().timing());
+    assert_eq!(
+        reopened.definition().goal().timing(),
+        definition.goal().timing()
+    );
     assert_eq!(reopened.progress().access, original_access);
-    assert_eq!((reopened.progress().observations, reopened.progress().streak), (2, 0));
+    assert_eq!(
+        (reopened.progress().observations, reopened.progress().streak),
+        (2, 0)
+    );
     assert!(!reopened.read_owned());
     let (legacy, _) = access_fixture(2, false)?;
     assert!(MonitorStore::open(disk, &context, BuildMode::Recover, Some(legacy), false).is_err());
-    publish(&mut reopened, &context, &evidence(&definition, fixtures::TICK + 20)?)?;
+    publish(
+        &mut reopened,
+        &context,
+        &evidence(&definition, fixtures::TICK + 20)?,
+    )?;
     assert_eq!(reopened.progress().streak, 1);
-    publish(&mut reopened, &context, &evidence(&definition, fixtures::TICK + 30)?)?;
+    publish(
+        &mut reopened,
+        &context,
+        &evidence(&definition, fixtures::TICK + 30)?,
+    )?;
     assert_eq!(reopened.progress().phase, "satisfied");
     Ok(())
 }

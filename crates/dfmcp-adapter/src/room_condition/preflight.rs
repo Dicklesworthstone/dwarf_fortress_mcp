@@ -6,8 +6,8 @@ mod access;
 use super::{TerrainAssessment, assess_terrain, bounded};
 use crate::live_spatial::SpatialStateView;
 use crate::room_intent::RoomIntent;
-pub use access::{Approach, RoomAccess};
 pub(super) use access::assess as assess_access;
+pub use access::{Approach, RoomAccess};
 use dfmcp_core::{Capability, DfmcpError, Digest32, ErrorCode, OperationContext, Result, RiskTier};
 use std::time::Instant;
 

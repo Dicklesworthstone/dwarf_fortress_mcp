@@ -166,7 +166,11 @@ impl RoomRunHarness {
     fn bootstrap(count: usize, max_observations: u32, complete: bool) -> Result<Self> {
         Self::bootstrap_room(setup_room(count)?, max_observations, complete)
     }
-    fn bootstrap_room(mut room: RoomHarness, max_observations: u32, complete: bool) -> Result<Self> {
+    fn bootstrap_room(
+        mut room: RoomHarness,
+        max_observations: u32,
+        complete: bool,
+    ) -> Result<Self> {
         room.state.budget.max_game_ticks = 1200;
         room.state.grants.push(CapabilityGrant {
             capability: Capability::ControlClock,
@@ -333,7 +337,6 @@ impl RoomRunHarness {
     }
 }
 
-
 #[test]
 fn room_clock_discloses_original_access_without_earning_completion_credit() -> Result<()> {
     let mut h = RoomRunHarness::bootstrap_room(setup_access_room(2)?, 32, true)?;
@@ -353,14 +356,25 @@ fn room_clock_discloses_original_access_without_earning_completion_credit() -> R
     assert_eq!(h.room.progress()?.observations, 2);
     assert_eq!(h.clock()?.definition().id(), id);
     assert!(!h.io.game.borrow().calls.contains(&"commit"));
-    assert_eq!(h.call(room_clock::Action::Cancel(id))?["result"]["ok"], true);
+    assert_eq!(
+        h.call(room_clock::Action::Cancel(id))?["result"]["ok"],
+        true
+    );
     let original = h.room.definition()?.canonical_bytes().to_vec();
     h.reopened()?;
     assert_eq!(h.room.definition()?.canonical_bytes(), original);
     let head = h.clock()?.recovery().head;
-    let history = h.call(room_clock::Action::Inspect { id, head, offset: 0, limit: 1 })?;
+    let history = h.call(room_clock::Action::Inspect {
+        id,
+        head,
+        offset: 0,
+        limit: 1,
+    })?;
     assert_eq!(history["result"]["ok"], true, "{history}");
-    assert_eq!(history["result"]["room_clock"]["readiness"]["access"], readiness["access"]);
+    assert_eq!(
+        history["result"]["room_clock"]["readiness"]["access"],
+        readiness["access"]
+    );
     assert_eq!(h.room.progress()?.streak, 0);
     Ok(())
 }
@@ -377,19 +391,48 @@ fn complete_access_rows_fit_with_all_members_and_a_full_clock_history_page() -> 
         let prepared = h.prepare()?;
         assert_eq!(prepared["result"]["ok"], true, "{prepared}");
         let readiness = &prepared["result"]["room_clock"]["readiness"]["access"];
-        assert_eq!(readiness["approaches"].as_array().ok_or_else(missing_fixture)?.len(), 32);
+        assert_eq!(
+            readiness["approaches"]
+                .as_array()
+                .ok_or_else(missing_fixture)?
+                .len(),
+            32
+        );
         assert_eq!(*readiness, prepared["result"]["room_completion"]["access"]);
         assert_eq!(h.commit()?["result"]["ok"], true);
         assert_eq!(h.settle()?["result"]["ok"], true);
     }
     let id = h.id()?;
     let head = h.clock()?.recovery().head;
-    let history = h.call(room_clock::Action::Inspect { id, head, offset: 0, limit: 8 })?;
+    let history = h.call(room_clock::Action::Inspect {
+        id,
+        head,
+        offset: 0,
+        limit: 8,
+    })?;
     assert_eq!(history["result"]["ok"], true, "{history}");
     let view = &history["result"]["room_clock"];
-    assert_eq!(view["runs_page"]["runs"].as_array().ok_or_else(missing_fixture)?.len(), 8);
-    assert_eq!(view["readiness"]["access"]["approaches"].as_array().ok_or_else(missing_fixture)?.len(), 32);
-    assert_eq!(history["result"]["room_completion"]["assessments"].as_array().ok_or_else(missing_fixture)?.len(), 32);
+    assert_eq!(
+        view["runs_page"]["runs"]
+            .as_array()
+            .ok_or_else(missing_fixture)?
+            .len(),
+        8
+    );
+    assert_eq!(
+        view["readiness"]["access"]["approaches"]
+            .as_array()
+            .ok_or_else(missing_fixture)?
+            .len(),
+        32
+    );
+    assert_eq!(
+        history["result"]["room_completion"]["assessments"]
+            .as_array()
+            .ok_or_else(missing_fixture)?
+            .len(),
+        32
+    );
     assert_eq!(h.room.progress()?.observations, 17);
     assert!(!h.room.progress()?.terminal());
     assert_eq!(h.room.definition()?.canonical_bytes(), original);

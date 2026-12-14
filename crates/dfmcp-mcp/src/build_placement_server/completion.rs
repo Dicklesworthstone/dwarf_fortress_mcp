@@ -198,7 +198,7 @@ pub(super) fn open_recovery(
     let reserve = state.render(
         "fortress.query",
         &current,
-        json!({"ok":true,"query_schema":schema()}),
+        json!({"ok":true,"query_schema":schema()?}),
         true,
     );
     if reserve.len() + 2048 > OUTPUT_BYTES as usize {
@@ -286,7 +286,7 @@ pub(super) fn run_recovery(
                 result["allocation"]["inventory_verified"] = json!(false);
                 result["allocation"]["monitor_copy_verified"] = json!(true);
             } else {
-                result["query_schema"] = schema();
+                result["query_schema"] = schema()?;
             }
         }
         authorize(&work.current(&c)?, Some(state.store.progress()))?;

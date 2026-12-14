@@ -864,8 +864,14 @@ fn schema() -> Result<Value> {
     let access_schema: Value = serde_json::from_str(include_str!(
         "../../../schemas/mcp_room_construction_v2.json"
     ))
-    .map_err(|_| error(ErrorCode::InternalInvariantViolation, "invalid embedded room input schema"))?;
-    Ok(json!({"schema":"dfmcp.build-placement-mcp-query/1","max_bytes":2048,"closed":true,
+    .map_err(|_| {
+        error(
+            ErrorCode::InternalInvariantViolation,
+            "invalid embedded room input schema",
+        )
+    })?;
+    Ok(
+        json!({"schema":"dfmcp.build-placement-mcp-query/1","max_bytes":2048,"closed":true,
     "modes":{"records":{"limit":"optional integer 1..8","offset":"optional integer 0..256; head required when nonzero","head":"optional lowercase SHA-256 exact journal head"},
         "get":{"idempotency_key":"1..128 ASCII letters/digits/dot/underscore/hyphen","plan_digest":"lowercase SHA-256"},"selection":{"witness":"lowercase SHA-256"},"batch":{},"completion":{},"room_completion":{},
         "allocation":{"view":"optional request (default) or items; retained original evidence only"},
@@ -878,7 +884,8 @@ fn schema() -> Result<Value> {
         "v2_fields":["schema","terrain","furniture","entrance"],
         "entrance":"v2 requires one declared floor outside every furnishing target; original access condition survives placement and recovery",
         "closed":true,"max_bytes":131072,"access_input_schema":access_schema,"native_pathfinding_proven":false},
-    "native_calls":0,"null_fields_allowed":false,"duplicate_fields_allowed":false}))
+    "native_calls":0,"null_fields_allowed":false,"duplicate_fields_allowed":false}),
+    )
 }
 #[allow(clippy::too_many_arguments)]
 fn perform<S, N, G, F>(

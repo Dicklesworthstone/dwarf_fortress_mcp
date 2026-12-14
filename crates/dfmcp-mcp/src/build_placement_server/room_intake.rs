@@ -24,8 +24,7 @@ pub(super) fn exclusive(inputs: [bool; 4]) -> Result<()> {
     // Exactly one request can constrain a fixed plan. A room already owns
     // its complete nested request, so there is no second source of constraints.
     let [selection, plan, furniture, room] = inputs;
-    if (selection && (plan || furniture || room)) || (furniture && room)
-    {
+    if (selection && (plan || furniture || room)) || (furniture && room) {
         return Err(error(
             ErrorCode::InvalidRequest,
             "pair furniture_plan with at most one furniture_request or room_request, or use selection alone",

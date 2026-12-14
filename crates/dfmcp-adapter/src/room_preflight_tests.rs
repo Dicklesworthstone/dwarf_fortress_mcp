@@ -178,11 +178,8 @@ fn retained_entrance_is_checked_by_default_and_cannot_be_replaced() -> Result<()
             .collect(),
         vec![],
     )?;
-    let request = FurnitureRequest::new(
-        FOLDER.into(),
-        SITE,
-        request(vec![slot("bed", [4, 3, 0])]),
-    )?;
+    let request =
+        FurnitureRequest::new(FOLDER.into(), SITE, request(vec![slot("bed", [4, 3, 0])]))?;
     let room = RoomIntent::with_entrance(request, terrain, [1, 1, 0])?;
     let digest = state
         .observation()
@@ -190,13 +187,23 @@ fn retained_entrance_is_checked_by_default_and_cannot_be_replaced() -> Result<()
         .terrain()
         .source_digest()?;
     let assessment = preflight_with_check(
-        &state, &context(&state), &room, digest, MAX_WORK, &mut || Ok(()),
+        &state,
+        &context(&state),
+        &room,
+        digest,
+        MAX_WORK,
+        &mut || Ok(()),
     )?;
-    assert!(assessment
-        .access
-        .as_ref()
-        .is_some_and(crate::room_condition::RoomAccess::established));
-    assert_eq!(assessment.access.as_ref().map(|value| value.entrance), room.entrance());
+    assert!(
+        assessment
+            .access
+            .as_ref()
+            .is_some_and(crate::room_condition::RoomAccess::established)
+    );
+    assert_eq!(
+        assessment.access.as_ref().map(|value| value.entrance),
+        room.entrance()
+    );
     assert!(matches!(
         crate::room_condition::preflight_with_access_check(
             &state, &context(&state), &room, digest, MAX_WORK, Some([2, 1, 0]), &mut || Ok(())

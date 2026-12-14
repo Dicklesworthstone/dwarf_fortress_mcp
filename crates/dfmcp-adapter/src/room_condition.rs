@@ -531,13 +531,19 @@ fn advance_for_purpose(
                 &before.map,
                 entrance,
                 terrain.terrain_met(),
-                construction::MAX_WORK.checked_sub(*used).ok_or_else(bounded)?,
+                construction::MAX_WORK
+                    .checked_sub(*used)
+                    .ok_or_else(bounded)?,
                 &mut checkpoint,
             )
         })
         .transpose()?;
     *used = used
-        .checked_add(access.as_ref().map_or(0, |assessment| assessment.work_units))
+        .checked_add(
+            access
+                .as_ref()
+                .map_or(0, |assessment| assessment.work_units),
+        )
         .ok_or_else(bounded)?;
     checkpoint()?;
     let unmet = if !before.paused || !observed.jobs.paused {

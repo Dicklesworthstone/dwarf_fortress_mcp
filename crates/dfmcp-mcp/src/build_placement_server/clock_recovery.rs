@@ -590,7 +590,7 @@ impl<B: EffectJournalStorage, C: EffectJournalStorage> RecoveryState<B, C> {
             Action::Query(Query::Schema {}) => {
                 io.checkpoint(&work.current(c)?, false)?;
                 Ok(
-                    json!({"ok":true,"query_schema":query_schema(),"native_calls":0,"game_mutations":0}),
+                    json!({"ok":true,"query_schema":query_schema()?,"native_calls":0,"game_mutations":0}),
                 )
             }
             Action::Clock(clock::Action::Wait(id) | clock::Action::Cancel(id)) => {
@@ -859,8 +859,8 @@ fn historical_clock(value: &mut Value) {
         }
     }
 }
-fn query_schema() -> Value {
-    let mut schema = super::schema();
+fn query_schema() -> Result<Value> {
+    let mut schema = super::schema()?;
     if let Some(modes) = schema.get_mut("modes").and_then(Value::as_object_mut) {
         modes.retain(|name, _| {
             matches!(
@@ -870,5 +870,5 @@ fn query_schema() -> Value {
         });
     }
     schema["schema"] = json!("dfmcp.furniture-clock-recovery-query/1");
-    schema
+    Ok(schema)
 }

@@ -1,5 +1,31 @@
 # Implementation Status
 
+## Unreleased — Execute original-access adapter regressions and repair schema callers
+
+After executor recovery, all 165 focused adapter tests passed on latest
+nightly: zero failures, ignored tests or filtered cases. The build retained
+every production module and body, while excluding unrelated test modules
+to stay within the executor's memory allowance. The run includes the
+original room codecs, 2/32-slot access conditions, exact shared work limits,
+readiness, clocks, durable replay, retained preflight and route allocation.
+The complete production adapter library also rebuilt with zero diagnostics.
+Formatting and whitespace checks pass for the affected source.
+
+Preparing the actual-source MCP build found remaining child callers of the
+new fallible schema discovery function. Completion recovery and independent
+clock recovery now propagate its result correctly. MCP component compilation
+and execution continue separately; the adapter result does not establish
+FastMCP registration, stdio or native runtime qualification.
+
+The development `qualify_local.sh` attempt passed all 33 gates preceding
+Cargo, including static contracts, Python regressions, native SDK-double
+checks and syntax. It stopped at locked offline Cargo metadata because the
+pinned FastMCP source was unavailable in Cargo's cache. The separate
+`verify.sh` attempt passed its static checks and dependency policy, then
+stopped because the `br` executable was absent. Neither script completed
+full qualification. Production admission remains unchanged
+(df-original-room-access-a7r).
+
 ## Unreleased — Carry retained room access through the MCP workflow
 
 The spatial query now exports `dfmcp.room-construction-request/2` when

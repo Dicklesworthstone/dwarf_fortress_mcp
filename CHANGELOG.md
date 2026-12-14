@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Complete schema discovery in recovery handlers
+
+Propagate the embedded room input schema through completion recovery and
+independent clock recovery. The affected Rust source is formatted, and all
+165 focused adapter regressions pass, including retained room access,
+restart and clock readiness. MCP runtime validation is tracked in
+[implementation status](IMPLEMENTATION_STATUS.md).
+
 ## Unreleased — Preserve room entrances across the public MCP handoff
 
 Spatial room results with `room_entrance` now export a version 2 request

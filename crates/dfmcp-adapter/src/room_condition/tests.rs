@@ -19,10 +19,10 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-#[path = "readiness_tests.rs"]
-mod readiness_tests;
 #[path = "access_tests.rs"]
 mod access_tests;
+#[path = "readiness_tests.rs"]
+mod readiness_tests;
 
 fn corrupt() -> DfmcpError {
     invalid("synthetic original fixture invalid")
@@ -200,7 +200,10 @@ pub(super) fn fixture(count: usize) -> Result<(Definition, OperationContext)> {
     room_fixture(count, false, false)
 }
 
-pub(super) fn access_fixture(count: usize, required: bool) -> Result<(Definition, OperationContext)> {
+pub(super) fn access_fixture(
+    count: usize,
+    required: bool,
+) -> Result<(Definition, OperationContext)> {
     room_fixture(count, true, required)
 }
 
