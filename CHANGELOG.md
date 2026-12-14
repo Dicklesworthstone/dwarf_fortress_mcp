@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — Pin stock planning across independent native plugin generations
+
+Add a separate operations/1.3 inventory census digest and optional
+expected_inventory_census_digest on stock_targets. Spatial and native operations
+plugins have independent bridge generations; matching complete census content
+can now be required without replacing either source identity. Fresh native Plan
+checks the content pin before amount sizing, input preparation and no-work or
+effect-original publication. The existing exact source guard remains unchanged.
+
+Four census regressions cover cross-profile decoding, complete-field drift,
+framing and invalid source rejection. Three native request/guard regressions
+cover strict parsing, independent generations and stale census content.
+These sources await focused execution; full workspace and native/live
+qualification remain open. See [inventory guards](docs/STOCK_TARGET_SOURCE_GUARD.md).
+
 ## Unreleased — Derive complete room furniture shortages as finite stock targets
 
 Add a bounded read-only adapter that derives exact per-kind matching deficits,

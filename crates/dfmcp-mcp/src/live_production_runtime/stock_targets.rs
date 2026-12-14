@@ -30,6 +30,7 @@ fn acquire(
     initial: bool,
     watch: Option<&mut StockTargetsWatch>,
     expected_inventory_source: Option<Digest32>,
+    expected_inventory_census: Option<Digest32>,
     c: &OperationContext,
 ) -> Result<Vec<StockTargetAssessment>> {
     if targets.is_empty() || targets.len() > 4 {
@@ -50,7 +51,9 @@ fn acquire(
             input_supply::ASSESS_BYTES
         }
     });
-    if work.bytes < CENSUS_BYTES + input_bytes {
+    let census_pin_bytes = expected_inventory_census
+        .map_or(0, |_| stock_targets_request::INVENTORY_CENSUS_CHECK_BYTES);
+    if work.bytes < CENSUS_BYTES + input_bytes + census_pin_bytes {
         return Err(exhausted(
             "complete stock-target portfolio census must be prepaid",
         ));
@@ -94,6 +97,14 @@ fn acquire(
         return Err(stale(
             "stock-target planning inventory changed from the exact requested source",
         ));
+    }
+    if expected_inventory_census.is_some() {
+        let _prepaid = work.take(census_pin_bytes)?;
+        stock_targets_request::require_inventory_census(
+            expected_inventory_census,
+            projection.operations(),
+        )?;
+        work.current()?;
     }
     let policy = shell.acceptance().baseline(&projection, &work.take(MIB)?)?;
     let mut assessments = Vec::with_capacity(targets.len());
@@ -389,6 +400,7 @@ impl Owner {
             false,
             None,
             None,
+            None,
             &work.take(CENSUS_BYTES + input.map_or(0, |_| input_supply::ASSESS_BYTES))?,
         )?;
         let fresh = if self.binding.assign_labor() {
@@ -578,6 +590,11 @@ impl Runtime {
                 "stock-target workers are outside the original canonical roster",
             ));
         }
+        let census_pin = if continuation.is_none() {
+            request.inventory_census_digest()?
+        } else {
+            None
+        };
         let mut work = Work::new(c)?;
         let assessments = acquire(
             &self.config.orders,
@@ -608,8 +625,10 @@ impl Runtime {
             } else {
                 None
             },
+            census_pin,
             &work.take(
                 CENSUS_BYTES
+                    + census_pin.map_or(0, |_| stock_targets_request::INVENTORY_CENSUS_CHECK_BYTES)
                     + self
                         .input_supply
                         .as_ref()

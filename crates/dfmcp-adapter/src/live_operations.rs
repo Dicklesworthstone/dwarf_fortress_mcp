@@ -16,6 +16,10 @@ use std::sync::Arc;
 mod profile;
 pub use profile::OperationsProfile;
 
+#[cfg(test)]
+#[path = "live_operations_census_tests.rs"]
+mod census_tests;
+
 pub const MAX_BUILDINGS: usize = 4096;
 pub const MAX_ITEMS: usize = 32768;
 pub const MAX_ATTACHMENTS: usize = 65536;
@@ -354,6 +358,24 @@ impl LiveOperationsObservation {
 
     pub fn source_digest(&self) -> Result<Digest32> {
         self.source_digest_profile(OperationsProfile::V1_3)
+    }
+
+    /// Content expectation for independently acquired complete Operations/1.3
+    /// censuses. Spatial and operations plugins have different process-local
+    /// bridge generations, even when they observe the same paused inventory.
+    /// This separate domain retains both software versions and every canonical
+    /// payload field while excluding only that producer-local generation.
+    ///
+    /// Equality is not source identity, epoch continuity or evidence authority.
+    /// A consumer must independently qualify its current native source; existing
+    /// source digests, generations and original effect witnesses stay unchanged.
+    pub fn inventory_census_digest(&self) -> Result<Digest32> {
+        let payload = self.encode_payload()?;
+        let mut bytes = b"dfmcp-operations-census-1.3\0".to_vec();
+        text(&mut bytes, &self.jobs.df_version);
+        text(&mut bytes, &self.jobs.dfhack_version);
+        bytes.extend_from_slice(&payload);
+        Ok(Digest32::of_bytes(&bytes))
     }
 
     pub fn source_digest_profile(&self, profile: OperationsProfile) -> Result<Digest32> {

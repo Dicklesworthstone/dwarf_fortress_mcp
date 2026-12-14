@@ -1,5 +1,30 @@
 # Implementation Status
 
+## Unreleased — Compare complete inventory across plugin-local generations
+
+Native stock_targets accepts a separate optional
+expected_inventory_census_digest. It binds the complete canonical operations/1.3
+payload plus length-framed DF and DFHack versions in the
+dfmcp-operations-census-1.3 domain. Only the plugin-local bridge generation is
+excluded. This repairs the cross-profile handoff boundary: spatial and native
+operations plugins use different generations even for an identical paused
+census. Their exact source digests, native evidence, citizen observation seals,
+entity generations and original effect identities remain independent.
+
+Initial native Plan checks the new expectation before sizing deficits,
+preparing supplies or publishing no-work watches/effect originals. Supplying
+both source and census pins requires both to match. Omitted requests preserve
+their existing serialization, budgets and behavior. Later sampling and explicit
+continuation retain their existing fresh-source rules. The new comparison has
+an explicit scratch allowance and never substitutes for native qualification.
+
+Seven regressions are authored: four shared-census tests (including 48 field
+or roster drift cases and eight invalid sources), and three native parser/guard
+tests. Focused execution is pending while the shared execution host is under
+resource pressure. No new full-workspace, native DFHack, live-fortress or
+production-admission claim is made. This is a foundation for the room shortage
+handoff in df-room-native-handoff-6e3; automatic stage control remains open.
+
 ## Unreleased — Derive finite furniture supply from a complete room shortage
 
 The read-only furniture route adapter now derives exact per-kind deficits from

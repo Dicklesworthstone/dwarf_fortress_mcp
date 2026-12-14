@@ -25,6 +25,30 @@ nonstrings, malformed or uppercase hexadecimal, the zero digest, duplicate
 fields and target-level overrides are rejected. The field grants no authority
 and certifies no evidence.
 
+## Cross-plugin census expectation
+
+`stock_targets` also accepts optional `expected_inventory_census_digest` with
+the same strict nonzero lowercase 64-character syntax. It is a separate
+content precondition for handoffs between spatial and native operations
+plugins, which have different process-local bridge generations.
+
+`LiveOperationsObservation::inventory_census_digest()` hashes the complete
+canonical operations/1.3 payload and length-framed DF/DFHack versions in the
+`dfmcp-operations-census-1.3` domain. It excludes only the producer's bridge
+generation. World/site, tick, pause, counters, all jobs/buildings/items and
+attachments remain bound. This does not alter `source_digest()`, forge a
+generation or substitute for independently qualified native evidence.
+
+Initial Plan checks the fresh census before sizing, preparing input supply or
+publishing any no-work watch/effect original. Supplying both optional pins
+requires both to match. Omission retains previous serialization and planning
+behavior. Later progress and explicit continuation retain their fresh-source
+rules; a content expectation never grants authority or proves continuity.
+
+The spatial [room-stock query](ROOM_STOCK_MCP.md) emits this cross-plugin field
+and preserves the complete room for later fresh delivery/placement review.
+Its embedded plugin-local source digest remains a separate diagnostic.
+
 ## Initial planning and later progress
 
 Plan independently acquires and qualifies its complete native census using the

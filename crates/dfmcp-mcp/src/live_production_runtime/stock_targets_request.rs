@@ -8,9 +8,10 @@ use super::stock_targets_binding::StockTargetsBinding;
 use crate::semantic_work_order_runtime::inventory_baseline::InventoryBaselines;
 use crate::semantic_work_order_runtime::request::Objective;
 use crate::semantic_workforce_runtime::{digest, exhausted, invalid};
+use dfmcp_adapter::live_operations::LiveOperationsObservation;
 use dfmcp_adapter::live_production::ExistingLaborRequirement;
 use dfmcp_adapter::semantic_work_orders::{InventoryQuantityPolicy, StockTargetAssessment};
-use dfmcp_core::{Digest32, EntityId, OperationContext, Result};
+use dfmcp_core::{DfmcpError, Digest32, EntityId, ErrorCode, OperationContext, Result};
 use dfmcp_intent::PreparedPlan;
 use dfmcp_world::PredicateEvidence;
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,14 @@ pub(crate) struct StockTargetsRequest {
         deserialize_with = "inventory_source"
     )]
     pub expected_inventory_source_digest: Option<String>,
+    /// Optional complete census content precondition across producer-local
+    /// generations. It does not replace native source identity or authority.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "inventory_source"
+    )]
+    pub expected_inventory_census_digest: Option<String>,
     pub units: Vec<String>,
     pub labor: String,
     /// Explicitly enable the selected labor before the original order leaves.
@@ -64,6 +73,25 @@ fn interval() -> u64 {
 }
 fn samples() -> u32 {
     1
+}
+
+/// Prepaid validation and encoding scratch for one bounded Operations/1.3
+/// census comparison. Callers retain their original wall/authority checks.
+pub(super) const INVENTORY_CENSUS_CHECK_BYTES: u64 = 8 * 1024 * 1024;
+
+pub(super) fn require_inventory_census(
+    expected: Option<Digest32>,
+    observed: &LiveOperationsObservation,
+) -> Result<()> {
+    if let Some(expected) = expected
+        && observed.inventory_census_digest()? != expected
+    {
+        return Err(DfmcpError::new(
+            ErrorCode::StaleAnchor,
+            "stock-target planning inventory census changed from the complete requested content",
+        ));
+    }
+    Ok(())
 }
 
 fn inventory_source<'de, D: serde::Deserializer<'de>>(
@@ -99,6 +127,13 @@ impl StockTargetsRequest {
             .transpose()
     }
 
+    pub(crate) fn inventory_census_digest(&self) -> Result<Option<Digest32>> {
+        self.expected_inventory_census_digest
+            .as_deref()
+            .map(digest)
+            .transpose()
+    }
+
     pub(crate) const fn quantity_policy(&self) -> InventoryQuantityPolicy {
         self.quantity_policy.policy()
     }
@@ -127,6 +162,7 @@ impl StockTargetsRequest {
 
     pub(crate) fn validate(&self) -> Result<()> {
         self.inventory_source_digest()?;
+        self.inventory_census_digest()?;
         if self.kind != "stock_targets"
             || self.targets.is_empty()
             || self.targets.len() > 4
@@ -284,3 +320,7 @@ impl StockTargetsRequest {
 #[cfg(test)]
 #[path = "stock_targets_request_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "stock_targets_census_tests.rs"]
+mod census_tests;
