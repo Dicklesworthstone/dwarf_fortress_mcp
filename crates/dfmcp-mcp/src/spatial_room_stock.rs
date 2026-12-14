@@ -308,13 +308,27 @@ pub(super) fn render(
         "production_tool":"fortress.plan","production_argument":"request",
         "room_request":original,
         "source_records":report.source_records,"source_bytes":report.source_bytes,
-        "work_units":work_units,"maximum_work":maximum_work,
-        "native_captures":0,"mutation_authority_granted":false,"native_eligibility_proven":false,
-        "worker_selection_verified":false,"production_attribution_proven":false,
-        "terrain_checked":false,"routes_checked":false,"future_output_compatibility_proven":false,
-        "reservation_created":false,"room_completion_proven":false,
-        "interpretation":"Each type uses distinct matching under the original item, material, subtype, same-level distance and exclusion constraints. The finite target is the complete available-furniture baseline plus the missing pieces. Production is a separate stock subgoal; its completion does not prove this room. Native Plan must reacquire the exact inventory census, preserve its independent source identity and verify selected workers, workshop, inputs and the native order queue. After production or other source changes, observe again and route every furnishing for the unchanged room_request before separately reviewed placement and whole-room completion."
+        "work_units":work_units,"maximum_work":maximum_work
     });
+    // Keep the structured payload below the crate's ordinary macro recursion
+    // limit. These metadata fields retain the same values and canonical bytes.
+    out["native_captures"] = json!(0);
+    for flag in [
+        "mutation_authority_granted",
+        "native_eligibility_proven",
+        "worker_selection_verified",
+        "production_attribution_proven",
+        "terrain_checked",
+        "routes_checked",
+        "future_output_compatibility_proven",
+        "reservation_created",
+        "room_completion_proven",
+    ] {
+        out[flag] = json!(false);
+    }
+    out["interpretation"] = json!(
+        "Each type uses distinct matching under the original item, material, subtype, same-level distance and exclusion constraints. The finite target is the complete available-furniture baseline plus the missing pieces. Production is a separate stock subgoal; its completion does not prove this room. Native Plan must reacquire the exact inventory census, preserve its independent source identity and verify selected workers, workshop, inputs and the native order queue. After production or other source changes, observe again and route every furnishing for the unchanged room_request before separately reviewed placement and whole-room completion."
+    );
     if let Some(recipe) = recipe {
         out["room_layout"] = recipe;
         out["compilation_work_units"] = json!(compilation_work);

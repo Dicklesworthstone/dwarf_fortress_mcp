@@ -67,18 +67,18 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 #[derive(Debug)]
-struct SourceAdmission {
-    composite_digest: Digest32,
-    map_digest: Digest32,
-    work_units: u64,
-    assessment_allowance: u64,
+pub(super) struct SourceAdmission {
+    pub(super) composite_digest: Digest32,
+    pub(super) map_digest: Digest32,
+    pub(super) work_units: u64,
+    pub(super) assessment_allowance: u64,
 }
 
 /// OperationsStateView is sealed: the published snapshot and map are borrowed
 /// from the same immutable native state. Both spatial publishers bind their
 /// complete original source digest to observation_profile before publication.
 /// Reusing that fact avoids re-encoding an unrelated complete native roster.
-fn bind_source<S: SpatialStateView + OperationsStateView + ?Sized>(
+pub(super) fn bind_source<S: SpatialStateView + OperationsStateView + ?Sized>(
     state: &S,
     context: &OperationContext,
     room: &RoomIntent,

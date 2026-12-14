@@ -10,6 +10,11 @@ use dfmcp_adapter::live_spatial::citizens::{
 use dfmcp_core::{CapabilityGrant, CapabilityScope, MapCoord, RequestId, SessionId, WorkBudget};
 use dfmcp_world::map_region::{Cell, MapRegion, Region, Shape, Tile};
 
+// Keep the comparison independent of which native host embeds this executor.
+#[allow(dead_code, clippy::duplicate_mod)]
+#[path = "operations_production.rs"]
+mod shared;
+
 fn floor() -> Cell {
     Cell::Visible(Tile {
         native_tiletype: 1,
@@ -329,7 +334,6 @@ fn route_query_preserves_python_and_legacy_ascii_artifact_digests() -> Result<()
 
 #[test]
 fn route_query_does_not_widen_operations_and_preserves_legacy_artifacts() -> Result<()> {
-    use super::super::shared;
     let state = state(observation(
         vec![item(100, "BED", [12, 10, 0], 1)],
         map(),

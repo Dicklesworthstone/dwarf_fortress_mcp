@@ -19,6 +19,8 @@ mod construction;
 mod resilience;
 #[path = "spatial_room_excavation.rs"]
 mod room_excavation;
+#[path = "spatial_room_plan.rs"]
+mod room_plan;
 #[path = "spatial_room_stock.rs"]
 mod room_stock;
 
@@ -41,6 +43,7 @@ enum Query {
     BlueprintLayout(blueprint::Request),
     RoomExcavation(room_excavation::Request),
     RoomStock(room_stock::Request),
+    RoomPlan(room_plan::Request),
     ConstructionProgress(construction::Request),
     MapConnectivity(connectivity::Request),
     MapRouteResilience(resilience::Request),
@@ -99,6 +102,7 @@ pub(super) fn handles(input: &Value) -> bool {
                 | "blueprint_layout"
                 | "room_excavation"
                 | "room_stock"
+                | "room_plan"
                 | "map_connectivity"
                 | "map_route_resilience"
                 | "construction_progress"
@@ -267,7 +271,7 @@ pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateVi
     c.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     validate(input)?;
     let raw_query = &input["query"];
-    if raw_query["kind"] == "room_stock"
+    if matches!(raw_query["kind"].as_str(), Some("room_stock" | "room_plan"))
         && raw_query
             .get("production")
             .is_some_and(|value| !value.is_object())
@@ -276,7 +280,7 @@ pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateVi
     }
     if matches!(
         raw_query["kind"].as_str(),
-        Some("room_excavation" | "room_stock")
+        Some("room_excavation" | "room_stock" | "room_plan")
     ) && let Some(layout) = raw_query.get("room_layout")
         && (!layout.is_object() || !layout["template"].is_object())
     {
@@ -315,6 +319,9 @@ pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateVi
             // result reserves must not narrow the negotiated source allowance.
             return room_stock::execute(state, c, request, maximum_output_bytes);
         }
+        Query::RoomPlan(request) => {
+            return room_plan::execute(state, c, request, maximum_output_bytes);
+        }
         query => query,
     };
     let source = state.source_digest()?;
@@ -323,10 +330,12 @@ pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateVi
     let c = &page_context;
     match query {
         Query::BlueprintLayout(request) => blueprint::execute(state, c, source, request),
-        Query::RoomExcavation(_) | Query::RoomStock(_) => Err(DfmcpError::new(
-            ErrorCode::InternalInvariantViolation,
-            "room analysis bypassed its source admission",
-        )),
+        Query::RoomExcavation(_) | Query::RoomStock(_) | Query::RoomPlan(_) => {
+            Err(DfmcpError::new(
+                ErrorCode::InternalInvariantViolation,
+                "room analysis bypassed its source admission",
+            ))
+        }
         Query::ConstructionProgress(request) => construction::execute(state, c, source, request),
         Query::MapConnectivity(request) => connectivity::execute(state, c, source, request),
         Query::MapRouteResilience(request) => resilience::execute(state, c, source, request),
@@ -474,6 +483,10 @@ pub(super) fn schema() -> Result<Value> {
     variants.push(
         serde_json::from_str(include_str!("../../../schemas/mcp_room_stock_v1.json"))
             .map_err(|_| invalid("room stock schema invalid"))?,
+    );
+    variants.push(
+        serde_json::from_str(include_str!("../../../schemas/mcp_room_plan_v1.json"))
+            .map_err(|_| invalid("room plan schema invalid"))?,
     );
     Ok(base)
 }

@@ -15,6 +15,21 @@ mod semantic_query;
 #[path = "spatial_queries.rs"]
 mod spatial_queries;
 
+/// Exercise the spatial host's actual query dispatcher from shared regression
+/// fixtures without relying on a validation harness's crate-root module names.
+#[cfg(test)]
+pub(crate) fn room_query_for_test<S>(
+    state: &S,
+    context: &OperationContext,
+    input: &Value,
+) -> Result<Value>
+where
+    S: dfmcp_adapter::live_spatial::SpatialStateView
+        + dfmcp_adapter::operations_analysis::OperationsStateView,
+{
+    spatial_queries::execute(state, context, input)
+}
+
 use crate::agent_turn::{AgentPhase, AgentTurnBuilder, ContinuityStatus, empty_active_work};
 use dfmcp_adapter::live_jobs::JobPublication;
 use dfmcp_adapter::live_jobs_rpc::{
@@ -803,7 +818,8 @@ pub fn fortress_explain(session_id: Option<String>) -> String {
             &c,
             json!({"ok":true,"coherence":"one native capture of operations plus requested terrain",
         "allocation":"declared interchangeable stack units whose outermost ground container has a candidate route from the requested origin",
-        "room_stock":"Query room_stock with the complete original room_request to assess distinct missing beds, chairs and tables. Targets equal the complete native available-furniture baseline plus the shortage. Optional production supplies a native citizen seal, selected workers, explicit labor consent and timing, yielding a stock_targets request for separate native fortress.plan review. Its inventory census pin crosses plugin generations without replacing native source identity. Blocked kinds yield no partial proposal. After stock changes, observe again and route the unchanged complete room; this query grants no effect authority or completion credit",
+        "room_plan":"Query room_plan with the complete original or a shared room recipe to choose the next preparation stage under one current source, work allowance and deadline. Existing or pending building footprints at original targets require their retained native owner. Otherwise check residual excavation, complete terrain and entrance access, finite stock and exact delivery in order. Only handoff identifies a separately reviewed action: dig or production fortress.plan, or exact room/furniture fortress.open_session for placement. No automatic effect or room completion is claimed",
+        "room_stock":"Query room_stock with the complete original room_request or an explicit world/site and shared room_layout recipe to assess distinct missing beds, chairs and tables. Targets equal the complete native available-furniture baseline plus the shortage. Optional production supplies a native citizen seal, selected workers, explicit labor consent and timing, yielding a stock_targets request for separate native fortress.plan review. Its inventory census pin crosses plugin generations without replacing native source identity. Blocked kinds yield no partial proposal. After stock changes, observe again and route the unchanged complete room; this query grants no effect authority or completion credit",
         "room_excavation":"Query room_excavation with the complete original room_request, or an explicit world_folder/site and room_layout recipe, before furniture stock exists. Recipe compilation, source reads and assessment share max_work, and the complete original is exported even when excavation is blocked. It checks every original floor and wall, reports current entrance access and proposes only remaining observed floor-wall excavation. A returned dig_request retains the entire original for the separate dig owner; fresh native eligibility and review remain required. Reassess the same complete room before furnishing; residual designation never proves room completion",
         "unknown":["full unit navigation","native job requirement satisfaction","outside-region routes","safety","citizen state"],
         "history":"optional fixed-profile archive; history lists captures and historical_query reads an exact past record; no cross-profile import"}),

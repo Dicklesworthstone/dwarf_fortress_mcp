@@ -1,5 +1,48 @@
 # Implementation Status
 
+## Unreleased — Coordinate complete-room preparation from one current source
+
+The current read-only room_plan query now joins residual excavation, existing
+placement detection, complete terrain/entrance checks, finite stock production
+and exact original-preserving delivery. It accepts a complete retained original
+or any of the four shared room recipes. All stages use one current spatial
+source, cumulative work ceiling and original deadline. The query exports only
+the selected next handoff to the existing dig, combined-production or placement
+owner; native acquisition, explicit review and effects stay with that owner.
+
+Every original furnishing target is checked against map building occupancy and
+the complete native building roster, including unfinished footprints before map
+flags appear. Such targets require the retained original owner and receipt-backed
+monitor; installed furniture cannot become a spurious inventory shortage or a
+replacement order. Terrain shape matching alone does not satisfy retained
+entrance access. Delivery reuses the existing sequencer and rejects candidates
+that would strengthen the original dependencies. No completed-room claim,
+automatic stage execution, reservation or native authority is created.
+
+The original, selected native artifacts, per-stage diagnostics, cumulative work
+and cancellation are retained through complete output admission. The route path
+now accepts the parent's checkpoint through its final export. Native handoff
+arguments round-trip through the real dig, stock and fixed-furniture codecs.
+See [the workflow](docs/ROOM_PLAN_MCP.md). Owning bead: df-room-native-handoff-6e3.
+
+Validation: complete production core/world/intent/adapter libraries compile.
+All 36 targeted adapter tests pass (16 room preparation, 16 room stock, four
+census). All 30 targeted MCP component tests pass (13 stock including four recipe
+tests, 12 room planning, two route-callback and three native census tests).
+The MCP component build uses the crate's default recursion limit; validation
+exposed and fixed the oversized stock JSON macro and a test-wrapper Sized bound.
+The earlier stock authority fixture's BTreeSet insertion is also corrected.
+All 299 normative schema cases pass (184 stock and 115 room planning), with
+focused latest-nightly formatting and whitespace checks passing.
+
+MCP execution uses actual synchronous query, handoff, codec and guard source;
+unrelated laboratory/watch tests and the FastMCP/asynchronous native-owner
+shell are outside that component harness. The required verify script passed
+its initial integrity, receipt, status and source-custody checks before the
+bounded run timed out during broader repository contracts. Release qualification
+refused the in-progress dirty worktree. No full workspace, native/gameplay,
+compatibility-registry or production-admission qualification is claimed.
+
 ## Unreleased — Compile room recipes directly into finite stock proposals
 
 The current room_stock query accepts either a complete retained room_request

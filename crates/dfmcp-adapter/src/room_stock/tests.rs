@@ -423,7 +423,9 @@ fn authority_and_cancellation_are_required_before_source_work() {
         match mode {
             0 => ctx.grants.clear(),
             1 => ctx.grants[0].capability = Capability::Plan,
-            2 => ctx.grants[0].scope.entity_ids.push(EntityId::new(1)),
+            2 => {
+                ctx.grants[0].scope.entity_ids.insert(EntityId::new(1));
+            }
             3 => ctx.grants[0].remaining_uses = Some(1),
             _ => ctx.grants[0].expires_at_tick = Some(GameTick(1)),
         }

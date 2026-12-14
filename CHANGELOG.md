@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — Select and preserve the next complete-room preparation stage
+
+Add room_plan to both current spatial profiles. Select residual excavation,
+terrain/access remediation, finite production or exact furniture delivery for
+one unchanged original and source. Guard every original target against existing
+or pending native building footprints, so installed furniture never creates a
+replacement production order. Preserve original dependencies and export only the
+selected separately reviewed native handoff. Carry cumulative work and parent
+cancellation through delivery and complete output publication.
+
+Add 16 preparation tests, 12 MCP workflow tests and two route-callback tests.
+All 66 targeted adapter/MCP tests pass, including the four recipe tests and
+native census guards added earlier. Complete core/world/intent/adapter production
+libraries compile; the actual-source MCP component builds at the default macro
+recursion limit after splitting the oversized stock result expression. Correct
+test-only BTreeSet and Sized-bound errors exposed by execution. All 299 stock and
+room-planning schema cases pass. Full workspace and native/live qualification
+remain open; no automatic stage effects or production admission are added.
+
 ## Unreleased — Start furniture production planning from complete room recipes
 
 Accept the four shared room recipes directly in room_stock, preserving their

@@ -245,7 +245,7 @@ fn recipe_excavation_original_routes_after_fresh_complete_terrain_and_furniture_
         "room_layout":{"origin":[12,12,2],
             "template":{"kind":"bedroom_cluster","rooms":2,"room_size":[3,3]}}
     }});
-    let survey = crate::spatial_queries::execute(&before, &c, &recipe)?;
+    let survey = crate::live_spatial_server::room_query_for_test(&before, &c, &recipe)?;
     assert_eq!(survey["status"], "excavation_proposed");
     assert_eq!(survey["residual"]["target_count"], 2);
     let retained = survey["dig_request"]["room_request"]
@@ -614,5 +614,114 @@ fn retained_complete_handoffs_share_exact_work_source_and_final_output_limits() 
             Err(error) if error.code == ErrorCode::BudgetExceeded));
     }
     assert_eq!(execute(&source, &c, &input)?, exact);
+    Ok(())
+}
+
+#[test]
+fn parent_room_delivery_preserves_regular_artifacts_and_original_dependency_refusals() -> Result<()>
+{
+    for access in [false, true] {
+        let (original, terrain, items) = constrained(access)?;
+        let source = state(observation(items, terrain, "region1", 3, "Urist")?)?;
+        let c = context(&source)?;
+        let raw = room_construction_request::request(&original)?.to_string();
+        let regular = execute(&source, &c, &retained_input(&original)?)?;
+        let mut checkpoints = 0usize;
+        let nested = room_delivery_with_check(
+            &source,
+            &c,
+            &raw,
+            route::MAX_WORK,
+            route::MAX_ROUTE_STEPS,
+            c.budget.max_bytes,
+            &mut || {
+                checkpoints += 1;
+                Ok(())
+            },
+        )?;
+        assert!(checkpoints > 4);
+        assert_available(&nested, &original)?;
+        assert_eq!(nested, regular);
+    }
+
+    // A parent cannot turn a selected delivery's extra dependency into an
+    // authorized replacement for the original room's graph.
+    let (source, basic) = sequence::corridor(&[])?;
+    let original = corridor_original(&basic, false)?;
+    let c = context(&source)?;
+    let raw = room_construction_request::request(&original)?.to_string();
+    let regular = execute(&source, &c, &retained_input(&original)?)?;
+    let nested = room_delivery_with_check(
+        &source,
+        &c,
+        &raw,
+        route::MAX_WORK,
+        route::MAX_ROUTE_STEPS,
+        c.budget.max_bytes,
+        &mut || Ok(()),
+    )?;
+    assert_eq!(nested["status"], "room_original_dependency_conflict");
+    assert_unavailable(&nested, &original)?;
+    assert_eq!(nested, regular);
+    Ok(())
+}
+
+#[test]
+fn parent_room_delivery_cancellation_covers_intake_search_and_final_export() -> Result<()> {
+    let (original, terrain, items) = constrained(true)?;
+    let source = state(observation(items, terrain, "region1", 3, "Urist")?)?;
+    let c = context(&source)?;
+    let raw = room_construction_request::request(&original)?.to_string();
+    let mut total = 0usize;
+    let complete = room_delivery_with_check(
+        &source,
+        &c,
+        &raw,
+        route::MAX_WORK,
+        route::MAX_ROUTE_STEPS,
+        c.budget.max_bytes,
+        &mut || {
+            total += 1;
+            Ok(())
+        },
+    )?;
+    assert_available(&complete, &original)?;
+    assert!(total > 4);
+    for stop in [1, 2, total / 2, total] {
+        let mut checked = 0usize;
+        let outcome = room_delivery_with_check(
+            &source,
+            &c,
+            &raw,
+            route::MAX_WORK,
+            route::MAX_ROUTE_STEPS,
+            c.budget.max_bytes,
+            &mut || {
+                checked += 1;
+                if checked == stop {
+                    return Err(DfmcpError::new(
+                        ErrorCode::CancellationRequested,
+                        "parent room planning cancelled",
+                    ));
+                }
+                Ok(())
+            },
+        );
+        assert!(matches!(outcome,
+            Err(error) if error.code == ErrorCode::CancellationRequested));
+        assert_eq!(checked, stop);
+    }
+    assert_eq!(
+        room_delivery_with_check(
+            &source,
+            &c,
+            &raw,
+            route::MAX_WORK,
+            route::MAX_ROUTE_STEPS,
+            c.budget.max_bytes,
+            &mut || Ok(()),
+        )?,
+        complete
+    );
     Ok(())
 }

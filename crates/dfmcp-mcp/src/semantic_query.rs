@@ -26,6 +26,8 @@ mod query_watch;
 mod ranked_entity_query;
 #[path = "related_entity_query.rs"]
 mod related_entity_query;
+#[path = "spatial_furniture_allocation.rs"]
+mod room_delivery;
 #[path = "spatial_entity_query.rs"]
 mod spatial_entity_query;
 #[path = "weighted_route_query.rs"]
@@ -40,6 +42,35 @@ use serde_json::{Value, json};
 /// Keep anchor serialization independent of the server embedding this module.
 pub(crate) fn anchor_json(anchor: StateAnchor) -> Value {
     core_query::anchor_json(anchor)
+}
+
+/// Evaluate the unchanged complete room's delivery handoff against this exact
+/// source. The enclosing room coordinator owns the shared deadline and reserves
+/// its response independently of the original source-admission allowance.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn room_delivery_with_check<S>(
+    state: &S,
+    context: &OperationContext,
+    room_request: &str,
+    maximum_work: u64,
+    max_route_steps: u32,
+    maximum_output_bytes: u64,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<Value>
+where
+    S: dfmcp_adapter::live_spatial::SpatialStateView
+        + dfmcp_adapter::operations_analysis::OperationsStateView
+        + ?Sized,
+{
+    room_delivery::room_delivery_with_check(
+        state,
+        context,
+        room_request,
+        maximum_work,
+        max_route_steps,
+        maximum_output_bytes,
+        check,
+    )
 }
 
 /// Pure native predicate inspection for hosts that own their source and work

@@ -303,8 +303,64 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
     input: &Value,
     maximum_output_bytes: u64,
 ) -> Result<Value> {
+    execute_single_with_check(state, context, input, maximum_output_bytes, &mut || Ok(()))
+}
+
+/// Keep the retained original's complete request and dependency graph while a
+/// parent room query supplies its remaining work and publication allowances.
+/// The parent checkpoint covers parsing, route search and complete export; it
+/// grants no additional query or native placement authority.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn room_delivery_with_check<S: SpatialStateView + OperationsStateView + ?Sized>(
+    state: &S,
+    context: &OperationContext,
+    room_request: &str,
+    maximum_work: u64,
+    max_route_steps: u32,
+    maximum_output_bytes: u64,
+    parent_check: &mut dyn FnMut() -> Result<()>,
+) -> Result<Value> {
     let started = Instant::now();
-    check(context, started)?;
+    let mut checkpoint = || {
+        check(context, started)?;
+        parent_check()
+    };
+    checkpoint()?;
+    let original = crate::room_construction_request::parse(room_request)?;
+    let input = json!({
+        "schema":"dfmcp.query/1",
+        "query":{
+            "kind":"furniture_route_allocation",
+            "world_folder":original.furniture().folder(),
+            "site":original.furniture().site(),
+            "room_request":room_request,
+            "maximum_work":maximum_work,
+            "max_route_steps":max_route_steps,
+            "sequence_deliveries":true
+        }
+    });
+    execute_single_with_check(
+        state,
+        context,
+        &input,
+        maximum_output_bytes,
+        &mut checkpoint,
+    )
+}
+
+fn execute_single_with_check<S: SpatialStateView + OperationsStateView + ?Sized>(
+    state: &S,
+    context: &OperationContext,
+    input: &Value,
+    maximum_output_bytes: u64,
+    parent_check: &mut dyn FnMut() -> Result<()>,
+) -> Result<Value> {
+    let started = Instant::now();
+    let mut checkpoint = || {
+        check(context, started)?;
+        parent_check()
+    };
+    checkpoint()?;
     validate_shape(input)?;
     let envelope: Envelope = serde_json::from_value(input.clone())
         .map_err(|_| invalid("invalid closed route furniture query"))?;
@@ -402,7 +458,7 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
             site,
             excluded_items,
             maximum_work,
-            &mut || check(context, started),
+            &mut checkpoint,
         )?;
         terrain = Some(compiled.terrain);
         layout_work = compiled.work_units;
@@ -428,6 +484,7 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
             .filter(|remaining| *remaining > 0)
             .ok_or_else(|| budget("no work remains after complete room layout compilation"))?,
     };
+    checkpoint()?;
     let elapsed = started.elapsed().as_millis();
     if elapsed >= u128::from(context.budget.max_wall_millis) {
         return Err(budget(
@@ -448,7 +505,7 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
                 max_search_nodes: search_nodes,
                 require_optimal: require_optimal_delivery,
             },
-            &mut || check(context, started),
+            &mut checkpoint,
         )?)
     } else {
         None
@@ -461,7 +518,7 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
             site,
             &requested,
             options,
-            &mut || check(context, started),
+            &mut checkpoint,
         )?)
     } else {
         None
@@ -486,7 +543,7 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
             site,
             &requested,
             options,
-            &mut || check(context, started),
+            &mut checkpoint,
         )?;
         &plain_report
     };
@@ -709,7 +766,7 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
             terrain,
             report.map_digest,
             maximum_work,
-            &mut || check(context, started),
+            &mut checkpoint,
         )?;
     }
     if let Some(evidence) = layout_evidence {
@@ -728,7 +785,7 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
             "complete route furniture result cannot fit after required Agent Turn; increase the output budget",
         ));
     }
-    check(context, started)?;
+    checkpoint()?;
     Ok(payload)
 }
 

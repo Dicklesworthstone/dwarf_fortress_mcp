@@ -161,6 +161,11 @@ is returned.
 
 This query performs zero native captures. It proves no terrain/routes, future
 output compatibility, native eligibility, production attribution or room
-completion and grants no mutation authority. Automatic stage control, live
+completion and grants no mutation authority. Automatic stage execution, live
 DFHack qualification and production admission remain separate work. See the
 current [validation scope](../IMPLEMENTATION_STATUS.md).
+
+Use [room_plan](ROOM_PLAN_MCP.md) when the next preparation stage is unknown.
+It checks terrain and existing or pending placement before considering stock,
+then reuses this finite handoff or the complete original's delivery analysis.
+Each selected native action still requires separate review.
