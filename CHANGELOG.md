@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Keep the complete room while preparing its remaining excavation
+
+Add a bounded original-room residual planner with complete terrain and halo
+checks, without requiring furniture stock. Retain the full room in the native
+dig parent so every child key and recovery path keeps the same floor, wall,
+furnishing and entrance conditions. Legacy parent bytes and native effect
+protocols remain unchanged. Seventeen regressions are added; Rust execution
+is still pending after compiler termination and host interruption. See
+[the contract](docs/ROOM_RESIDUAL_EXCAVATION_RUST.md) and
+[qualification details](IMPLEMENTATION_STATUS.md).
+
 ## Unreleased — Find the first complete observed room site
 
 Add an optional bounded origin grid to room recipes. Try up to 16 sites under

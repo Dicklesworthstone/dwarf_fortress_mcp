@@ -8,11 +8,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dfmcp_core::{DfmcpError, Digest32, ErrorCode, Result};
+use dfmcp_core::{DfmcpError, Digest32, ErrorCode, MapCoord, MapCuboid, Result};
 
 use crate::dig_designation::journal::session::DigSessionView;
 use crate::dig_designation::journal::{DigBinding, DigRecord, DigState};
 use crate::dig_designation::{DigEffect, DigObservation, DigPhase, DigReason, DigRegion};
+use crate::room_intent::{MAX_ROOM_INTENT_BYTES, RoomIntent};
 
 pub mod clock;
 pub mod monitor;
@@ -25,7 +26,23 @@ pub const MAX_VOLUME: u64 = 1024;
 pub const MAX_STEPS: usize = 128;
 pub const MAX_BLUEPRINT_BYTES: usize = 16 * 1024;
 pub const MAX_DEFINITION_BYTES: usize = 32 * 1024;
+// The accepted DFMDG016 representation is smaller than its 16 KiB envelope:
+// fixed header + at most 512 folder bytes + 300 fully visible 32-byte cells.
+// The complete new room generation still fits the unchanged legacy store cap.
+const _: () = assert!(
+    8 + 2
+        + MAX_PARTS * 24
+        + 4
+        + 1024
+        + 4
+        + (8 + 3 * 8 + 4 * 4 + 5 * 4 + 1 + 2 + 512 + 2 + crate::dig_designation::MAX_CELLS * 32)
+        + 32
+        + 4
+        + MAX_ROOM_INTENT_BYTES
+        <= MAX_DEFINITION_BYTES
+);
 const DEFINITION_MAGIC: &[u8; 8] = b"DFMDBD01";
+const ROOM_DEFINITION_MAGIC: &[u8; 8] = b"DFMDBD02";
 
 fn invalid(message: &str) -> DfmcpError {
     DfmcpError::new(ErrorCode::InvalidRequest, message)
@@ -204,6 +221,21 @@ impl Layout {
     pub fn digest(&self) -> Digest32 {
         self.digest
     }
+    /// Pure preflight for an original room-backed mining request. Every exact
+    /// target must be one of its required floors; walls, gaps, and other levels
+    /// cannot acquire excavation authority through this association.
+    pub fn validate_room(&self, room: &RoomIntent) -> Result<()> {
+        let terrain = room.terrain();
+        require(
+            self.targets.iter().all(|&position| {
+                terrain
+                    .region()
+                    .index(position)
+                    .is_some_and(|index| terrain.floor_mask()[index / 8] & (1 << (index % 8)) != 0)
+            }),
+            "room mining blueprint contains a target outside its original required floors",
+        )
+    }
     fn validate_scope(&self, binding: &DigBinding) -> Result<()> {
         require(
             self.regions.iter().all(|region| {
@@ -232,6 +264,7 @@ pub struct BatchDefinition {
     binding: DigBinding,
     journal_id: Digest32,
     bootstrap: DigObservation,
+    room: Option<RoomIntent>,
     id: Digest32,
 }
 impl BatchDefinition {
@@ -241,8 +274,53 @@ impl BatchDefinition {
         journal_id: Digest32,
         bootstrap: DigObservation,
     ) -> Result<Self> {
+        Self::build(layout, binding, journal_id, bootstrap, None)
+    }
+    /// Retain a complete original room, independently of the map survey which
+    /// proposed this residual layout. Native source/eligibility is established
+    /// only by the ordinary original bootstrap and fresh child preparations.
+    pub fn new_for_room(
+        layout: Layout,
+        binding: DigBinding,
+        journal_id: Digest32,
+        bootstrap: DigObservation,
+        room: RoomIntent,
+    ) -> Result<Self> {
+        Self::build(layout, binding, journal_id, bootstrap, Some(room))
+    }
+    fn build(
+        layout: Layout,
+        binding: DigBinding,
+        journal_id: Digest32,
+        bootstrap: DigObservation,
+        room: Option<RoomIntent>,
+    ) -> Result<Self> {
         layout.validate_scope(&binding)?;
         layout.validate_dimensions(bootstrap.dimensions())?;
+        if let Some(room) = &room {
+            layout.validate_room(room)?;
+            let region = room.terrain().region();
+            let end: [u32; 3] = std::array::from_fn(|axis| region.origin[axis] + region.size[axis]);
+            let area = MapCuboid::new(
+                MapCoord::new(
+                    region.origin[0] as i32,
+                    region.origin[1] as i32,
+                    region.origin[2] as i32,
+                ),
+                MapCoord::new(
+                    (end[0] - 1) as i32,
+                    (end[1] - 1) as i32,
+                    (end[2] - 1) as i32,
+                ),
+            )?;
+            require(
+                room.furniture().folder() == binding.folder()
+                    && room.furniture().site() == binding.site()
+                    && binding.scope().contains_cuboid(area)
+                    && (0..3).all(|axis| end[axis] <= bootstrap.dimensions()[axis]),
+                "complete original room exceeds the native fortress, scope or map dimensions",
+            )?;
+        }
         require(
             journal_id != Digest32::ZERO,
             "blueprint requires an original native journal identity",
@@ -260,6 +338,7 @@ impl BatchDefinition {
             binding,
             journal_id,
             bootstrap,
+            room,
             id: Digest32::ZERO,
         };
         let bytes = out.canonical_bytes();
@@ -267,7 +346,14 @@ impl BatchDefinition {
             bytes.len() <= MAX_DEFINITION_BYTES,
             "blueprint definition exceeds bound",
         )?;
-        out.id = hash(b"dfmcp-dig-blueprint-batch-rust/1", &bytes);
+        out.id = hash(
+            if out.room.is_some() {
+                b"dfmcp-dig-blueprint-batch-rust/2"
+            } else {
+                b"dfmcp-dig-blueprint-batch-rust/1"
+            },
+            &bytes,
+        );
         Ok(out)
     }
     pub fn layout(&self) -> &Layout {
@@ -282,6 +368,9 @@ impl BatchDefinition {
     pub fn bootstrap(&self) -> &DigObservation {
         &self.bootstrap
     }
+    pub fn room(&self) -> Option<&RoomIntent> {
+        self.room.as_ref()
+    }
     pub fn id(&self) -> Digest32 {
         self.id
     }
@@ -293,7 +382,11 @@ impl BatchDefinition {
         Ok(format!("db-{}-{index:03}", self.id))
     }
     pub fn canonical_bytes(&self) -> Vec<u8> {
-        let mut out = DEFINITION_MAGIC.to_vec();
+        let mut out = if self.room.is_some() {
+            ROOM_DEFINITION_MAGIC.to_vec()
+        } else {
+            DEFINITION_MAGIC.to_vec()
+        };
         out.extend_from_slice(&(self.layout.parts.len() as u16).to_be_bytes());
         for part in &self.layout.parts {
             for value in part.origin.into_iter().chain(part.size) {
@@ -306,6 +399,10 @@ impl BatchDefinition {
             out.extend_from_slice(bytes);
         }
         out.extend_from_slice(self.journal_id.as_bytes());
+        if let Some(room) = &self.room {
+            out.extend_from_slice(&(room.canonical_bytes().len() as u32).to_be_bytes());
+            out.extend_from_slice(room.canonical_bytes());
+        }
         out
     }
     pub fn decode(raw: &[u8]) -> Result<Self> {
@@ -314,8 +411,9 @@ impl BatchDefinition {
             "blueprint definition exceeds bound",
         )?;
         let mut reader = Bytes(raw);
+        let magic = reader.take(8)?;
         require(
-            reader.take(8)? == DEFINITION_MAGIC,
+            magic == DEFINITION_MAGIC || magic == ROOM_DEFINITION_MAGIC,
             "invalid blueprint parent format",
         )?;
         let count = u16::from_be_bytes(reader.array()?) as usize;
@@ -335,8 +433,13 @@ impl BatchDefinition {
         let bootstrap =
             DigObservation::decode(reader.field(crate::dig_designation::MAX_CAPTURE_BYTES)?)?;
         let journal_id = Digest32::from_bytes(reader.array()?);
+        let room = if magic == ROOM_DEFINITION_MAGIC {
+            Some(RoomIntent::decode(reader.field(MAX_ROOM_INTENT_BYTES)?)?)
+        } else {
+            None
+        };
         require(reader.0.is_empty(), "trailing blueprint parent bytes")?;
-        let out = Self::new(layout, binding, journal_id, bootstrap)?;
+        let out = Self::build(layout, binding, journal_id, bootstrap, room)?;
         require(
             out.canonical_bytes() == raw,
             "noncanonical blueprint parent bytes",

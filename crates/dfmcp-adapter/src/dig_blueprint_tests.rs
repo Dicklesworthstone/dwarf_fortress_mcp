@@ -13,6 +13,9 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
 use std::rc::Rc;
 
+#[path = "dig_blueprint/room_tests.rs"]
+mod room_tests;
+
 fn part(origin: [u32; 3], size: [u32; 3]) -> BlueprintPart {
     BlueprintPart { origin, size }
 }

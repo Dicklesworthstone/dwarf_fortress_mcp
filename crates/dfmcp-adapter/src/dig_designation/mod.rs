@@ -14,6 +14,9 @@ use dfmcp_core::{Digest32, ErrorCode, FortressId, MapCoord, MapCuboid, Result};
 use crate::bounded_run::{Reader, error, hash, require, validate_key};
 
 pub const MAX_CAPTURE_BYTES: usize = 16 * 1024;
+/// Positive observed heat hazard shared by map candidate planners. Native
+/// captures additionally check hazards and occupancy absent from map records.
+pub(crate) const MAX_OBSERVED_TEMPERATURE: u16 = 10080;
 pub const MAX_EFFECT_BYTES: usize = 334;
 pub const MAX_PLAN_BYTES: usize = MAX_CAPTURE_BYTES + 143;
 pub const MAX_CELLS: usize = 300;

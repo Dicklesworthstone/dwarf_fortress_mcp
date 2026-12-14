@@ -308,7 +308,7 @@ impl Progress {
     }
 }
 
-fn cell_status(cell: Option<&Cell>, requirement: &'static str) -> &'static str {
+pub(crate) fn cell_status(cell: Option<&Cell>, requirement: &'static str) -> &'static str {
     match cell {
         None | Some(Cell::Unallocated) => "missing",
         Some(Cell::Hidden) => "hidden",
@@ -338,7 +338,7 @@ fn cell_status(cell: Option<&Cell>, requirement: &'static str) -> &'static str {
     }
 }
 
-fn assess_terrain(
+pub(crate) fn assess_terrain(
     requirements: &crate::room_intent::TerrainRequirements,
     map: &dfmcp_world::map_region::MapRegion,
     check: &mut dyn FnMut() -> Result<()>,

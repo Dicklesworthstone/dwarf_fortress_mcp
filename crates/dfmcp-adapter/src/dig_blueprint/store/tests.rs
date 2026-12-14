@@ -256,6 +256,106 @@ fn exact_parent_replays_and_query_only_stop_is_permanent_and_idempotent() -> Res
 }
 
 #[test]
+fn original_room_survives_stop_and_offline_recovery_without_rebinding_or_outer_format_change()
+-> Result<()> {
+    use crate::furniture_allocation::{Kind, Request, Slot};
+    use crate::furniture_handoff::FurnitureRequest;
+    use crate::room_intent::{RoomIntent, TerrainRequirements};
+    use dfmcp_world::map_region::Region;
+
+    let legacy = definition()?;
+    let region = Region {
+        origin: [14, 14, 2],
+        size: [6, 6, 1],
+    };
+    let floors = (0..region.volume().map_err(|_| corrupt())?)
+        .map(|index| region.position(index).ok_or_else(corrupt))
+        .collect::<Result<Vec<_>>>()?;
+    let furniture = FurnitureRequest::new(
+        legacy.binding().folder().into(),
+        legacy.binding().site(),
+        Request {
+            slots: vec![Slot {
+                name: "original-bed".into(),
+                kind: Kind::Bed,
+                target: [15, 15, 2],
+                after: Vec::new(),
+                material: Some((0, 1)),
+                subtype: None,
+                max_distance: 400,
+            }],
+            excluded_items: vec![42],
+        },
+    )?;
+    let room = RoomIntent::with_entrance(
+        furniture,
+        TerrainRequirements::new(region, floors, Vec::new())?,
+        [14, 14, 2],
+    )?;
+    let definition = BatchDefinition::new_for_room(
+        legacy.layout().clone(),
+        legacy.binding().clone(),
+        legacy.journal_id(),
+        legacy.bootstrap().clone(),
+        room.clone(),
+    )?;
+    let memory = Memory::default();
+    let mut owner = BatchStore::open(
+        memory.clone(),
+        &context()?,
+        DigMode::Control,
+        Some(definition.clone()),
+        true,
+        None,
+    )?;
+    let initial = owner.recovery();
+    let original = memory.disk.borrow().bytes.clone();
+    assert_eq!(&original[..8], b"DFMDBJ01");
+    assert_eq!(&original[12..20], b"DFMDBD02");
+    assert_eq!(
+        &original[12..12 + definition.canonical_bytes().len()],
+        definition.canonical_bytes()
+    );
+    owner.stop(&query_context()?)?;
+    let stopped = owner.recovery();
+    drop(owner);
+    let before = memory.disk.borrow().bytes.clone();
+    let mut offline = reopen(memory.clone(), DigMode::Offline, initial)?;
+    offline.verify(&query_context()?)?;
+    assert_eq!(offline.definition(), &definition);
+    assert_eq!(offline.definition().room(), Some(&room));
+    assert_eq!(offline.recovery(), stopped);
+    assert!(offline.durable_stopped());
+    drop(offline);
+    let replacement = RoomIntent::with_entrance(
+        room.furniture().clone(),
+        room.terrain().clone(),
+        [14, 15, 2],
+    )?;
+    let substitute = BatchDefinition::new_for_room(
+        legacy.layout().clone(),
+        legacy.binding().clone(),
+        legacy.journal_id(),
+        legacy.bootstrap().clone(),
+        replacement,
+    )?;
+    assert!(
+        BatchStore::open(
+            memory.clone(),
+            &query_context()?,
+            DigMode::Offline,
+            Some(substitute),
+            false,
+            Some(stopped)
+        )
+        .is_err()
+    );
+    assert_eq!(memory.disk.borrow().bytes, before);
+    assert_eq!(&before[..original.len()], original);
+    Ok(())
+}
+
+#[test]
 fn creation_requires_exact_control_definition_and_never_reinitializes_existing_bytes() -> Result<()>
 {
     let pin = initial_recovery(&definition()?)?;

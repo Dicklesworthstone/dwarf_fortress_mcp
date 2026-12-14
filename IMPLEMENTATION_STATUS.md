@@ -1,5 +1,44 @@
 # Implementation Status
 
+## Unreleased — Retain complete original rooms through native residual excavation
+
+The Rust adapter can now assess an original room before furniture stock exists
+and derive the complete remaining floor excavation from one spatial capture.
+It keeps already-correct floors and every required wall in the original goal,
+selects only observed dry, undesignated, unoccupied wall cells, and checks the
+full three-dimensional one-cell halo. Unknown, unsafe or oversized work blocks
+the entire proposal. Current entrance access remains distinct from future
+access, furniture readiness and completion. Exact-cover partitioning and
+source, scratch, deadline and work allowances are bounded.
+
+The native dig parent can retain the full canonical RoomIntent in DFMDBD02.
+Its separate version 2 digest domain binds every floor, wall, furnishing
+constraint and entrance into every child key. Target selection must remain a
+subset of original required floors; fortress, map and operator scope apply to
+the entire retained room. The existing 32 KiB definition and 64 KiB parent
+limits remain sufficient. Legacy DFMDBD01 bytes, identities and keys, outer
+custody, monitoring and clock formats remain unchanged. Recovery retains the
+original without restoring a review seal or retry permission. Completing the
+residual alone never proves the larger room complete.
+
+Seventeen focused Rust regressions were added: ten residual-planner tests,
+six room-backed parent tests and one stopped-parent recovery test. Source
+review and affected-source whitespace checks passed. Their execution remains
+pending: locked/offline Cargo resolved all 336 packages and checked core,
+world and intent, but the adapter compiler terminated with SIGKILL without a
+Rust source diagnostic. A focused actual-source retry compiled core, then
+world terminated near its configured CPU limit before adapter execution; the
+cause is unconfirmed. The host subsequently disconnected. No new Rust test
+pass, complete adapter build or full workspace qualification is claimed.
+The verification script stopped at missing br; the qualification attempt
+required a clean source revision while implementation was in progress.
+
+This commit checkpoints the adapter implementation while MCP integration and
+focused validation continue. Native DFHack/live qualification, production
+orders for shortages and production admission remain open. See
+[the residual contract](docs/ROOM_RESIDUAL_EXCAVATION_RUST.md) and
+architecture/room_native_handoff.json (df-room-native-handoff-6e3).
+
 ## Unreleased — Select a complete observed room site
 
 Optional room_layout.origin_grid now evaluates at most 16 nearby origins in

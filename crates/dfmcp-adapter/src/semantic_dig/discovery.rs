@@ -11,12 +11,11 @@ use dfmcp_core::{
 use dfmcp_world::map_reachability::{MapCheckError, Reachability};
 use dfmcp_world::map_region::{Cell, MAX_MAP_TILES, MapRegion, Shape};
 
-use crate::dig_designation::DigRegion;
+use crate::dig_designation::{DigRegion, MAX_OBSERVED_TEMPERATURE};
 
 pub const MAX_ORIGINS_PER_PAGE: usize = 4096;
 pub const MAX_CANDIDATES_PER_PAGE: usize = 32;
 pub const SHORTEST_APPROACH_POLICY: &str = "observed_shortest_approach_steps_z_y_x/1";
-const MAX_OBSERVED_TEMPERATURE: u16 = 10080;
 // Covers bounded heap comparisons and the two SHA-256 blocks of each origin
 // record. The existing 128-byte logical-work multiplier remains conservative.
 const RANKED_ORIGIN_WORK: u64 = 256;

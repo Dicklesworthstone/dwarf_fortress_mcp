@@ -1,7 +1,7 @@
 {
   "schema_version": "dfmcp.room-native-handoff/1",
   "bead": "df-room-native-handoff-6e3",
-  "status": "python_component_qualified_development",
+  "status": "python_component_qualified_native_adapter_validation_pending",
   "production_admitted": false,
   "python_export": {
     "entrypoint": "scripts/export_room_furniture.py",
@@ -57,5 +57,43 @@
     "skips": 0,
     "warnings_denied": true
   },
-  "qualification": "synthetic_map_private_file_and_real_cli_components_only"
+  "qualification": "Python components executed; native adapter source reviewed; Rust compilation/test execution and native/live qualification remain pending",
+  "rust_residual_survey": {
+    "entrypoint": "dfmcp_adapter::room_excavation::assess_with_check",
+    "policy": "complete-original-room-residual-excavation/1",
+    "maximum_work": 1000000,
+    "maximum_blocker_rows": 128,
+    "maximum_original_region_cells": 4096,
+    "maximum_parts": 32,
+    "maximum_residual_targets": 512,
+    "maximum_residual_enclosure_cells": 1024,
+    "maximum_native_regions": 128,
+    "halo": "full_three_dimensional_one_cell_union",
+    "requires_furniture_stock": false,
+    "successful_subsets": false,
+    "native_eligibility_proven": false,
+    "room_completion_proven": false,
+    "assessment_digest_domain": "dfmcp-room-residual-excavation-rust/1\u0000"
+  },
+  "native_dig_parent": {
+    "generation": "DFMDBD02",
+    "digest_domain": "dfmcp-dig-blueprint-batch-rust/2",
+    "retains": "complete_canonical_original_room_intent",
+    "child_keys_bind_complete_original": true,
+    "selected_targets_must_be_original_required_floors": true,
+    "scope_and_fortress_apply_to_complete_room": true,
+    "maximum_definition_bytes": 32768,
+    "maximum_store_bytes": 65536,
+    "maximum_valid_definition_bytes": 29501,
+    "legacy_generation_unchanged": "DFMDBD01",
+    "outer_store_monitor_clock_formats_unchanged": true,
+    "restores_review_or_retry_authority": false
+  },
+  "rust_validation": {
+    "added_adapter_tests": 17,
+    "source_reviewed": true,
+    "adapter_tests_executed": false,
+    "full_adapter_build_completed": false,
+    "full_workspace_qualified": false
+  }
 }
