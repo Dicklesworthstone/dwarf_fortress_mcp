@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Export original furnishings after whole-room completion and a fresh map check.
+"""Export original room conditions after completion and a fresh map check.
 
-Read-only development bridge into the existing furniture-request/1 consumer.
+Read-only development bridge into existing furniture and native room consumers.
 Never allocate items, prepare/commit effects, renew a goal, or repair a journal.
-Beads: df-dfhack-bridge-plane-c-pic.3/.4/.5 (WP-05/WP-10; remain open).
+Beads: df-room-native-handoff-6e3; df-dfhack-bridge-plane-c-pic.3/.4/.5 (remain open).
 """
 from __future__ import annotations
 
@@ -17,8 +17,13 @@ from typing import Callable
 
 SCHEMA = 'dfmcp.room-furniture-export/1'
 POLICY = 'dfmcp.completed-room-fresh-terrain-handoff/1'
+ROOM_SCHEMA = 'dfmcp.room-furniture-export/2'
+ROOM_POLICY = 'dfmcp.completed-room-fresh-room-handoff/2'
 MAX_OUTPUT = 262144
 MAX_REQUEST = 16384
+MAX_ROOM_REQUEST = 131072
+ROOM_EXPORTS = ('room-report', 'room-request')
+EXPORTS = ('report', 'request') + ROOM_EXPORTS
 
 
 def _require(ok: bool, message: str) -> None:
@@ -79,20 +84,26 @@ def _verify_transition(history, observed, diagnosis: dict, request,
 
 
 def _select_output(value: dict, emit: str, guard: Callable[[], None]) -> bytes:
-    _require(emit in ('report', 'request'), 'unsupported room furniture export')
+    _require(emit in EXPORTS, 'unsupported room furniture export')
     guard()
     report = _canonical(value)
     _require(len(report) <= MAX_OUTPUT, 'complete room furniture report exceeds byte bound')
     # Reserve the COMPLETE evidence report even when exporting only the request.
     request = _canonical(value['furniture_request'])
     _require(1 <= len(request) <= MAX_REQUEST, 'original furniture request exceeds byte bound')
+    if emit in ROOM_EXPORTS:
+        room = _canonical(value['room_request'])
+        _require(1 <= len(room) <= MAX_ROOM_REQUEST,
+                 'complete original room request exceeds byte bound')
+        guard()
+        return room if emit == 'room-request' else report
     guard()
     return request if emit == 'request' else report
 
 
-def _turn(reference: dict | None) -> dict:
+def _turn(reference: dict | None, *, room: bool = False) -> dict:
     known = reference is not None
-    return {
+    value = {
         'schema': 'dfmcp.agent_turn/1', 'operation': 'room.furniture_export', 'phase': 'verify',
         'session_id': None, 'turn_id': None, 'request_id': None, 'anchor': None,
         'continuity': {'status': 'stale' if known else 'indeterminate',
@@ -112,16 +123,21 @@ def _turn(reference: dict | None) -> dict:
                    'maximum_native_calls': 4, 'token_count_measured': False},
         'references': [reference] if known else [],
     }
+    if room:
+        value['budget']['maximum_room_request_bytes'] = MAX_ROOM_REQUEST
+        value['coverage']['room_access'] = 'not_observed'
+    return value
 
 
-def refused() -> bytes:
+def refused(*, room: bool = False) -> bytes:
     # Do not expose credentials, filesystem paths or unverified partial slots.
     return _canonical({
-        'ok': False, 'schema': SCHEMA, 'policy': POLICY,
+        'ok': False, 'schema': ROOM_SCHEMA if room else SCHEMA,
+        'policy': ROOM_POLICY if room else POLICY,
         'error': 'Whole-room history, fresh terrain, source, custody, authority or budget refused the export.',
         'game_mutations_dispatched': False, 'journal_written': False,
         'retry_designation_permitted': False, 'production_admitted': False,
-        'agent_turn': _turn(None),
+        'agent_turn': _turn(None, room=room),
     })
 
 
@@ -131,7 +147,8 @@ def export(path: Path, *, emit: str = 'report', timeout_ms: int = 10000, _budget
     import room_terrain_goal as r
     import track_excavation as t
 
-    _require(emit in ('report', 'request'), 'unsupported room furniture export')
+    _require(emit in EXPORTS, 'unsupported room furniture export')
+    room_export = emit in ROOM_EXPORTS
     budget = _budget if _budget is not None else t.Budget(timeout_ms)
     with t.open_journal(path, budget) as journal:
         history = journal.history  # Whole bounded history was replayed under the lock.
@@ -141,6 +158,12 @@ def export(path: Path, *, emit: str = 'report', timeout_ms: int = 10000, _budget
                  'original room terrain goal is not satisfied')
         goal = history.goal.validated(budget.checkpoint)
         request = goal.room_plan.request()
+        room_request = None
+        if room_export:
+            from room_construction_request import from_plan
+            # Reject unsupported original semantics before native contact. In
+            # particular, never flatten z-levels or erase cross-level item rules.
+            room_request = from_plan(goal.room_plan, budget.checkpoint)
         # No source override and no network access for an incomplete/wrong goal.
         budget.bind_room_read(*t.environment(history.endpoint))
         journal.verify()
@@ -155,8 +178,11 @@ def export(path: Path, *, emit: str = 'report', timeout_ms: int = 10000, _budget
                      'room_goal_digest': goal.digest, 'room_plan_digest': goal.room_plan.digest,
                      'furniture_request_digest': request.digest,
                      'observation_witness': observed.witness, 'observed_game_tick': observed.tick}
+        if room_export:
+            reference['room_request_sha256'] = hashlib.sha256(_canonical(room_request)).hexdigest()
         value = {
-            'ok': True, 'schema': SCHEMA, 'policy': POLICY,
+            'ok': True, 'schema': ROOM_SCHEMA if room_export else SCHEMA,
+            'policy': ROOM_POLICY if room_export else POLICY,
             'origin': {**reference, 'endpoint': history.endpoint, 'journal_events': history.events,
                        'completion_tick': history.progress.latest.tick,
                        'completion_observation_witness': history.progress.latest.witness,
@@ -175,13 +201,19 @@ def export(path: Path, *, emit: str = 'report', timeout_ms: int = 10000, _budget
             'items_allocated': False, 'native_effect_inventory_verified': False,
             'game_mutations_dispatched': False, 'journal_written': False,
             'retry_designation_permitted': False, 'production_admitted': False,
-            'agent_turn': _turn(reference),
+            'agent_turn': _turn(reference, room=room_export),
         }
+        if room_export:
+            value['room_request'] = room_request
+            value['original_room_conditions_retained_for_native_intake'] = True
+            value['original_entrance_retained_for_native_intake'] = 'entrance' in room_request
+            value['room_access_observed_at_export_sample'] = False
         value['agent_turn']['budget'].update(maximum_work_checks=t.MAX_WORK,
                                               maximum_native_bytes=t.e.MAX_WIRE)
         budget.checkpoint()
+        domain = b'dfmcp-room-furniture-export/2\0' if room_export else b'dfmcp-room-furniture-export/1\0'
         value['export_digest'] = hashlib.sha256(
-            b'dfmcp-room-furniture-export/1\0' + _canonical(value)).hexdigest()
+            domain + _canonical(value)).hexdigest()
         output = _select_output(value, emit, budget.checkpoint)
         journal.verify()  # Byte/path custody must survive the read and serialization.
         budget.checkpoint()
@@ -193,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--journal', type=Path, required=True)
-    parser.add_argument('--emit', choices=('report', 'request'), default='report')
+    parser.add_argument('--emit', choices=EXPORTS, default='report')
     parser.add_argument('--timeout-ms', type=int, default=10000)
     args = parser.parse_args(argv)
     try:
@@ -202,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         budget.checkpoint()  # Recheck original authority/deadline before publication.
         code = 0
     except (ValueError, OSError, TypeError, KeyError, IndexError, RecursionError, struct.error):
-        output, code = refused(), 2
+        output, code = refused(room=args.emit in ROOM_EXPORTS), 2
     try:
         if sys.stdout.buffer.write(output) != len(output):
             return 2

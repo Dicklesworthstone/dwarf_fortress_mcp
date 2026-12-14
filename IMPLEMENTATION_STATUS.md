@@ -1,5 +1,35 @@
 # Implementation Status
 
+## Unreleased — Preserve complete room conditions across the excavation-to-furnishing handoff
+
+The existing whole-room terrain workflow can now export `--emit room-request`
+for direct `fortress.open_session(room_request=...)` intake. The pure converter
+regenerates the complete original RoomPlan and retains every required floor,
+private-room wall, furniture constraint, exclusion and dependency. An explicit
+original entrance selects the existing version 2 room request. The region is
+the tight hull of all required cells, excluding observation-only vertical halo.
+Unsupported multiple required levels and nonzero cross-level item constraints
+refuse before native contact instead of weakening the original objective.
+
+`--emit room-report` carries the same request and its canonical JSON SHA-256
+inside a version 2 audit report. The original report/request modes retain
+their previous schema, digest domain and output bytes. The new modes reuse the
+actual original journal replay, fresh complete map check, source/tick continuity,
+clear-target checks, foreground budget and final authority/custody checks.
+The entrance is retained as a future completion requirement; its current
+circulation is not proved by this exporter. No items or effects are allocated.
+
+All 45 focused Python methods passed with warnings denied in 6.843 seconds:
+11 converter, 15 stage/serializer and 19 private-journal/TCP/CLI methods, zero
+failures or skips. Twenty-one methods are new, and the short-output regression
+also covers room-request publication. The previously unexecuted 12 integration
+methods now pass against the actual clients and joined synthetic map peers.
+This is Python component evidence, not native DFHack, live fortress, inventory
+allocation, furniture placement or full MCP/runtime qualification. The native
+room's subsequent placement and joint monitor keep their independent authority
+and evidence requirements. See [the export workflow](docs/ROOM_FURNITURE_EXPORT.md)
+and `architecture/room_native_handoff.json` (df-room-native-handoff-6e3).
+
 ## Unreleased — Verify retained access across the complete development room workflow
 
 All 339 focused Rust tests pass: 165 adapter tests and 174 MCP component

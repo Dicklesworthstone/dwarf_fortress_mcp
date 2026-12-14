@@ -1,0 +1,61 @@
+{
+  "schema_version": "dfmcp.room-native-handoff/1",
+  "bead": "df-room-native-handoff-6e3",
+  "status": "python_component_qualified_development",
+  "production_admitted": false,
+  "python_export": {
+    "entrypoint": "scripts/export_room_furniture.py",
+    "converter": "scripts/room_construction_request.py",
+    "modes": [
+      "room-request",
+      "room-report"
+    ],
+    "request_schemas": [
+      "dfmcp.room-construction-request/1",
+      "dfmcp.room-construction-request/2"
+    ],
+    "report_schema": "dfmcp.room-furniture-export/2",
+    "policy": "dfmcp.completed-room-fresh-room-handoff/2",
+    "report_digest_domain": "dfmcp-room-furniture-export/2\u0000",
+    "request_hash": "sha256_of_complete_canonical_json_not_native_binary_intent_digest",
+    "retained": [
+      "every_required_floor",
+      "every_required_private_room_wall",
+      "all_furniture_constraints_and_exclusions",
+      "all_dependencies",
+      "explicit_original_entrance"
+    ],
+    "region": "tight_single_level_hull_of_all_required_floors_and_walls",
+    "maximum_region_cells": 4096,
+    "maximum_region_side": 128,
+    "maximum_furnishings": 32,
+    "maximum_request_bytes": 131072,
+    "maximum_report_bytes": 262144,
+    "unsupported_refuse_before_native_contact": [
+      "multiple_required_levels",
+      "nonzero_max_vertical_distance"
+    ],
+    "legacy_modes_unchanged": [
+      "request",
+      "report"
+    ],
+    "historical_original_room_goal_required": true,
+    "fresh_complete_original_map_required": true,
+    "fresh_targets_must_be_clear": true,
+    "room_access_observed": false,
+    "native_calls_maximum": 4,
+    "native_observations": 1,
+    "allocates_items": false,
+    "changes_journal": false,
+    "grants_placement_authority": false,
+    "transfers_timing_or_completion_credit": false
+  },
+  "executed_component_tests": {
+    "python_methods": 45,
+    "new_methods": 21,
+    "failures": 0,
+    "skips": 0,
+    "warnings_denied": true
+  },
+  "qualification": "synthetic_map_private_file_and_real_cli_components_only"
+}

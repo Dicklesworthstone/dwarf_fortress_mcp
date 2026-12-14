@@ -4,6 +4,7 @@ These use synthetic native-format fixtures, not DFHack or a live fortress.
 Unlike test_room_furniture_export_unit, these require the complete repository.
 """
 from pathlib import Path
+import hashlib
 import json
 import os
 import subprocess
@@ -18,7 +19,9 @@ import export_room_furniture as x
 from furniture_allocation import Request
 import room_terrain_fixtures as f
 import room_terrain_goal as r
+import room_construction_request as c
 from room_terrain_peer import Peer, TOKEN
+from test_room_construction_request import access_request
 import track_excavation as t
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -258,18 +261,158 @@ class RoomFurnitureExportTests(unittest.TestCase):
         self.assertEqual(restored.excluded_items, tuple(range(100, 746)))
         self.assertEqual(self.path.read_bytes(), original)
 
-    def test_short_stdout_is_not_retried_and_no_second_object_is_written(self):
+    def test_room_report_binds_complete_original_conditions_and_same_fresh_capture(self):
         fresh = capture(self.goal, 115)
-        output = mock.Mock()
-        output.buffer.write.return_value = 0
         with Peer(fresh.raw, self.goal.region) as peer:
             original = self.seed(peer.address)
-            with mock.patch.dict(os.environ, environment(peer.address), clear=True), mock.patch.object(sys, 'stdout', output):
-                code = x.main(['--journal', str(self.path), '--emit', 'request'])
-            self.assertEqual(code, 2)
-            output.buffer.write.assert_called_once()
+            with mock.patch.dict(os.environ, environment(peer.address), clear=True):
+                result = json.loads(x.export(self.path, emit='room-report'))
+            self.assertEqual((peer.accepted, peer.handshakes, peer.observations), (1, 1, 1))
+            self.assertEqual(peer.binds, ['Handshake', 'ReadObservation'])
+        self.assertEqual(result['schema'], x.ROOM_SCHEMA)
+        self.assertEqual(result['policy'], x.ROOM_POLICY)
+        self.assertEqual(result['room_request'], c.from_plan(self.goal.room_plan))
+        self.assertEqual(result['room_request']['furniture'], result['furniture_request'])
+        self.assertEqual(result['room_goal'], self.goal.json())
+        self.assertEqual(result['fresh_sample'], t.sample_value(fresh))
+        self.assertEqual(result['origin']['room_request_sha256'],
+                         hashlib.sha256(e.canonical(result['room_request'])).hexdigest())
+        self.assertIs(result['original_room_conditions_retained_for_native_intake'], True)
+        self.assertIs(result['original_entrance_retained_for_native_intake'], False)
+        self.assertIs(result['room_access_observed_at_export_sample'], False)
+        self.assertEqual(result['agent_turn']['coverage']['room_access'], 'not_observed')
+        digest = result.pop('export_digest')
+        self.assertEqual(digest, hashlib.sha256(b'dfmcp-room-furniture-export/2\0'
+                                               + e.canonical(result)).hexdigest())
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_real_cli_exports_complete_access_original_without_inventing_current_access(self):
+        goal = r.RoomTerrainGoal(f.RoomPlan.compile(access_request()), 1000)
+        # A known occupied entrance is still a required future condition. The
+        # existing terrain goal never established circulation; export must not
+        # pretend it did, drop that point, or substitute a clear internal root.
+        fresh = capture(goal, 115, {(10, 10, 2): f.visible(3, building=1)})
+        for emit in x.ROOM_EXPORTS:
+            with self.subTest(emit=emit), Peer(fresh.raw, goal.region) as peer:
+                original = self.seed(peer.address, goal=goal)
+                result = subprocess.run([sys.executable, str(ROOT / 'scripts/export_room_furniture.py'),
+                    '--journal', str(self.path), '--emit', emit], env=environment(peer.address),
+                    capture_output=True, timeout=20, check=False)
+                self.assertEqual(result.returncode, 0, result.stderr.decode() + result.stdout.decode())
+                self.assertEqual((peer.accepted, peer.observations), (1, 1))
+            value = json.loads(result.stdout)
+            room = value if emit == 'room-request' else value['room_request']
+            self.assertEqual(room, c.from_plan(goal.room_plan))
+            self.assertEqual(room['schema'], c.ACCESS_SCHEMA)
+            self.assertEqual(room['entrance'], [10, 10, 2])
+            self.assertIn([10, 10, 2], room['terrain']['floors'])
+            self.assertEqual(room['terrain']['region']['size'][2], 1)
+            self.assertGreater(goal.region.size[2], 1)
+            self.assertFalse(result.stdout.endswith(b'\n'))
+            if emit == 'room-report':
+                self.assertIs(value['original_entrance_retained_for_native_intake'], True)
+                self.assertIs(value['room_access_observed_at_export_sample'], False)
+            self.assertEqual(self.path.read_bytes(), original)
+
+    def test_unsupported_original_semantics_refuse_new_exports_before_native_contact(self):
+        multi = f.plan(f.dining(1, 1, name='lower'),
+                       f.dining(1, 1, origin=(10, 10, 3), name='upper'))
+        vertical = f.request(f.dining(1, 1))
+        vertical['areas'][0]['item_constraints'] = {'table': {'max_vertical_distance': 1}}
+        for plan in (multi, f.RoomPlan.compile(vertical)):
+            goal = r.RoomTerrainGoal(plan, 1000)
+            fresh = capture(goal, 115)
+            for emit in x.ROOM_EXPORTS:
+                with self.subTest(emit=emit, plan=plan.digest), Peer(fresh.raw, goal.region) as peer:
+                    original = self.seed(peer.address, goal=goal)
+                    with mock.patch.dict(os.environ, environment(peer.address), clear=True):
+                        self.assertRaises(ValueError, x.export, self.path, emit=emit)
+                    self.assertEqual(peer.accepted, 0)
+                    self.assertEqual(self.path.read_bytes(), original)
+
+    def test_room_exports_cannot_bypass_history_freshness_target_or_native_failures(self):
+        target = self.goal.room_plan.request().slots[-1].target
+        wall = min(r.terrain.selection(self.goal.room_plan).walls)
+        cases = [
+            ('pending_read', capture(self.goal, 115), None, f.MANIFEST),
+            ('satisfied', capture(self.goal, 109), None, f.MANIFEST),
+            ('satisfied', capture(self.goal, 115, {wall: f.visible(3)}), None, f.MANIFEST),
+            ('satisfied', capture(self.goal, 115, {target: f.visible(3, units=1)}), None, f.MANIFEST),
+            ('satisfied', capture(self.goal, 115), 'lost_reply', f.MANIFEST),
+            ('satisfied', capture(self.goal, 115), None, e.Manifest(8, 'test-df', 'test-dfhack')),
+        ]
+        for emit in x.ROOM_EXPORTS:
+            for index, (status, fresh, fault, manifest) in enumerate(cases):
+                with self.subTest(emit=emit, case=index), Peer(fresh.raw, self.goal.region,
+                        fault=fault, manifest=manifest) as peer:
+                    original = self.seed(peer.address, status)
+                    with mock.patch.dict(os.environ, environment(peer.address), clear=True):
+                        self.assertRaises((ValueError, OSError, EOFError),
+                                          x.export, self.path, emit=emit)
+                    self.assertEqual(peer.accepted, 0 if status == 'pending_read' else 1)
+                    self.assertEqual(peer.observations, 0 if status == 'pending_read' else 1)
+                    self.assertEqual(self.path.read_bytes(), original)
+
+    def test_room_request_reserves_the_whole_evidence_report_before_returning(self):
+        room_bytes = e.canonical(c.from_plan(self.goal.room_plan))
+        self.assertLess(len(room_bytes), 4096)
+        fresh = capture(self.goal, 115)
+        with Peer(fresh.raw, self.goal.region) as peer:
+            original = self.seed(peer.address)
+            with mock.patch.dict(os.environ, environment(peer.address), clear=True), \
+                    mock.patch.object(x, 'MAX_OUTPUT', 4096):
+                self.assertRaises(ValueError, x.export, self.path, emit='room-request')
             self.assertEqual(peer.observations, 1)
             self.assertEqual(self.path.read_bytes(), original)
+
+    def test_room_export_rechecks_authority_after_complete_serialization(self):
+        fresh = capture(self.goal, 115)
+        select = x._select_output
+        def revoke_after_serialization(*args):
+            result = select(*args)
+            os.environ.pop('DFMCP_ALLOW_UNADMITTED_EXCAVATION_V1_5', None)
+            return result
+        with Peer(fresh.raw, self.goal.region) as peer:
+            original = self.seed(peer.address)
+            with mock.patch.dict(os.environ, environment(peer.address), clear=True), \
+                    mock.patch.object(x, '_select_output', revoke_after_serialization):
+                self.assertRaises(ValueError, x.export, self.path, emit='room-request')
+            self.assertEqual((peer.accepted, peer.observations), (1, 1))
+            self.assertEqual(self.path.read_bytes(), original)
+
+    def test_new_cli_refusal_has_no_partial_room_or_furniture_artifact(self):
+        plan = f.plan(f.dining(1, 1, name='lower'),
+                      f.dining(1, 1, origin=(10, 10, 3), name='upper'))
+        goal = r.RoomTerrainGoal(plan, 1000)
+        fresh = capture(goal, 115)
+        with Peer(fresh.raw, goal.region) as peer:
+            original = self.seed(peer.address, goal=goal)
+            result = subprocess.run([sys.executable, str(ROOT / 'scripts/export_room_furniture.py'),
+                '--journal', str(self.path), '--emit', 'room-request'], env=environment(peer.address),
+                capture_output=True, timeout=20, check=False)
+            self.assertEqual(result.returncode, 2, result.stderr.decode())
+            self.assertEqual(peer.accepted, 0)
+        value = json.loads(result.stdout)
+        self.assertEqual(value['schema'], x.ROOM_SCHEMA)
+        self.assertIs(value['ok'], False)
+        self.assertNotIn('room_request', value)
+        self.assertNotIn('furniture_request', value)
+        self.assertEqual(value['agent_turn']['references'], [])
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_short_stdout_is_not_retried_and_no_second_object_is_written(self):
+        fresh = capture(self.goal, 115)
+        for emit in ('request', 'room-request'):
+            output = mock.Mock()
+            output.buffer.write.return_value = 0
+            with self.subTest(emit=emit), Peer(fresh.raw, self.goal.region) as peer:
+                original = self.seed(peer.address)
+                with mock.patch.dict(os.environ, environment(peer.address), clear=True), mock.patch.object(sys, 'stdout', output):
+                    code = x.main(['--journal', str(self.path), '--emit', emit])
+                self.assertEqual(code, 2)
+                output.buffer.write.assert_called_once()
+                self.assertEqual(peer.observations, 1)
+                self.assertEqual(self.path.read_bytes(), original)
 
 
 if __name__ == '__main__':

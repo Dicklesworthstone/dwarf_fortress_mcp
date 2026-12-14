@@ -161,6 +161,43 @@ class TransitionUnitTests(unittest.TestCase):
         self.assertEqual(value['agent_turn']['references'], [])
         self.assertLess(len(x.refused()), x.MAX_OUTPUT)
 
+    def test_room_export_selects_closed_request_and_reserves_complete_report(self):
+        room = {'schema': 'dfmcp.room-construction-request/2', 'entrance': [8, 14, 2],
+                'terrain': {'region': {'origin': [8, 9, 2], 'size': [6, 6, 1]},
+                            'floors': [[8, 14, 2]], 'walls': []},
+                'furniture': {'schema': 'dfmcp.furniture-request/1'}}
+        packet = {'furniture_request': room['furniture'], 'room_request': room,
+                  'extra_evidence': 'retained'}
+        self.assertEqual(x._select_output(packet, 'room-request', idle), x._canonical(room))
+        self.assertEqual(json.loads(x._select_output(packet, 'room-report', idle)), packet)
+        packet['extra_evidence'] = 'x' * x.MAX_OUTPUT
+        self.assertRaises(ValueError, x._select_output, packet, 'room-request', idle)
+        packet = {'furniture_request': {}, 'room_request': {'oversized': 'x' * x.MAX_ROOM_REQUEST}}
+        self.assertRaises(ValueError, x._select_output, packet, 'room-request', idle)
+
+    def test_room_export_guard_checks_surround_complete_serialization(self):
+        class Stop(Exception):
+            pass
+        for emit in x.ROOM_EXPORTS:
+            for stop in (0, 1):
+                calls = [0]
+                def guard():
+                    if calls[0] == stop:
+                        raise Stop()
+                    calls[0] += 1
+                self.assertRaises(Stop, x._select_output,
+                                  {'furniture_request': {}, 'room_request': {}}, emit, guard)
+
+    def test_new_room_refusal_retains_explicit_generation_without_partial_artifacts(self):
+        value = json.loads(x.refused(room=True))
+        self.assertEqual(value['schema'], x.ROOM_SCHEMA)
+        self.assertEqual(value['policy'], x.ROOM_POLICY)
+        self.assertNotIn('room_request', value)
+        self.assertNotIn('furniture_request', value)
+        self.assertIs(value['ok'], False)
+        self.assertEqual(value['agent_turn']['references'], [])
+        self.assertEqual(value['agent_turn']['coverage']['room_access'], 'not_observed')
+
 
 if __name__ == '__main__':
     unittest.main()

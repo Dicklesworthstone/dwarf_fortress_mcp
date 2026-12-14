@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Export the original excavated room into native furnishing
+
+`export_room_furniture.py --emit room-request` now carries all original floors,
+required walls, furnishings and any explicit entrance into the existing native
+room intake. `--emit room-report` includes the complete request and fresh terrain
+evidence. Unsupported cross-level conditions refuse before native contact;
+legacy furniture exports retain their exact behavior. All 45 focused Python
+checks pass, including private-journal, fragmented TCP and CLI integration.
+See [the workflow](docs/ROOM_FURNITURE_EXPORT.md).
+
 ## Unreleased — Verify durable room access without reviving clock reviews
 
 The retained entrance now has passing component coverage across spatial
