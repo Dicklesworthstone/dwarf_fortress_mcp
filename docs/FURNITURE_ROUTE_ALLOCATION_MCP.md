@@ -12,7 +12,9 @@ Opt-in `sequence_deliveries=true` also checks whether those selected items can b
 delivered after earlier furniture targets become blocked in the captured model.
 It preserves a feasible canonical order or strengthens dependencies to enforce a
 complete feasible order. This prevents a near-door placement from silently
-blocking the selected deliveries farther inside.
+blocking the selected deliveries farther inside. Supplying a retained complete
+`room_request` keeps its exact dependency graph and withholds a candidate that
+would require additional edges.
 
 The query is available through the existing `fortress.query` tool in the
 [spatial/1.8 development runtime](LIVE_SPATIAL_CITIZENS.md). Schema mode advertises
@@ -73,6 +75,75 @@ same-level or Manhattan constraint. A route can detour through complementary
 stairs and return to the target's level. Cross-level item endpoints are not
 accepted by this query. A zero route limit allows only an item already at its
 target.
+
+## Continue a retained original room
+
+After [room excavation](ROOM_EXCAVATION_MCP.md), submit the saved complete
+`room_request` directly instead of reconstructing its slots, terrain and entrance.
+This also accepts the complete original recovered from a room-backed dig
+parent's `blueprint_layout` query. Obtain a fresh spatial/1.8 observation first.
+
+```python
+route_query = {
+    "schema": "dfmcp.query/1",
+    "expected_anchor": fresh_anchor,
+    "query": {
+        "kind": "furniture_route_allocation",
+        "world_folder": "region1",
+        "site": 2,
+        "sequence_deliveries": True,
+        "room_request": json.dumps(saved_original_room),
+    },
+}
+```
+
+The original must be a complete strict `dfmcp.room-construction-request/1`
+or `/2` JSON string. The enclosing world folder and site must match it exactly.
+Choose one mode: manual slots, a new room recipe, or a retained original.
+Original mode requires sequencing and forbids separate `slots`, `room_layout`,
+`room_terrain`, `room_entrance` and `excluded_items`, even as null or empty
+overrides. The existing complete-query input, whole-source and output bounds
+still apply. The source allowance must cover the complete captured observation;
+a smaller room footprint does not reduce that charge.
+
+Every original furnishing constraint, exclusion, dependency, floor, required
+wall and optional entrance stays fixed. Allocation, route sequencing or optional
+joint optimization, and whole-room terrain/access checks use the existing
+shared work ceiling and deadline. Missing furniture, unknown cells, mismatched
+terrain and failed final access retain their separate outcomes.
+
+Inspect `room_original` and `room_preflight`. When
+`room_preflight.handoff_available` is true, the exported room is canonically
+identical to the supplied original, and the fixed selected-item plan validates
+against its exact furniture request. Pass both artifacts to the existing
+[native room intake](ROOM_CONSTRUCTION_MCP.md):
+
+```python
+open_arguments = {
+    "furniture_plan": json.dumps(route["plan"]),
+    "room_request": json.dumps(route["room_request"]),
+}
+```
+
+A selected delivery order may require additional dependencies. Retained-original
+mode refuses to change the original in that case: status becomes
+`room_original_dependency_conflict`, the original top-level request and room
+intent digest remain fixed, and `plan`, `plan_digest` and `room_request` are
+withheld. Sequence and optimizer diagnostics still describe the candidate.
+This does not prove every other item assignment or delivery order infeasible.
+Use another fresh assessment, or explicitly plan a separate original; do not
+replace an original already retained by a native owner.
+
+The `room_original` summary records the original identity, candidate identity,
+dependency agreement and handoff availability. Its distinct analysis digest
+binds both the candidate diagnostics and the complete-original preflight.
+Importing an original does not run recipe compilation again or renew a budget.
+
+Fresh native item validation and exact placement review remain required.
+No excavation custody or completion credit transfers into the furniture owner.
+After placement, the existing joint room monitor checks the complete original
+terrain, furnishings and retained entrance. Furniture shortages still require
+supply before reassessment; this query does not create production orders.
 
 ## Compile a complete room recipe
 
@@ -596,6 +667,13 @@ The caller can request a smaller complete layout or increase a permitted output
 budget and retry against the same published source.
 
 ## Verification scope
+
+Retained-original regressions exercise an actual recipe-to-excavation survey,
+then a fresh completed-terrain observation and exact original-room delivery.
+They cover version 1 and 2 constraints, fixed-plan validation, sequence and
+optimizer dependency conflicts, shortages, unknown terrain, final access,
+strict mode exclusions, fortress scope and shared source/work/output bounds.
+See [current executed evidence](../IMPLEMENTATION_STATUS.md) for their results.
 
 Adapter tests exercise route-qualified global matching, deterministic witnesses,
 disconnected and stair-connected terrain, complete shortages, unsupported

@@ -15,6 +15,8 @@ use std::time::Instant;
 mod layout;
 #[path = "spatial_furniture_optimal.rs"]
 mod optimal;
+#[path = "spatial_furniture_original.rs"]
+mod original;
 #[path = "spatial_furniture_room.rs"]
 mod room;
 #[path = "spatial_furniture_sequence.rs"]
@@ -64,6 +66,7 @@ enum Query {
         room_terrain: Option<room::Input>,
         room_entrance: Option<[u32; 3]>,
         room_layout: Option<layout::Input>,
+        room_request: Option<String>,
     },
 }
 
@@ -331,8 +334,16 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
         room_terrain,
         room_entrance,
         room_layout,
+        room_request,
     } = envelope.query;
     let raw_query = &input["query"];
+    let original = original::Original::parse(
+        room_request,
+        raw_query,
+        &world_folder,
+        site,
+        sequence_deliveries,
+    )?;
     if let Some(raw) = raw_query.get("room_layout") {
         if !raw.is_object()
             || !raw["template"].is_object()
@@ -346,7 +357,7 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
                 "room_layout requires sequencing and replaces slots, room_terrain and room_entrance",
             ));
         }
-    } else if slots.is_none() {
+    } else if slots.is_none() && original.is_none() {
         return Err(invalid(
             "route furniture requires slots or a complete room_layout",
         ));
@@ -397,6 +408,9 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
         layout_work = compiled.work_units;
         layout_evidence = Some(compiled.evidence);
         compiled.request
+    } else if let Some(original) = &original {
+        terrain = Some(original.layout());
+        original.request().clone()
     } else {
         furniture::Request {
             slots: slots
@@ -677,6 +691,9 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
             require_optimal_delivery,
         )?;
     }
+    let preserved_original = original
+        .map(|original| original.preserve(&mut payload))
+        .transpose()?;
     if let Some(terrain) = terrain {
         let used = payload["work_units"]
             .as_u64()
@@ -697,6 +714,9 @@ fn execute_single<S: SpatialStateView + OperationsStateView + ?Sized>(
     }
     if let Some(evidence) = layout_evidence {
         layout::apply(&mut payload, evidence)?;
+    }
+    if let Some(original) = preserved_original {
+        original.apply(&mut payload)?;
     }
     let maximum_bytes = maximum_output_bytes
         .min(context.budget.max_bytes)

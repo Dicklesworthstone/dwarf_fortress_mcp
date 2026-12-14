@@ -478,6 +478,11 @@ To start a room that still needs digging or furniture, pass the same fixed
 recipe directly to `room_excavation`. It exports the complete original room
 and surveys the exact remaining excavation without requiring stock. See
 [recipe-to-excavation planning](docs/ROOM_EXCAVATION_MCP.md#start-from-a-room-recipe).
+After excavation, submit the saved or recovered original directly to
+`furniture_route_allocation`. It retains every constraint and dependency and
+exports an exact native room/furniture pair only after delivery, terrain and
+final access qualify together. See
+[retained-original delivery](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#continue-a-retained-original-room).
 
 ### Durable whole-room readiness
 

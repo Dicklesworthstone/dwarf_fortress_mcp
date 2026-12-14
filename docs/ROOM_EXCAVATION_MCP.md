@@ -185,10 +185,22 @@ including an offline reopening after the native source has disappeared.
 Legacy blueprint results retain their original layout-only shape.
 
 Reassess that exact request against a fresh spatial capture after excavation.
-Then use it for the existing native room intake and complete exact furniture
-allocation. Shortages still return the existing full shortage diagnostics; this
-increment does not automatically create production orders. Successful placement
-continues into the existing joint terrain/furnishing/access completion monitor.
+For delivery planning, pass it as the JSON-string `room_request` to
+`furniture_route_allocation` with `sequence_deliveries=true` and the same
+world folder and site. The query reads every slot, constraint, exclusion,
+dependency, terrain cell and entrance from that complete original; omit all
+separate room and furniture overrides. See
+[retained-original delivery](FURNITURE_ROUTE_ALLOCATION_MCP.md#continue-a-retained-original-room).
+
+Only a complete route/terrain/access handoff exports `plan` and `room_request`
+together. The exported original must be canonically identical to the supplied
+one. A candidate needing added delivery dependencies returns
+`room_original_dependency_conflict` without a placement handoff; diagnostics
+remain available and do not establish general infeasibility. Pass a successful
+pair to the existing native room intake for fresh exact item review. Shortages
+retain full diagnostics and do not automatically create production orders.
+Successful placement continues into the existing joint terrain/furnishing/
+access completion monitor.
 
 `all_designated` remains historical designation evidence. The optional blueprint
 monitor checks only the selected excavation footprint; it cannot prove the

@@ -1,5 +1,48 @@
 # Implementation Status
 
+## Unreleased — Route the exact retained original after room excavation
+
+The spatial furniture_route_allocation query now accepts a complete original
+room_request directly. An agent can retain the original returned by a recipe
+excavation survey, or recover it from a dig parent's blueprint_layout query,
+then use a fresh spatial capture to select exact furniture and check the whole
+room. Version 1 and 2 originals keep every furnishing constraint, exclusion,
+dependency, floor, wall and optional entrance. The enclosing fortress must match.
+Sequencing is required; separate slot, recipe, terrain, entrance and exclusion
+overrides are rejected by field presence, including null and empty values.
+
+Successful handoffs revalidate the fixed plan against the original furniture
+request and strict-decode a canonically identical complete room. If sequencing
+or joint optimization needs additional dependencies, the query restores the
+original before room preflight and returns room_original_dependency_conflict.
+It withholds the plan and native room handoff while preserving candidate
+diagnostics; this does not prove every other allocation infeasible. A separate
+analysis domain binds the original, candidate and preflight identities.
+The existing capture, source admission, work ceiling, deadline, output budget
+and native review rules remain in force. See
+[the continuation workflow](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#continue-a-retained-original-room).
+
+Actual-source component validation verifies all 118 selected MCP tests,
+including eight new retained-original tests and the ten recipe-excavation tests
+from the preceding increment. The expanded run passed 117 cases and identified
+one fixture-budget failure. That end-to-end fixture retained a three-level
+excavation halo but inherited a one-level 1 MiB source allowance. Only that test
+was corrected to negotiate 8 MiB, keep its output-token allowance unchanged,
+assert refusal under the inherited allowance, and check both reported source
+charges against the bounds. Its focused rerun passed (one passed, zero failed,
+117 filtered). Every production file and every other test remained unchanged.
+These are composed results, not a claim of a second full-suite rerun.
+
+The route schema passes 7,401 jsonschema 4.26.0 Draft 2020-12 cases, including
+5,328 exact legacy comparisons. Existing manual/recipe property definitions,
+optimization implications and dependentRequired rules remain unchanged.
+The preceding complete core/world/intent/adapter production build remains
+applicable; no production code in those libraries changed. MCP transport,
+Asupersync orchestration, full workspace and native/live qualification remain
+outside this component evidence. Automatic shortage production, unattended
+stage control and native room assignment remain separate work; dig custody and
+completion credit do not transfer implicitly (df-room-native-handoff-6e3).
+
 ## Unreleased — Compile room recipes before excavation and furniture stock
 
 The existing room_excavation query now accepts the same closed bedroom, office,

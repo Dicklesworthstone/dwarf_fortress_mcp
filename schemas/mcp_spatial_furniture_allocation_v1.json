@@ -562,9 +562,15 @@
         }
       },
       "description": "Generate a complete bedroom cluster (one bed per private room), office cluster (one chair per private room), shared dormitory, or table-chair dining layout. Origin is the first interior tile. The immutable objective includes every floor, private-room perimeter wall and generated non-target entrance. Uniform material/subtype/distance constraints and query exclusions apply to every slot. Requires sequencing and replaces manual slots, room_terrain and room_entrance. The full hull must fit one level,4096 cells,128 per axis and native coordinates; furniture count stays at most32. Geometry alone never proves observed terrain, native room ownership or excavation eligibility."
+    },
+    "room_request": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 131072,
+      "description": "Complete closed dfmcp.room-construction-request/1 or /2 JSON string retained by an excavation survey or native room owner. Requires sequence_deliveries=true and exact world_folder/site agreement. Replaces slots, room_layout, room_terrain, room_entrance and excluded_items; no override field may be present, including null or empty values. The entire input retains its 128 KiB shape bound. Only a plan preserving the original dependency graph and canonical room can be exported; a candidate requiring added dependencies remains diagnostic."
     }
   },
-  "description": "Atomic read-only allocation over the current complete citizen-inclusive spatial observation. By default, selects distinct exact furniture items for every requested slot by minimum total modeled route steps, then lexical slot/item IDs, or returns a complete scoped shortage. An unsupported, hidden or uncaptured target produces target_unestablished with no feasibility or shortage claim. Requires current Query authority and matching world/site; an enclosing expected_anchor may pin the exact observation. Includes complete-source identity, canonical item handles and selected route witnesses. Returns an existing furniture-plan/1 artifact only for a complete assignment; it reserves no items, proves no native pathfinding or placement and requires fresh placement review. No pagination or partial plan is supported. Operations-only and historical profiles do not support this query. Explicit minimize_delivery_cost additionally searches alternative item assignments and dependency-respecting orders in the captured target-removal model. Search completeness, numeric cost bounds and strict export policy are explicit; no partial plan is published.",
+  "description": "Atomic read-only allocation over the current complete citizen-inclusive spatial observation. By default, selects distinct exact furniture items for every requested slot by minimum total modeled route steps, then lexical slot/item IDs, or returns a complete scoped shortage. An unsupported, hidden or uncaptured target produces target_unestablished with no feasibility or shortage claim. Requires current Query authority and matching world/site; an enclosing expected_anchor may pin the exact observation. Includes complete-source identity, canonical item handles and selected route witnesses. Returns an existing furniture-plan/1 artifact only for a complete assignment; it reserves no items, proves no native pathfinding or placement and requires fresh placement review. No pagination or partial plan is supported. Operations-only and historical profiles do not support this query. Explicit minimize_delivery_cost additionally searches alternative item assignments and dependency-respecting orders in the captured target-removal model. Search completeness, numeric cost bounds and strict export policy are explicit; no partial plan is published. Optional room_request imports a complete retained original directly. Exact original constraints, terrain, entrance and dependencies survive the entire route/room analysis; no dependency refinement or dig custody transfer is implicit.",
   "allOf": [
     {
       "if": {
@@ -634,8 +640,17 @@
             "slots"
           ],
           "not": {
-            "required": [
-              "room_layout"
+            "anyOf": [
+              {
+                "required": [
+                  "room_layout"
+                ]
+              },
+              {
+                "required": [
+                  "room_request"
+                ]
+              }
             ]
           }
         },
@@ -664,6 +679,51 @@
               {
                 "required": [
                   "room_entrance"
+                ]
+              },
+              {
+                "required": [
+                  "room_request"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "room_request",
+            "sequence_deliveries"
+          ],
+          "properties": {
+            "sequence_deliveries": {
+              "const": true
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "slots"
+                ]
+              },
+              {
+                "required": [
+                  "room_layout"
+                ]
+              },
+              {
+                "required": [
+                  "room_terrain"
+                ]
+              },
+              {
+                "required": [
+                  "room_entrance"
+                ]
+              },
+              {
+                "required": [
+                  "excluded_items"
                 ]
               }
             ]

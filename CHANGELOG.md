@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — Continue exact original rooms into furniture delivery
+
+Accept the complete saved or recovered room_request in furniture_route_allocation,
+preserving all constraints and the exact dependency graph through fresh route,
+terrain and access checks. Validate the exported original and fixed plan before
+native handoff. Withhold reordered candidates that require added dependencies
+while keeping their diagnostics and the original identity.
+
+Eight new continuation tests cover actual recipe excavation followed by fresh
+furnishing, both original versions, constrained stock, access, dependency
+conflicts, strict modes and budgets. Composed validation verifies 118 MCP cases:
+117 unchanged passes plus the corrected three-level source-budget fixture.
+The route schema passes 7,401 cases including 5,328 legacy comparisons. See
+[the workflow](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#continue-a-retained-original-room)
+and [validation scope](IMPLEMENTATION_STATUS.md).
+
 ## Unreleased — Prepare complete room recipes before digging or furniture exists
 
 Compile bedrooms, offices, dormitories and dining pairs directly through

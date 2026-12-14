@@ -251,6 +251,16 @@ attempt's outcome; a finished no-hit domain returns `room_site_unestablished`
 without an impossibility claim. See [room recipe lowering](docs/NATIVE_ROOM_LAYOUT.md)
 and [bounded site selection](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#select-the-first-established-site-in-a-bounded-origin-grid).
 
+The current spatial `furniture_route_allocation` query also accepts the complete
+original `room_request` string with `sequence_deliveries=true`. Fortress identity
+must match and separate slot, recipe, terrain, entrance and exclusion overrides
+are forbidden. Successful exact-plan intake retains the canonically identical
+original. Candidates needing stronger dependencies produce
+`room_original_dependency_conflict` with diagnostics and no placement handoff.
+The original identity is restored before whole-room preflight; source, work,
+deadline, final access and exact native review remain required. See
+[retained-original delivery](docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#continue-a-retained-original-room).
+
 The current spatial `furniture_route_allocation` query supports opt-in joint
 item/order optimization with `sequence_deliveries=true` and
 `minimize_delivery_cost=true`. `delivery_search_nodes` bounds search to 1..4096;

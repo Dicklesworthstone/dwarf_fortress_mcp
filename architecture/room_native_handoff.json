@@ -172,6 +172,43 @@
       "shares_unchanged_native_original_codec": true,
       "tests_added": 10,
       "tests_executed": true
+    },
+    "retained_original_delivery": {
+      "query": "furniture_route_allocation",
+      "query_schema": "schemas/mcp_spatial_furniture_allocation_v1.json",
+      "field": "room_request",
+      "input_is_strict_json_string": true,
+      "accepted_original_schemas": [
+        "dfmcp.room-construction-request/1",
+        "dfmcp.room-construction-request/2"
+      ],
+      "requires_sequence_deliveries": true,
+      "requires_matching_world_and_site": true,
+      "forbidden_overrides": [
+        "slots",
+        "room_layout",
+        "room_terrain",
+        "room_entrance",
+        "excluded_items"
+      ],
+      "uses_complete_original_layout": true,
+      "original_dependencies_may_change": false,
+      "success_requires_canonically_identical_original": true,
+      "success_validates_fixed_plan_against_original": true,
+      "dependency_conflict_status": "room_original_dependency_conflict",
+      "conflict_restores_original_before_preflight": true,
+      "conflict_retains_candidate_diagnostics": true,
+      "conflict_exports_placement_handoff": false,
+      "conflict_proves_native_infeasibility": false,
+      "policy": "preserve-exact-original-room-and-dependencies/1",
+      "analysis_digest_domain": "dfmcp-retained-room-route-analysis/1\u0000",
+      "same_capture_work_deadline_and_output_admission": true,
+      "automatically_transfers_dig_custody": false,
+      "automatically_produces_shortages": false,
+      "grants_native_mutation_authority": false,
+      "new_tools": 0,
+      "new_native_protocols": 0,
+      "documentation": "docs/FURNITURE_ROUTE_ALLOCATION_MCP.md#continue-a-retained-original-room"
     }
   },
   "inventory_source_guard": {
@@ -230,6 +267,40 @@
       "Asupersync_worker_orchestration",
       "live_native_IO_shells"
     ],
+    "full_workspace_qualified": false
+  },
+  "retained_original_delivery_validation": {
+    "distinct_passing_mcp_tests": 118,
+    "added_retained_original_tests": 8,
+    "total_new_tests_across_room_increments": 18,
+    "initial_run": {
+      "passed": 117,
+      "failed": 1,
+      "ignored": 0,
+      "filtered": 0,
+      "seconds": 97.97
+    },
+    "initial_failure": "three-level end-to-end fixture exceeded its inherited one-level 1 MiB source allowance",
+    "correction": {
+      "only_one_test_changed": true,
+      "production_changed": false,
+      "source_allowance_bytes": 8388608,
+      "output_token_limit_changed": false,
+      "small_source_allowance_refusal_verified": true,
+      "reported_source_charge_bounds_verified": true
+    },
+    "corrected_filtered_run": {
+      "passed": 1,
+      "failed": 0,
+      "filtered": 117,
+      "seconds": 2.08
+    },
+    "failures_remaining": 0,
+    "final_full_suite_rerun": false,
+    "changed_production_logic_stubbed": false,
+    "schema_engine": "jsonschema 4.26.0 Draft 2020-12",
+    "schema_cases": 7401,
+    "legacy_schema_parity_cases": 5328,
     "full_workspace_qualified": false
   }
 }
