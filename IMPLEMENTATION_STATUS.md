@@ -1,5 +1,53 @@
 # Implementation Status
 
+## Unreleased — Verify retained access across the complete development room workflow
+
+All 339 focused Rust tests pass: 165 adapter tests and 174 MCP component
+tests, with zero failures, ignored tests or filtered cases. The session adds
+23 regressions. The adapter test build retains every production body and
+excludes unrelated test modules for memory capacity. The MCP build executes
+the actual intake, spatial allocation, room monitor, room clock, presentation,
+custody and recovery logic through the repository's injected-I/O fixtures.
+FastMCP registration/stdio, Asupersync delivery workers and live native shells
+are outside that component build. These results establish the stated
+components, not full workspace or live qualification.
+
+The complete production core, world, intent and adapter libraries also compile
+on rustc 1.102.0-nightly (fb83c26bd 2026-12-12), edition 2024. The focused adapter
+run completed in 15.30 seconds and the final MCP run in 17.72 seconds, serially.
+Affected-source formatting and whitespace checks pass. Existing legacy input,
+codec, custody, route, completion and clock controls are included in the runs.
+
+The full 32-target MCP regression verifies every original access row in both
+preparation and commit responses, growing history pages through the eighth
+prepared interval, and complete serialized responses within 64 KiB. A separate
+maximum-name request verifies BudgetExceeded before monitor custody or native
+sampling, with the original parent and placement bytes unchanged. Settlement,
+cancellation and reopening clear transient clock readiness and review seals.
+Historical access remains in the original room journal; a subsequent review
+reacquires the whole condition. The corrected tests and guide make that lifetime
+explicit rather than reviving stale clock authority.
+
+Full qualification remains open. The development qualifier passed 33 pre-Cargo
+gates, then stopped at locked offline dependency resolution. After fetching the
+exact pinned FastMCP revision without changing manifests or the lockfile, Cargo
+metadata progressed to an uncached `cap-fs-ext` 4.0.3 dependency. The separate
+verification script stopped at the absent `br` executable. Full workspace
+Clippy, debug/release tests, rustdoc, transport, native and live qualification
+are not established. The owning bead remains in progress for these outstanding
+qualification obligations; the production registry and runner map are unchanged.
+
+The final MCP component log SHA-256 is
+`d988262f6193f73c6d72e677bfd437e9314077d5805dd361585cc8b586bbcdda`;
+its source-manifest SHA-256 is
+`84eaf3d7c78e15264f634a1dfac8dc2ba992c8b850fcf15f4c1e4a7db6eb0c77`.
+The earlier 167,574 independent approach-model comparisons and 40 structural
+schema checks remain supporting evidence. See
+[room construction](docs/ROOM_CONSTRUCTION_MCP.md),
+[joint completion](docs/ROOM_COMPLETION_MCP.md) and
+[clock review](docs/ROOM_CONSTRUCTION_CLOCK_MCP.md)
+(df-original-room-access-a7r).
+
 ## Unreleased — Execute original-access adapter regressions and repair schema callers
 
 After executor recovery, all 165 focused adapter tests passed on latest

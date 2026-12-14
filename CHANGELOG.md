@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Verify durable room access without reviving clock reviews
+
+The retained entrance now has passing component coverage across spatial
+handoff, strict intake, placement identity, joint monitoring, readiness and
+recovery: 339 focused Rust tests pass, including 23 added regressions.
+The 32-target clock lifecycle preserves every approach in complete bounded
+responses through eight intervals. Settlement and restart retain the original
+room evidence while clearing transient readiness and review seals. Oversized
+output combinations refuse before monitor custody. Full workspace and live
+qualification limits are recorded in [implementation status](IMPLEMENTATION_STATUS.md).
+
 ## Unreleased — Complete schema discovery in recovery handlers
 
 Propagate the embedded room input schema through completion recovery and

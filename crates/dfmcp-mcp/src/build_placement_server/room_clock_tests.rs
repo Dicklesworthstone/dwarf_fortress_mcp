@@ -371,8 +371,12 @@ fn room_clock_discloses_original_access_without_earning_completion_credit() -> R
         limit: 1,
     })?;
     assert_eq!(history["result"]["ok"], true, "{history}");
+    // Clock readiness/review is deliberately process-local. The consumed joint
+    // assessment belongs to the original room journal, not a restored permit.
+    assert!(history["result"]["room_clock"]["readiness"].is_null());
+    assert!(h.clock()?.prepared_seal().is_none());
     assert_eq!(
-        history["result"]["room_clock"]["readiness"]["access"],
+        history["result"]["room_completion"]["access"],
         readiness["access"]
     );
     assert_eq!(h.room.progress()?.streak, 0);
@@ -387,9 +391,16 @@ fn complete_access_rows_fit_with_all_members_and_a_full_clock_history_page() -> 
     // Maximum-length combinations have a separate pre-custody refusal test.
     let mut h = RoomRunHarness::bootstrap_room(setup_access_room(32)?, 32, true)?;
     let original = h.room.definition()?.canonical_bytes().to_vec();
-    for _ in 0..8 {
+    for run in 1..=8 {
         let prepared = h.prepare()?;
         assert_eq!(prepared["result"]["ok"], true, "{prepared}");
+        assert_eq!(
+            prepared["result"]["room_clock"]["runs_page"]["runs"]
+                .as_array()
+                .ok_or_else(missing_fixture)?
+                .len(),
+            run
+        );
         let readiness = &prepared["result"]["room_clock"]["readiness"]["access"];
         assert_eq!(
             readiness["approaches"]
@@ -399,7 +410,19 @@ fn complete_access_rows_fit_with_all_members_and_a_full_clock_history_page() -> 
             32
         );
         assert_eq!(*readiness, prepared["result"]["room_completion"]["access"]);
-        assert_eq!(h.commit()?["result"]["ok"], true);
+        let committed = h.commit()?;
+        assert_eq!(committed["result"]["ok"], true, "{committed}");
+        assert_eq!(
+            committed["result"]["room_clock"]["readiness"]["access"]["approaches"]
+                .as_array()
+                .ok_or_else(missing_fixture)?
+                .len(),
+            32
+        );
+        assert_eq!(
+            committed["result"]["room_clock"]["readiness"]["access"],
+            committed["result"]["room_completion"]["access"]
+        );
         assert_eq!(h.settle()?["result"]["ok"], true);
     }
     let id = h.id()?;
@@ -411,6 +434,7 @@ fn complete_access_rows_fit_with_all_members_and_a_full_clock_history_page() -> 
         limit: 8,
     })?;
     assert_eq!(history["result"]["ok"], true, "{history}");
+    assert_eq!(h.room.progress()?.observations, 17);
     let view = &history["result"]["room_clock"];
     assert_eq!(
         view["runs_page"]["runs"]
@@ -419,8 +443,11 @@ fn complete_access_rows_fit_with_all_members_and_a_full_clock_history_page() -> 
             .len(),
         8
     );
+    // Reconciliation retires transient readiness, while the durable original
+    // room assessment keeps the complete latest access evidence.
+    assert!(view["readiness"].is_null());
     assert_eq!(
-        view["readiness"]["access"]["approaches"]
+        history["result"]["room_completion"]["access"]["approaches"]
             .as_array()
             .ok_or_else(missing_fixture)?
             .len(),
@@ -433,7 +460,6 @@ fn complete_access_rows_fit_with_all_members_and_a_full_clock_history_page() -> 
             .len(),
         32
     );
-    assert_eq!(h.room.progress()?.observations, 17);
     assert!(!h.room.progress()?.terminal());
     assert_eq!(h.room.definition()?.canonical_bytes(), original);
     Ok(())

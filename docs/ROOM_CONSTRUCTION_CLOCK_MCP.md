@@ -129,6 +129,14 @@ claim that a native route is impossible or that time advancement will repair it.
 Access is sampled again at commit; the prepared observation cannot authorize a
 different entrance or suppress the original access requirement.
 
+The clock's readiness projection is process-local and is cleared by
+reconciliation, cancellation or reopening along with the local review state.
+The original room journal retains the consumed joint assessment and entrance;
+inspect its historical `room_completion.access` after those transitions.
+Reopening does not restore a readiness permit or review seal.
+A new separately reviewed interval reacquires the complete original joint
+condition before preparation and again before commit.
+
 Review `result.room_clock.active_run` and `result.room_clock.readiness`, including
 the original monitor identity, interval, before tick, native plan digest, terrain
 counts/deficits, aggregate furnishing counts, version 2 access status/approaches
