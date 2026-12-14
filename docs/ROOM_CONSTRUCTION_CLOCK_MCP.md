@@ -2,9 +2,9 @@
 
 `dfmcp-build-placement-dev-server` can advance a separately reviewed finite
 run/1.13 interval for the complete original room goal. The workflow is: retain
-all original placement receipts, sample the joint terrain-and-furnishings goal,
-prepare and explicitly commit one interval, reconcile its original outcome, then
-sample the whole room again. The existing eleven tools expose each step.
+all original placement receipts, sample the joint terrain-and-furnishings goal
+including retained version 2 entrance/access, prepare and explicitly commit one
+interval, reconcile its original outcome, then sample the whole room again. The existing eleven tools expose each step.
 
 The [core clock contract](ROOM_CONSTRUCTION_CLOCK.md) specifies identity,
 readiness, authority and recovery. This is an unadmitted development composition;
@@ -120,9 +120,19 @@ with every furnishing assessment. This permits the original room goal to remain
 unfinished when furniture is complete but terrain is not; it does not establish
 that excavation, wall construction, hauling or another causal process exists.
 
+For a version 2 original room, readiness also retains the exact entrance and
+complete access assessment in `result.room_clock.readiness.access`. It uses the
+same declared-floor cardinal model and original target removal as ordinary joint
+sampling. A known blocked entrance or unreachable approach may remain pending
+under explicit review, but withdraws unfinished shared stability. It is not a
+claim that a native route is impossible or that time advancement will repair it.
+Access is sampled again at commit; the prepared observation cannot authorize a
+different entrance or suppress the original access requirement.
+
 Review `result.room_clock.active_run` and `result.room_clock.readiness`, including
 the original monitor identity, interval, before tick, native plan digest, terrain
-counts/deficits, aggregate furnishing counts and separate `review_seal`. The full
+counts/deficits, aggregate furnishing counts, version 2 access status/approaches
+and separate `review_seal`. The full
 per-furnishing assessments remain in `result.room_completion.assessments`.
 Explicitly confirm:
 
@@ -249,10 +259,18 @@ persistence boundary, and are never completion evidence.
 Complete output remains bounded to 64 KiB; replay, acquisition, synchronization
 and output share one shrinking foreground wall allowance and at most 1 GiB of
 conservative work accounting. Oversized histories or insufficient budgets refuse
-work rather than dropping original targets. Native stop limits are cooperative
-triggers and observed overshoot remains visible.
+work rather than dropping original targets. Individual input maxima are not a
+promise that all maxima fit together in a complete response. In particular, room
+monitor creation reserves the full original batch, goal, access assessment and
+Agent Turn and can refuse long-name/large-slot combinations before custody is
+created. Accepted clock replies retain complete goal and readiness evidence
+alongside bounded history pages. Native stop limits are cooperative triggers and
+observed overshoot remains visible.
 
 This workflow adds no native method or dependency and changes no compatibility
 admission or production runner. Equal paused endpoints provide bracket evidence;
 they do not prove an atomic cross-plugin snapshot, shared process identity,
-construction causality, present usability, room assignment, access or pathfinding.
+construction causality, present usability, room assignment or native
+pathfinding. Version 2 access is historical evidence within the original
+declared-floor model; readiness earns no completion credit and cannot establish
+permanent or unrestricted access.

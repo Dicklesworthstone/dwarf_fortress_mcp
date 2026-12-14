@@ -364,12 +364,24 @@ a disconnected approach produces `room_access_unestablished` for an otherwise
 deliverable layout. Individual approaches and distances identify the blocked
 slots. With incomplete or conflicting terrain, `terrain_not_matched` records
 that the access search did not run. The analysis digest covers the entrance
-and its result through `access_digest`.
+and its result through `access_digest`; the room intent digest independently
+binds the declared entrance, so changing it changes the durable original goal.
 
-This conservative model excludes paths through undeclared tiles. It does
-not establish actual dwarf movement, room ownership or permanent access.
-The entrance belongs to this planning query only. The original room monitor
-continues to evaluate its retained terrain and furnishing requirements.
+A successful access-aware result exports
+`dfmcp.room-construction-request/2` with the exact `entrance`. Pass its
+`room_request` and `plan` together to the furniture host. The entrance survives
+exact-plan intake, placement and reopening; the original joint room monitor
+requires the same access model in each qualifying sample. The query marks
+`required_by_room_intent=true` and `required_by_completion_monitor=true`.
+`retained_in_room_request` follows handoff availability and is true only when
+the complete request is exported. These fields describe the proposed objective,
+not an already-created monitor.
+
+Omitting `room_entrance` preserves the existing version 1 request, identity and
+terrain-and-furniture policy. A failed preflight exports no partial request.
+This conservative model excludes paths through undeclared tiles and does not
+establish actual dwarf movement, room ownership or permanent access. Planning
+evidence remains historical: later joint samples must establish access again.
 
 ## Exact placement handoff
 

@@ -50,6 +50,17 @@ fn request(count: usize) -> Value {
                 "after":if i==0 {vec![]} else {vec![format!("s{:02}",i-1)]}
             })).collect::<Vec<_>>()}})
 }
+fn access_request(count: usize) -> Result<Value> {
+    let mut input = request(count);
+    input["schema"] = json!(room_intake::ACCESS_SCHEMA);
+    input["entrance"] = json!([15, 16, 2]);
+    let floors = input["terrain"]["floors"]
+        .as_array_mut()
+        .ok_or_else(exhausted)?;
+    floors.extend((0..count).map(|i| json!([15 + i as u32, 16, 2])));
+    Ok(input)
+}
+
 fn source(count: usize) -> Result<LiveOperationsState> {
     let observation = LiveOperationsObservation {
         jobs: LiveJobObservation {
@@ -386,5 +397,167 @@ fn room_origin_cannot_be_retargeted_or_dropped_from_an_allocated_batch() -> Resu
     let changed = room_intake::parse(&changed.to_string())?;
     assert!(BatchDefinition::from_room_handoff(changed, handoff, binding, id).is_err());
     assert!(batch::reserve_output_with_extra(retained.plan(), OUTPUT_BYTES as usize).is_err());
+    Ok(())
+}
+
+#[test]
+fn closed_access_request_requires_its_explicit_generation_and_valid_original_entrance() -> Result<()> {
+    let input = access_request(2)?;
+    let raw = input.to_string();
+    let room = room_intake::parse(&raw)?;
+    assert_eq!(room.entrance(), Some([15, 16, 2]));
+    assert_eq!(room_intake::display(&room)["schema"], "dfmcp.room-intent/2");
+    assert_eq!(room_intake::display(&room)["entrance"], input["entrance"]);
+    assert_eq!(room_intake::display(&room)["access_required"], true);
+    assert_eq!(room_intake::display(&room)["access_observed"], false);
+    assert_eq!(
+        room,
+        room_intake::parse(&raw.replace("\"entrance\":", "\"entr\\u0061nce\":"))?
+    );
+
+    let mut missing = input.clone();
+    missing.as_object_mut().ok_or_else(exhausted)?.remove("entrance");
+    let mut downgrade = input.clone();
+    downgrade["schema"] = json!(room_intake::SCHEMA);
+    let mut legacy = downgrade.clone();
+    legacy.as_object_mut().ok_or_else(exhausted)?.remove("entrance");
+    let original = room_intake::parse(&legacy.to_string())?;
+    assert_eq!(original.entrance(), None);
+    assert_ne!(original.digest(), room.digest());
+    assert!(room_intake::display(&original).get("access_required").is_none());
+    for mut bad in [missing, downgrade] {
+        assert!(room_intake::parse(&bad.to_string()).is_err());
+        bad["entrance"] = Value::Null;
+        assert!(room_intake::parse(&bad.to_string()).is_err());
+    }
+    for entrance in [
+        Value::Null,
+        json!([15, 16]),
+        json!([15, 16, 2, 0]),
+        json!([15.0, 16, 2]),
+        json!([-1, 16, 2]),
+        json!([15, 15, 2]),
+        json!([14, 14, 2]),
+        json!([14, 15, 2]),
+        json!([64, 16, 2]),
+        json!([15, 16, 3]),
+    ] {
+        let mut bad = input.clone();
+        bad["entrance"] = entrance;
+        assert!(room_intake::parse(&bad.to_string()).is_err());
+    }
+    for bad in [
+        raw.replace("\"entrance\":", "\"entrance\":[15,16,2],\"entrance\":"),
+        raw.replace("\"entrance\":", "\"entr\\u0061nce\":[15,16,2],\"entrance\":"),
+        raw.replace("\"kind\":\"bed\"", "\"kind\":\"bed\",\"kind\":\"chair\""),
+        raw.replace("\"site\":2", "\"site\":2.0"),
+    ] {
+        assert!(room_intake::parse(&bad).is_err());
+    }
+    let mut other = input;
+    other["entrance"] = json!([16, 16, 2]);
+    assert_ne!(room_intake::parse(&other.to_string())?.digest(), room.digest());
+    Ok(())
+}
+
+#[test]
+fn access_room_preserves_fixed_deliveries_and_original_entrance_through_private_restart() -> Result<()> {
+    let directory = Directory::new()?;
+    let mut input = access_request(2)?;
+    input["furniture"]["slots"][0]["after"] = json!(["s01"]);
+    input["furniture"]["slots"][1]["after"] = json!([]);
+    let room = room_intake::parse(&input.to_string())?;
+    let fixed = FurniturePlan::decode(
+        br#"{"schema":"dfmcp.furniture-plan/1","steps":[
+            {"name":"s00","item":42,"kind":"bed","target":[15,15,2],"after":["s01"]},
+            {"name":"s01","item":43,"kind":"bed","target":[16,15,2]}
+        ]}"#,
+    )?;
+    let config = config()?;
+    room_intake::validate(&room, &config)?;
+    room_intake::reserve_output(&fixed, Some(&room))?;
+    let (_, mut c) = allocate(&room, 3)?;
+    let observed = source(3)?;
+    c.anchor = observed.snapshot().ok_or_else(exhausted)?.anchor();
+    let intake::Outcome::Complete(handoff) = intake::select(
+        &observed,
+        &c,
+        config.endpoint,
+        room.furniture(),
+        Some(&fixed),
+        dfmcp_adapter::furniture_supply::MAX_WORK,
+        &mut || Ok(()),
+    )? else {
+        return Err(exhausted());
+    };
+    let binding = BuildBinding::new(config.endpoint, "fake-df", "fake-dfhack", &capture()?)?;
+    let mut journal = BuildJournal::open(
+        Memory::default(),
+        &c,
+        BuildMode::Control,
+        Some(binding.clone()),
+        Some([76; 32]),
+    )?;
+    let view = journal.inventory(&c)?;
+    let definition = BatchDefinition::from_room_handoff(
+        room.clone(),
+        *handoff,
+        binding,
+        view.journal_id,
+    )?;
+    let path = directory.0.join("access-batch");
+    let parent = open_private_batch(&path, &c, BuildMode::Control, Some(definition.clone()))?;
+    assert_eq!(batch::next(&parent, &view)?.1.item_id(), 43);
+    let displayed = batch::display(&parent, Some(&view), true);
+    assert_eq!(displayed["room"]["entrance"], json!([15, 16, 2]));
+    assert_eq!(displayed["room"]["access_required"], true);
+    let raw = fs::read(&path).map_err(storage_error)?;
+    drop(parent);
+    let mut reopened = open_private_batch(&path, &c, BuildMode::Recover, None)?;
+    reopened.verify(&c)?;
+    assert_eq!(reopened.definition(), &definition);
+    assert_eq!(reopened.definition().room(), Some(&room));
+    assert_eq!(reopened.definition().plan(), &fixed);
+    assert_eq!(batch::next(&reopened, &view)?.1.item_id(), 43);
+    assert_eq!(batch::display(&reopened, Some(&view), true)["room"], displayed["room"]);
+    assert_eq!(fs::read(&path).map_err(storage_error)?, raw);
+    assert!(view.entries().is_empty());
+    Ok(())
+}
+
+#[test]
+fn access_room_shortage_preserves_the_whole_access_goal_without_custody() -> Result<()> {
+    let room = room_intake::parse(&access_request(32)?.to_string())?;
+    let (outcome, _) = allocate(&room, 0)?;
+    assert!(outcome.handoff.is_none());
+    let result = allocation::shortage_result(&outcome, room.furniture(), Some(&room))?;
+    assert_eq!(result["session_opened"], false);
+    assert_eq!(result["batch_created"], false);
+    assert_eq!(result["room"]["entrance"], json!([15, 16, 2]));
+    assert_eq!(result["room"]["access_required"], true);
+    assert_eq!(result["room"]["terrain"]["floor_tiles"], 64);
+    assert_eq!(
+        result["room"]["furniture_request"]["slots"].as_array().map(Vec::len),
+        Some(32)
+    );
+    assert!(result.to_string().len() < OUTPUT_BYTES as usize);
+    Ok(())
+}
+
+#[test]
+fn room_intake_discovery_embeds_the_complete_closed_access_generation() -> Result<()> {
+    let discovery = schema()?;
+    let input = &discovery["room_intake"]["access_input_schema"];
+    assert_eq!(input["$schema"], "https://json-schema.org/draft/2020-12/schema");
+    assert_eq!(input["additionalProperties"], false);
+    assert_eq!(input["properties"]["schema"]["const"], room_intake::ACCESS_SCHEMA);
+    assert_eq!(input["required"], json!(["schema", "terrain", "furniture", "entrance"]));
+    assert_eq!(input["properties"]["entrance"]["minItems"], 3);
+    assert_eq!(input["properties"]["entrance"]["maxItems"], 3);
+    assert_eq!(input["properties"]["furniture"]["additionalProperties"], false);
+    assert_eq!(input["properties"]["furniture"]["properties"]["slots"]["items"]["$ref"], "#/$defs/furniture_slot");
+    assert_eq!(input["$defs"]["furniture_slot"]["additionalProperties"], false);
+    assert_eq!(discovery["room_intake"]["schema_v1"], room_intake::SCHEMA);
+    assert_eq!(discovery["native_calls"], 0);
     Ok(())
 }

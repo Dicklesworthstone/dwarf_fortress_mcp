@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dwarf-fortress-mcp.dev/schemas/mcp_room_construction_v2.json",
+  "title": "Complete original room with retained access",
+  "description": "Unadmitted development room intake. This closed request preserves one original entrance along with complete terrain and furniture constraints. Runtime additionally rejects duplicate JSON keys, enforces 128 KiB/depth 16 and complete canonical furniture request size, bounds region volume to 4096 cells, validates disjoint unique floor/wall and target sets, and requires the entrance to be a declared non-target floor. It does not grant mutation authority or establish native pathfinding.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "terrain",
+    "furniture",
+    "entrance"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dfmcp.room-construction-request/2"
+    },
+    "terrain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "region",
+        "floors",
+        "walls"
+      ],
+      "properties": {
+        "region": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "origin",
+            "size"
+          ],
+          "properties": {
+            "origin": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              }
+            },
+            "size": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 128
+              },
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 128
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 128
+                },
+                {
+                  "type": "integer",
+                  "const": 1
+                }
+              ]
+            }
+          }
+        },
+        "floors": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4096,
+          "uniqueItems": true,
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32767
+            }
+          }
+        },
+        "walls": {
+          "type": "array",
+          "maxItems": 4096,
+          "uniqueItems": true,
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32767
+            }
+          }
+        }
+      },
+      "description": "One original single-level region with 1..4096 cells, nonempty required floors and explicit walls. Runtime requires disjoint selections inside the complete region, every furniture target on a required floor, and the whole region inside observed dimensions and operator scope."
+    },
+    "furniture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "world_folder",
+        "site",
+        "slots"
+      ],
+      "properties": {
+        "schema": {
+          "const": "dfmcp.furniture-request/1"
+        },
+        "world_folder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[^\\u0000]+$",
+          "description": "Exact fortress folder. Runtime enforces 512 UTF-8 bytes."
+        },
+        "site": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "slots": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/furniture_slot"
+          }
+        },
+        "excluded_items": {
+          "type": "array",
+          "maxItems": 4096,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "default": []
+        }
+      },
+      "description": "The existing furniture-request/1 grammar and 16 KiB normalized identity are unchanged; the intake preserves the original raw nested bytes for strict decoding."
+    },
+    "entrance": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 32767
+      },
+      "description": "Required coordinate of a declared floor outside every furnishing target. Later joint samples require a reachable cardinal neighbor for every target after removing all targets from the observed declared-floor graph."
+    }
+  },
+  "$defs": {
+    "furniture_slot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "target"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,48}$"
+        },
+        "kind": {
+          "enum": [
+            "bed",
+            "chair",
+            "table"
+          ]
+        },
+        "target": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32766
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32766
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32767
+            }
+          ],
+          "items": false
+        },
+        "after": {
+          "type": "array",
+          "maxItems": 31,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,48}$"
+          }
+        },
+        "material": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                {
+                  "type": "integer",
+                  "minimum": -1,
+                  "maximum": 2147483647
+                }
+              ],
+              "items": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subtype": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 2147483647
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_distance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65532,
+          "default": 65532
+        }
+      },
+      "description": "One exact furniture target. Runtime requires unique names and targets, resolved acyclic dependencies, and canonical normalized request bytes at most 16 KiB. Distance is same-level Manhattan geometry, not path access."
+    }
+  }
+}

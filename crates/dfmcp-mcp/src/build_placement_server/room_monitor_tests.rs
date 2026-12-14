@@ -18,6 +18,7 @@ enum TerrainFault {
     WallMissing,
     FloorHidden,
     FloorWet,
+    EntranceOccupied,
 }
 
 fn room_sample(
@@ -78,6 +79,12 @@ fn room_sample(
         TerrainFault::FloorHidden => {
             let position = *terrain.floors().last().ok_or_else(exhausted)?;
             map.map.cells[region.index(position).ok_or_else(exhausted)?] = Cell::Hidden;
+        }
+        TerrainFault::EntranceOccupied => {
+            let position = definition.room().entrance().ok_or_else(exhausted)?;
+            let mut occupied = floor;
+            occupied.building_occupancy = 1;
+            map.map.cells[region.index(position).ok_or_else(exhausted)?] = Cell::Visible(occupied);
         }
         TerrainFault::FloorWet => {
             let position = *terrain.floors().last().ok_or_else(exhausted)?;
@@ -211,6 +218,19 @@ fn setup_room(count: usize) -> Result<RoomHarness> {
 }
 
 fn setup_room_with_padding(count: usize, full_map: bool) -> Result<RoomHarness> {
+    setup_room_with_access(count, full_map, false, false)
+}
+
+fn setup_access_room(count: usize) -> Result<RoomHarness> {
+    setup_room_with_access(count, false, true, false)
+}
+
+fn setup_room_with_access(
+    count: usize,
+    full_map: bool,
+    retain_access: bool,
+    maximum_names: bool,
+) -> Result<RoomHarness> {
     let directory = Directory::new()?;
     let originals = original_goal(count)?;
     let first = originals.records()[0].plan().before();
@@ -243,6 +263,17 @@ fn setup_room_with_padding(count: usize, full_map: bool) -> Result<RoomHarness> 
     };
     let mut floors = positions;
     floors.push([x, ymax + 1, z]);
+    if retain_access {
+        floors.clear();
+        for dy in 0..region.size[1] {
+            for dx in 0..region.size[0] {
+                let position = [region.origin[0] + dx, region.origin[1] + dy, z];
+                if position != [x - 1, y - 1, z] {
+                    floors.push(position);
+                }
+            }
+        }
+    }
     let request = FurnitureRequest::new(
         first.folder().into(),
         first.site(),
@@ -254,7 +285,11 @@ fn setup_room_with_padding(count: usize, full_map: bool) -> Result<RoomHarness> 
                 .map(|(i, record)| {
                     let selection = record.plan().before().selection();
                     Slot {
-                        name: format!("s{i:02}"),
+                        name: if maximum_names {
+                            format!("s{i:02}{}", "x".repeat(45))
+                        } else {
+                            format!("s{i:02}")
+                        },
                         kind: match selection.kind() {
                             BuildKind::Bed => Kind::Bed,
                             BuildKind::Chair => Kind::Chair,
@@ -271,10 +306,12 @@ fn setup_room_with_padding(count: usize, full_map: bool) -> Result<RoomHarness> 
             excluded_items: Vec::new(),
         },
     )?;
-    let room = RoomIntent::new(
-        request.clone(),
-        TerrainRequirements::new(region, floors, vec![[x - 1, y - 1, z]])?,
-    )?;
+    let terrain = TerrainRequirements::new(region, floors, vec![[x - 1, y - 1, z]])?;
+    let room = if retain_access {
+        RoomIntent::with_entrance(request.clone(), terrain, [x, ymax + 1, z])?
+    } else {
+        RoomIntent::new(request.clone(), terrain)?
+    };
     let corpus = LinkedSample::decode(&hex(include_str!(
         "../../../dfmcp-adapter/src/construction_plan/testdata/python_sample_32.hex"
     ))?)?;
@@ -508,6 +545,113 @@ impl RoomHarness {
 
 fn room_result(result: &Value) -> &Value {
     &result["result"]["room_completion"]
+}
+
+
+#[test]
+fn original_access_is_required_in_the_same_joint_sample_and_agent_turn() -> Result<()> {
+    for count in [1, 2] {
+        let mut h = setup_access_room(count)?;
+        let started = h.start()?;
+        assert_eq!(started["result"]["ok"], true, "{started}");
+        let original = h.definition()?.canonical_bytes().to_vec();
+        let entrance = h.definition()?.room().entrance().ok_or_else(exhausted)?;
+        assert_eq!(room_result(&started)["schema"], "dfmcp.room-completion-mcp/2");
+        assert_eq!(room_result(&started)["policy"], "complete-original-room-furnishings-and-access/2");
+        assert_eq!(room_result(&started)["entrance"], json!(entrance));
+        assert_eq!(room_result(&started)["access_required"], true);
+        assert!(room_result(&started)["access"].is_null());
+        let first = h.call(room_monitor::Action::Sample)?;
+        assert_eq!(first["result"]["ok"], true, "{first}");
+        assert_eq!(room_result(&first)["access"]["status"], "all_reachable");
+        assert_eq!(h.progress()?.streak, 1);
+
+        h.io.tick += 10;
+        h.io.terrain = TerrainFault::EntranceOccupied;
+        let blocked = h.call(room_monitor::Action::Sample)?;
+        assert_eq!(blocked["result"]["ok"], true, "{blocked}");
+        let result = room_result(&blocked);
+        assert_eq!(result["terrain"]["condition_met"], true);
+        assert_eq!(result["condition_met_count"], count);
+        assert_eq!(result["access"]["status"], "entrance_excluded");
+        assert_eq!(result["access"]["all_reachable"], false);
+        assert_eq!(result["sampled_condition_satisfied"], false);
+        assert_eq!(blocked["agent_turn"]["active_work"]["room_completion"]["access_required"], true);
+        assert_eq!(blocked["agent_turn"]["active_work"]["room_completion"]["access_status"], "entrance_excluded");
+        assert_eq!(h.progress()?.streak, 0);
+        assert!(!h.progress()?.terminal());
+
+        h.io.terrain = TerrainFault::None;
+        h.io.tick += 10;
+        let restored = h.call(room_monitor::Action::Sample)?;
+        assert_eq!(restored["result"]["ok"], true, "{restored}");
+        assert_eq!(h.progress()?.streak, 1);
+        h.io.tick += 10;
+        let satisfied = h.call(room_monitor::Action::Sample)?;
+        assert_eq!(satisfied["result"]["ok"], true, "{satisfied}");
+        assert_eq!(room_result(&satisfied)["sampled_condition_satisfied"], true);
+        assert_eq!(room_result(&satisfied)["access"]["status"], "all_reachable");
+        assert_eq!(room_result(&satisfied)["access"]["native_pathfinding_proven"], false);
+        assert_eq!(h.definition()?.canonical_bytes(), original);
+    }
+    Ok(())
+}
+
+
+#[test]
+fn oversized_complete_access_projection_refuses_before_monitor_custody() -> Result<()> {
+    // Individual request limits do not imply that their maximum combination
+    // fits the complete response, including original batch and Agent Turn.
+    let mut h = setup_room_with_access(32, false, true, true)?;
+    let path = h.config.room_completion_path.as_ref().ok_or_else(exhausted)?.clone();
+    assert!(!path.exists());
+    let parent_path = h.config.batch_path.as_ref().ok_or_else(exhausted)?.clone();
+    let original_parent = fs::read(&parent_path).map_err(storage_error)?;
+    let original_native = fs::read(&h.config.path).map_err(storage_error)?;
+    let started = h.start()?;
+    assert_eq!(started["result"]["ok"], false, "{started}");
+    assert_eq!(started["result"]["error"]["code"], ErrorCode::BudgetExceeded.as_str());
+    assert!(h.state.room_completion.is_none());
+    assert!(h.state.room_recovery.is_none());
+    assert!(!path.exists());
+    assert_eq!(h.io.samples, 0);
+    assert_eq!(fs::read(&parent_path).map_err(storage_error)?, original_parent);
+    assert_eq!(fs::read(&h.config.path).map_err(storage_error)?, original_native);
+    Ok(())
+}
+
+#[test]
+fn access_goal_and_complete_assessment_survive_monitor_reopen_and_offline_inspection() -> Result<()> {
+    let mut h = setup_access_room(32)?;
+    assert_eq!(h.start()?["result"]["ok"], true);
+    let sampled = h.call(room_monitor::Action::Sample)?;
+    assert_eq!(sampled["result"]["ok"], true, "{sampled}");
+    let access = room_result(&sampled)["access"].clone();
+    assert_eq!(access["approaches"].as_array().ok_or_else(exhausted)?.len(), 32);
+    assert!(access["approaches"].as_array().ok_or_else(exhausted)?.iter().all(
+        |row| row["slot"].as_str().is_some_and(|name| name.len() == 3)
+    ));
+    let original = h.definition()?.canonical_bytes().to_vec();
+    let observations = h.progress()?.observations;
+    h.reopen()?;
+    assert_eq!(h.definition()?.canonical_bytes(), original);
+    assert_eq!(h.progress()?.observations, observations);
+    assert_eq!(h.progress()?.streak, 0);
+    let mut h = h.into_offline()?;
+    let before = fs::read(h.config.room_completion_path.as_ref().ok_or_else(exhausted)?)
+        .map_err(storage_error)?;
+    let samples = h.io.samples;
+    let inspected = h.call(room_monitor::Action::Inspect)?;
+    assert_eq!(inspected["result"]["ok"], true, "{inspected}");
+    assert_eq!(room_result(&inspected)["access"], access);
+    assert_eq!(room_result(&inspected)["sampling_permitted"], false);
+    assert_eq!(room_result(&inspected)["fresh_joint_sample_acquired"], false);
+    assert_eq!(room_result(&inspected)["current_room_usability_proven"], false);
+    assert_eq!(h.io.samples, samples);
+    assert_eq!(fs::read(h.config.room_completion_path.as_ref().ok_or_else(exhausted)?)
+        .map_err(storage_error)?, before);
+    assert_eq!(h.definition()?.canonical_bytes(), original);
+    Ok(())
 }
 
 #[test]

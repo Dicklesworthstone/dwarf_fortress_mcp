@@ -2,7 +2,8 @@
 
 `dfmcp-build-placement-dev-server` monitors the complete declared room terrain and
 every original furnishing through the existing tools and [Rust monitor](ROOM_CONDITION_RUST.md).
-One complete acquisition must meet both sets of conditions to advance their single
+One complete acquisition must meet the terrain and furnishing conditions and,
+for version 2 requests, the original entrance/access condition to advance one
 shared stability streak. Satisfaction is historical evidence under a fixed policy.
 
 This unadmitted development composition uses furniture/1.19, operations/1.4 and
@@ -14,13 +15,15 @@ for exact executed evidence and remaining runtime/native/live qualification limi
 Create the room through [room construction intake](ROOM_CONSTRUCTION_MCP.md),
 then finish the original [furniture batch](FURNITURE_BATCH_MCP.md). Every step needs
 a synchronized, resolved `Placed` receipt. The monitor retains the full `DFMFBD03`
-batch, original file identities and receipt mapping; any unresolved, missing,
+or `DFMFBD04` batch, original file identities and receipt mapping; any unresolved, missing,
 refused or substituted step prevents creation.
 
 The original request declares one level with at most 4,096 cells, exact floor
 and wall masks, and 1..32 furnishings on required floors. Unselected cells make
 no terrain claim. Older furniture-only batches cannot acquire geometry later;
-reopening cannot select a successful subset or replace the room request.
+reopening cannot select a successful subset or replace the room request. A
+version 2 batch also retains a required non-target floor entrance. It cannot be
+removed, changed or added retrospectively during monitoring or recovery.
 
 ## Configure independent monitor custody and map access
 
@@ -126,13 +129,47 @@ receipt-linked completed construction condition. Hidden or unallocated cells are
 unknown; terrain defects and pending furniture clear unfinished stability.
 Furniture success at one time and terrain success at another cannot combine.
 
+For a version 2 original intent, the same map endpoints also feed the bounded
+declared-floor access model used by spatial preflight. Remove all original
+furniture targets from the traversable set, exclude observed noncandidate tiles,
+and flood from the original entrance using same-level cardinal moves. Every
+target needs a reachable adjacent floor. The shortest approach wins, followed by
+the lowest x-fastest tile index, with complete rows in lexical slot order. A
+blocked entrance or unreachable target is a known pending condition, clears an
+unfinished streak, and cannot be bypassed by complete furniture or terrain.
+
+This is sampled access within the explicitly declared floor set. It neither
+queries native pathfinding nor proves a dwarf can use the room. The access
+projection and flood share the sample's original work and time ceilings.
+
 ## Read the whole result
 
 `result.batch.room` retains the complete request, region and compact floor/wall
-masks. `result.room_completion` uses schema `dfmcp.room-completion-mcp/1` and includes
-the room/monitor identities, fixed timing, every original furnishing assessment,
-complete terrain category counts and up to 64 ordered deficits. `deficits_complete`
-distinguishes a full list from its bounded prefix; no furnishing is dropped.
+masks. Version 1 `result.room_completion` keeps schema
+`dfmcp.room-completion-mcp/1` and policy
+`complete-original-room-and-furnishings/1`. It includes the room/monitor
+identities, fixed timing, every original furnishing assessment, complete terrain
+category counts and up to 64 ordered deficits. `deficits_complete` distinguishes
+a full list from its bounded prefix; no furnishing is dropped.
+
+Version 2 uses `dfmcp.room-completion-mcp/2` and policy
+`complete-original-room-furnishings-and-access/2`. It adds
+`access_required=true`, the exact `entrance` and `access`. Before any accepted
+sample, access is `null`. An accepted sample reports the policy
+`declared-floor-cardinal-access-after-target-removal/1`, status,
+`all_reachable`, visited cells and work units. When the flood runs, it
+reports every original slot with `slot`, `target`, `approach` and `steps`;
+unreachable slots retain their identity with null approach/distance. Status is
+`all_reachable`, `disconnected`, `entrance_excluded` or `terrain_not_matched`.
+The latter two statuses return an empty approach list because the entrance or
+terrain did not permit the search; they do not discard any original furnishing
+assessment. Inspect the status and exact rows instead of interpreting a failure
+as native path impossibility.
+
+The common Agent Turn also retains `access_required`, `entrance` and
+`access_status` in active room work and the outstanding obligation. It does not
+reduce a blocked version 2 goal to furniture completion. Version 1 response
+fields and semantics remain unchanged.
 
 The projection includes observations, one streak, first/last/counted ticks,
 capture digest, journal head/size, recovery pin and `authority_tick_floor`;
@@ -222,7 +259,12 @@ uncertainty and identities; it does not pause the game or prove native work stop
 
 The complete packet must fit **64 KiB**. Creation and progress publication admit
 the whole proposed result; insufficient output is refused instead of truncating
-the objective. Placement/clock effects retain their own pre-dispatch reservations.
+the objective. The 32-slot and 48-byte slot-name limits are individual input
+bounds, not a guarantee that their largest combination fits together with the
+complete original batch, access evidence and Agent Turn. An oversized combination
+is refused with `BudgetExceeded` before a new room-monitor file or recovery
+identity is created. Retained objectives and assessment rows are never shortened
+to make them fit. Placement/clock effects retain their own pre-dispatch reservations.
 Room calls dispatch no game mutation. Native acquisition, original-file guards,
 monitor replay, synchronization and final publication share the original shrinking
 wall/byte allowance: default 10 seconds, maximum 60 seconds and at most **1 GiB**
@@ -231,7 +273,10 @@ allowance and be refused even below the core's 128 MiB retention ceiling.
 
 Identical paused endpoints establish a bounded bracket, not an atomic snapshot
 or shared-process proof. Historical joint satisfaction does not prove present
-room usability, native room assignment, access, circulation, pathfinding,
-structural safety, continuous stability, causality or placement-effect discharge.
+room usability, native room assignment, unrestricted access or circulation,
+native pathfinding, structural safety, continuous stability, causality or
+placement-effect discharge. Version 2's access evidence is limited to the
+historical declared-floor model; `native_pathfinding_proven` and
+`current_room_usability_proven` remain false.
 This source and its component tests confer no native SDK/live fortress qualification
 or production admission.

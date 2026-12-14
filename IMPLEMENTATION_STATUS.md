@@ -1,5 +1,47 @@
 # Implementation Status
 
+## Unreleased — Carry retained room access through the MCP workflow
+
+The spatial query now exports `dfmcp.room-construction-request/2` when
+`room_entrance` is supplied, retaining the exact entrance and effective
+furniture request. Strict versioned intake accepts that complete request,
+including the fixed-plan path, without replacing selected items or weakening
+the original condition during recovery. Version 1 requests and results keep
+their previous behavior. Joint completion uses `dfmcp.room-completion-mcp/2`
+for access-bearing intentions and exposes access in room-clock readiness and
+Agent Turn active work. The closed version 2 input schema is embedded in
+existing schema discovery. No tool, dependency or native method was added.
+
+Ten MCP Rust regressions were added for strict grammar, selected-plan and
+private-parent recovery, shortages, spatial export identity, schema discovery,
+blocked-access monitor recovery, readiness and full 32-slot output with an
+eight-run clock history page. A separate maximum-name case requires refusal
+before creating monitor custody or acquiring native samples. Together with the adapter increment, this adds
+23 focused Rust tests. These tests have been independently source-reviewed
+but have not executed: the full adapter test build was killed by SIGKILL and
+the executor then became unavailable. MCP compilation, Clippy and the
+required `scripts/verify.sh` and `scripts/qualify_local.sh` gates were not
+completed. The successful complete adapter production compilation recorded
+below remains the strongest Rust execution evidence for this work.
+
+Forty positive and negative hosted JavaScript checks passed against the actual
+new schema using an interpreter covering every validation keyword present,
+plus contract generation, field and bound consistency checks. This is
+structural schema evidence, not Rust parser execution or full standards
+validator qualification. An independent response model confirmed that the
+conservative reservation refuses the oversized maximum-name combination
+before custody while ordinary 32-target clock packets retain capacity.
+Those modeled sizes do not substitute for Rust response execution.
+Source-reviewed regressions require complete
+responses within 64 KiB; execution of the full response regression remains
+open. The original observed-floor access model is retained throughout the
+workflow, without claiming native pathfinding, present usability or a live
+game qualification. See [room intake](docs/ROOM_CONSTRUCTION_MCP.md),
+[joint completion](docs/ROOM_COMPLETION_MCP.md) and
+[clock readiness](docs/ROOM_CONSTRUCTION_CLOCK_MCP.md)
+(df-original-room-access-a7r). Full workspace and native/live qualification
+remain open; production admission is unchanged.
+
 ## Unreleased — Retain original room access through completion and recovery
 
 An original room can now require a declared non-target floor entrance.

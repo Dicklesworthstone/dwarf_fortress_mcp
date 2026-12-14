@@ -243,6 +243,11 @@ pub(super) fn packet(
             "authority_tick_floor":room["authority_tick_floor"],"deadline":room["timing"]["deadline"],
             "observations":room["observations"],"streak":room["streak"],
             "sampling_permitted":room["sampling_permitted"],"local_cancel_permitted":room["local_cancel_permitted"]});
+        if room["access_required"] == true {
+            active["room_completion"]["access_required"] = json!(true);
+            active["room_completion"]["entrance"] = room["entrance"].clone();
+            active["room_completion"]["access_status"] = room["access"]["status"].clone();
+        }
         if room["inventory_verified"] != true {
             active["inventory_verified"] = json!(false);
         }
@@ -413,6 +418,9 @@ pub(super) fn packet(
         turn["briefing"]["joint_original_room_sampled_condition"] =
             room["sampled_condition_satisfied"].clone();
         turn["briefing"]["room_completion_phase"] = room["phase"].clone();
+        if room["access_required"] == true {
+            turn["briefing"]["room_access_status"] = room["access"]["status"].clone();
+        }
         let uncertainty = uncertainty(
             "joint-room-sampled-scope",
             "unknown",

@@ -29,6 +29,9 @@ fn no_handoff(result: &Value) {
     assert!(result["plan_digest"].is_null());
     assert!(result["room_request"].is_null());
     assert_eq!(result["room_preflight"]["handoff_available"], false);
+    if let Some(access) = result["room_preflight"].get("access") {
+        assert_eq!(access["retained_in_room_request"], false);
+    }
 }
 
 #[test]
@@ -267,12 +270,29 @@ fn equal_length_approaches_use_tile_order_and_access_is_scoped_to_declared_floor
     assert_eq!(access["status"], "all_reachable");
     assert_eq!(access["approaches"][0]["approach"], json!([10, 9, 0]));
     assert_eq!(access["approaches"][0]["steps"], 3);
-    assert_eq!(access["retained_by_completion_monitor"], false);
+    assert_eq!(access["retained_in_room_request"], true);
+    assert_eq!(access["required_by_room_intent"], true);
+    assert_eq!(access["required_by_completion_monitor"], true);
+    assert_eq!(
+        result["room_request"]["schema"],
+        "dfmcp.room-construction-request/2"
+    );
+    assert_eq!(result["room_request"]["entrance"], json!([8, 8, 0]));
+    assert_eq!(
+        result["room_preflight"]["schema"],
+        "dfmcp.room-terrain-preflight/2"
+    );
     assert_eq!(result, execute(&state, &c, &input)?);
     input["query"]["room_entrance"] = json!([9, 10, 0]);
     let adjacent = execute(&state, &c, &input)?;
     assert_ne!(result["analysis_digest"], adjacent["analysis_digest"]);
-    assert_eq!(result["room_request"], adjacent["room_request"]);
+    assert_ne!(result["room_request"], adjacent["room_request"]);
+    assert_ne!(
+        result["room_preflight"]["room_intent_digest"],
+        adjacent["room_preflight"]["room_intent_digest"]
+    );
+    assert_eq!(result["plan"], adjacent["plan"]);
+    assert_eq!(result["request"], adjacent["request"]);
     assert_eq!(
         adjacent["room_preflight"]["access"]["approaches"][0]["steps"],
         0
@@ -349,5 +369,59 @@ fn access_flood_shares_the_original_work_limit_and_cannot_clear_unknown_terrain(
         "terrain_not_matched"
     );
     no_handoff(&unknown);
+    Ok(())
+}
+
+#[test]
+fn exported_access_room_binds_the_exact_complete_request_and_selected_plan() -> Result<()> {
+    let state = with_wall(wall())?;
+    let c = context(&state)?;
+    let input = entrance_layout();
+    let result = execute(&state, &c, &input)?;
+    let handoff = &result["room_request"];
+    let request = FurnitureRequest::decode(handoff["furniture"].to_string().as_bytes())?;
+    let geometry = &handoff["terrain"];
+    let terrain = TerrainRequirements::new(
+        Region {
+            origin: serde_json::from_value(geometry["region"]["origin"].clone())
+                .map_err(|_| invariant("invalid exported region"))?,
+            size: serde_json::from_value(geometry["region"]["size"].clone())
+                .map_err(|_| invariant("invalid exported size"))?,
+        },
+        serde_json::from_value(geometry["floors"].clone())
+            .map_err(|_| invariant("invalid exported floors"))?,
+        serde_json::from_value(geometry["walls"].clone())
+            .map_err(|_| invariant("invalid exported walls"))?,
+    )?;
+    let entrance = serde_json::from_value(handoff["entrance"].clone())
+        .map_err(|_| invariant("missing exported entrance"))?;
+    let room = RoomIntent::with_entrance(request, terrain, entrance)?;
+    assert_eq!(room.entrance(), Some([8, 8, 0]));
+    assert_eq!(RoomIntent::decode(room.canonical_bytes())?, room);
+    assert_eq!(
+        result["room_preflight"]["room_intent_digest"],
+        room.digest().to_string()
+    );
+    let plan = FurniturePlan::decode(result["plan"].to_string().as_bytes())?;
+    Handoff::validate_fixed_plan(room.furniture(), &plan)?;
+    assert_eq!(plan.digest().to_string(), result["plan_digest"]);
+
+    let mut legacy_input = input;
+    legacy_input["query"]
+        .as_object_mut()
+        .ok_or_else(|| invariant("fixture query missing"))?
+        .remove("room_entrance");
+    let legacy = execute(&state, &c, &legacy_input)?;
+    assert_eq!(
+        legacy["room_request"]["schema"],
+        "dfmcp.room-construction-request/1"
+    );
+    assert!(legacy["room_request"].get("entrance").is_none());
+    assert!(legacy["room_preflight"].get("access").is_none());
+    assert_ne!(
+        legacy["room_preflight"]["room_intent_digest"],
+        result["room_preflight"]["room_intent_digest"]
+    );
+    assert_eq!(legacy["plan"], result["plan"]);
     Ok(())
 }

@@ -164,7 +164,9 @@ struct RoomRunHarness {
 }
 impl RoomRunHarness {
     fn bootstrap(count: usize, max_observations: u32, complete: bool) -> Result<Self> {
-        let mut room = setup_room(count)?;
+        Self::bootstrap_room(setup_room(count)?, max_observations, complete)
+    }
+    fn bootstrap_room(mut room: RoomHarness, max_observations: u32, complete: bool) -> Result<Self> {
         room.state.budget.max_game_ticks = 1200;
         room.state.grants.push(CapabilityGrant {
             capability: Capability::ControlClock,
@@ -329,6 +331,69 @@ impl RoomRunHarness {
             &mut self.io,
         )
     }
+}
+
+
+#[test]
+fn room_clock_discloses_original_access_without_earning_completion_credit() -> Result<()> {
+    let mut h = RoomRunHarness::bootstrap_room(setup_access_room(2)?, 32, true)?;
+    let id = h.id()?;
+    assert_eq!(h.room.progress()?.streak, 1);
+    h.io.terrain = TerrainFault::EntranceOccupied;
+    h.io.game.borrow_mut().tick += 1;
+    let prepared = h.prepare()?;
+    assert_eq!(prepared["result"]["ok"], true, "{prepared}");
+    let readiness = &prepared["result"]["room_clock"]["readiness"];
+    assert_eq!(readiness["terrain"]["condition_met"], true);
+    assert_eq!(readiness["access"]["status"], "entrance_excluded");
+    assert_eq!(readiness["access"]["all_reachable"], false);
+    assert_eq!(readiness["access"]["native_pathfinding_proven"], false);
+    assert_eq!(readiness["room_condition_proven"], false);
+    assert_eq!(h.room.progress()?.streak, 0);
+    assert_eq!(h.room.progress()?.observations, 2);
+    assert_eq!(h.clock()?.definition().id(), id);
+    assert!(!h.io.game.borrow().calls.contains(&"commit"));
+    assert_eq!(h.call(room_clock::Action::Cancel(id))?["result"]["ok"], true);
+    let original = h.room.definition()?.canonical_bytes().to_vec();
+    h.reopened()?;
+    assert_eq!(h.room.definition()?.canonical_bytes(), original);
+    let head = h.clock()?.recovery().head;
+    let history = h.call(room_clock::Action::Inspect { id, head, offset: 0, limit: 1 })?;
+    assert_eq!(history["result"]["ok"], true, "{history}");
+    assert_eq!(history["result"]["room_clock"]["readiness"]["access"], readiness["access"]);
+    assert_eq!(h.room.progress()?.streak, 0);
+    Ok(())
+}
+
+#[test]
+fn complete_access_rows_fit_with_all_members_and_a_full_clock_history_page() -> Result<()> {
+    // The admitted access fixture uses all 32 slots with ordinary names.
+    // Readiness and original room progress retain every approach; the harness
+    // checks the final serialized Agent Turn against the 64 KiB output ceiling.
+    // Maximum-length combinations have a separate pre-custody refusal test.
+    let mut h = RoomRunHarness::bootstrap_room(setup_access_room(32)?, 32, true)?;
+    let original = h.room.definition()?.canonical_bytes().to_vec();
+    for _ in 0..8 {
+        let prepared = h.prepare()?;
+        assert_eq!(prepared["result"]["ok"], true, "{prepared}");
+        let readiness = &prepared["result"]["room_clock"]["readiness"]["access"];
+        assert_eq!(readiness["approaches"].as_array().ok_or_else(missing_fixture)?.len(), 32);
+        assert_eq!(*readiness, prepared["result"]["room_completion"]["access"]);
+        assert_eq!(h.commit()?["result"]["ok"], true);
+        assert_eq!(h.settle()?["result"]["ok"], true);
+    }
+    let id = h.id()?;
+    let head = h.clock()?.recovery().head;
+    let history = h.call(room_clock::Action::Inspect { id, head, offset: 0, limit: 8 })?;
+    assert_eq!(history["result"]["ok"], true, "{history}");
+    let view = &history["result"]["room_clock"];
+    assert_eq!(view["runs_page"]["runs"].as_array().ok_or_else(missing_fixture)?.len(), 8);
+    assert_eq!(view["readiness"]["access"]["approaches"].as_array().ok_or_else(missing_fixture)?.len(), 32);
+    assert_eq!(history["result"]["room_completion"]["assessments"].as_array().ok_or_else(missing_fixture)?.len(), 32);
+    assert_eq!(h.room.progress()?.observations, 17);
+    assert!(!h.room.progress()?.terminal());
+    assert_eq!(h.room.definition()?.canonical_bytes(), original);
+    Ok(())
 }
 
 #[test]

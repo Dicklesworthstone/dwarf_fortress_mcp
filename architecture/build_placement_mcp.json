@@ -440,14 +440,15 @@
     "terrain_generation": "DFMRTN01",
     "room_intent_generation": "DFMRIN01",
     "maximum_terrain_bytes": 1058,
-    "maximum_room_intent_bytes": 17458,
-    "maximum_batch_definition_bytes": 43098,
+    "maximum_room_intent_bytes": 17470,
+    "maximum_batch_definition_bytes": 43110,
     "existing_parent_store_maximum_bytes": 65536,
     "full_request_stored_once_in_retained_handoff": true,
     "room_only_changes_bind_batch_and_operation_keys": true,
     "legacy_generations_byte_identical": [
       "DFMFBD01",
-      "DFMFBD02"
+      "DFMFBD02",
+      "DFMFBD03"
     ],
     "geometry_projection": "x-fastest-row-major-lsb0-hex",
     "complete_output_preflight_before_custody": true,
@@ -455,12 +456,30 @@
     "terrain_mutation": false,
     "room_condition_proven": false,
     "operator_guide": "docs/ROOM_CONSTRUCTION_MCP.md",
-    "input_must_be_standalone": true,
+    "input_must_be_standalone": false,
     "exclusive_with": [
       "selection",
-      "furniture_plan",
       "furniture_request"
-    ]
+    ],
+    "access_generation": {
+      "schema": "dfmcp.room-construction-request/2",
+      "closed_fields": [
+        "schema",
+        "terrain",
+        "furniture",
+        "entrance"
+      ],
+      "entrance": "required_u32_coordinate_triplet_on_declared_non_target_floor",
+      "room_intent_generation": "DFMRIN02",
+      "batch_definition_generation": "DFMFBD04",
+      "access_policy": "declared-floor-cardinal-access-after-target-removal/1",
+      "entrance_retained_across_exact_handoff_placement_and_reopen": true,
+      "original_sampled_access_condition": true,
+      "legacy_geometry_only_generation_unchanged": true,
+      "null_omitted_or_wrong_generation_entrance_refused": true,
+      "input_schema": "schemas/mcp_room_construction_v2.json"
+    },
+    "optional_exact_plan_argument": "furniture_plan"
   },
   "room_completion": {
     "schema": "dfmcp.room-completion-mcp/1",
@@ -536,7 +555,20 @@
     "current_usability_pathfinding_assignment_or_effect_discharge_claimed": false,
     "configured_room_clock_contract": "room_clock",
     "readiness_consumes_original_acquisitions_without_positive_credit": true,
-    "sampling_guidance_checks_current_deadline_and_acquisition_allowance": true
+    "sampling_guidance_checks_current_deadline_and_acquisition_allowance": true,
+    "access_generation": {
+      "schema": "dfmcp.room-completion-mcp/2",
+      "policy": "complete-original-room-furnishings-and-access/2",
+      "requires": "original_DFMRIN02_entrance",
+      "complete_approaches_path": "result.room_completion.access.approaches",
+      "current_access_evaluated_in_each_joint_sample": true,
+      "terrain_furniture_and_access_share_one_stability_streak": true,
+      "blocked_access_withdraws_unfinished_stability": true,
+      "blocked_access_proves_native_path_impossibility": false,
+      "source_and_work_bounds_shared": true,
+      "historical_result_not_current_usability": true,
+      "v1_response_shape_unchanged": true
+    }
   },
   "room_clock": {
     "status": "implemented_unadmitted_development_only",
@@ -646,7 +678,10 @@
     "maximum_shared_work_bytes": 1073741824,
     "automatic_loop_or_new_native_protocol": false,
     "native_excavation_causality_or_current_usability_proven": false,
-    "native_live_or_full_runtime_qualification": "see IMPLEMENTATION_STATUS.md"
+    "native_live_or_full_runtime_qualification": "see IMPLEMENTATION_STATUS.md",
+    "access_readiness_path": "result.room_clock.readiness.access",
+    "known_access_deficits_disclosed_and_allowed_under_explicit_review": true,
+    "access_readiness_positive_stability_credit": false
   },
   "furniture_exact_intake": {
     "contract": "architecture/furniture_handoff_v1.json",
@@ -667,6 +702,10 @@
       [
         "furniture_plan",
         "furniture_request"
+      ],
+      [
+        "furniture_plan",
+        "room_request"
       ]
     ],
     "paired_plan_and_request_validated_before_native_contact": true,

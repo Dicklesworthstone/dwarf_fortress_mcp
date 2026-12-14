@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 pub(super) const SCHEMA: &str = "dfmcp.room-construction-request/1";
+pub(super) const ACCESS_SCHEMA: &str = "dfmcp.room-construction-request/2";
 const MAX_INPUT_BYTES: usize = 128 * 1024;
 
 fn invalid() -> dfmcp_core::DfmcpError {
@@ -51,10 +52,20 @@ struct TerrainInput {
 struct Input {
     schema: String,
     terrain: TerrainInput,
+    #[serde(default, deserialize_with = "entrance")]
+    entrance: Option<[u32; 3]>,
     // The exact raw value is passed to FurnitureRequest's existing strict
     // decoder below. Ignoring it here cannot erase duplicate nested fields or
     // normalize a floating-point identifier before that decoder sees it.
     furniture: serde::de::IgnoredAny,
+}
+
+fn entrance<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> std::result::Result<Option<[u32; 3]>, D::Error> {
+    // Absence selects the legacy shape; an explicit null cannot erase a v2
+    // condition or sneak an additional field into the v1 contract.
+    <[u32; 3]>::deserialize(decoder).map(Some)
 }
 
 fn shape(raw: &[u8]) -> Result<()> {
@@ -171,7 +182,10 @@ fn furniture_bytes(raw: &[u8]) -> Result<&[u8]> {
 pub(super) fn parse(raw: &str) -> Result<RoomIntent> {
     shape(raw.as_bytes())?;
     let input: Input = serde_json::from_str(raw).map_err(|_| invalid())?;
-    if input.schema != SCHEMA {
+    if !matches!(
+        (input.schema.as_str(), input.entrance),
+        (SCHEMA, None) | (ACCESS_SCHEMA, Some(_))
+    ) {
         return Err(invalid());
     }
     let _ = input.furniture;
@@ -184,7 +198,10 @@ pub(super) fn parse(raw: &str) -> Result<RoomIntent> {
         input.terrain.floors,
         input.terrain.walls,
     )?;
-    RoomIntent::new(furniture, terrain)
+    match input.entrance {
+        Some(entrance) => RoomIntent::with_entrance(furniture, terrain, entrance),
+        None => RoomIntent::new(furniture, terrain),
+    }
 }
 
 pub(super) fn validate(room: &RoomIntent, config: &Config) -> Result<()> {
@@ -248,7 +265,7 @@ pub(super) fn display(room: &RoomIntent) -> Value {
         .collect::<Vec<_>>();
     let terrain = room.terrain();
     let region = terrain.region();
-    json!({"schema":"dfmcp.room-intent/1","room_intent_digest":room.digest().to_string(),
+    let mut value = json!({"schema":"dfmcp.room-intent/1","room_intent_digest":room.digest().to_string(),
         "furniture_request_digest":request.digest().to_string(),
         "furniture_request":{"schema":"dfmcp.furniture-request/1","world_folder":request.folder(),
             "site":request.site(),"slots":slots,"excluded_items":request.request().excluded_items},
@@ -257,7 +274,15 @@ pub(super) fn display(room: &RoomIntent) -> Value {
             "wall_mask":hex(terrain.wall_mask()),"floor_tiles":terrain.floors().len(),"wall_tiles":terrain.walls().len()},
         "complete_declared_room_intent_retained":true,"terrain_observed":false,
         "room_condition_sampled":false,"room_completion_proven":false,
-        "room_assignment_created":false,"native_pathfinding_proven":false})
+        "room_assignment_created":false,"native_pathfinding_proven":false});
+    if let Some(entrance) = room.entrance() {
+        value["schema"] = json!("dfmcp.room-intent/2");
+        value["entrance"] = json!(entrance);
+        value["access_required"] = json!(true);
+        value["access_policy"] = json!("declared-floor-cardinal-access-after-target-removal/1");
+        value["access_observed"] = json!(false);
+    }
+    value
 }
 
 pub(super) fn reserve_output(plan: &FurniturePlan, room: Option<&RoomIntent>) -> Result<()> {

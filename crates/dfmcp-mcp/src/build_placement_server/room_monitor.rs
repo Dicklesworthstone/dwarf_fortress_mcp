@@ -75,10 +75,24 @@ pub(super) fn terrain(value: &dfmcp_adapter::room_condition::TerrainAssessment) 
         "deficits":value.deficits.iter().map(|d|json!({"position":d.position,
             "requirement":d.requirement,"status":d.status})).collect::<Vec<_>>()})
 }
+pub(super) fn access(value: &dfmcp_adapter::room_condition::RoomAccess) -> Value {
+    json!({
+        "policy":"declared-floor-cardinal-access-after-target-removal/1",
+        "entrance":value.entrance,"status":value.status,
+        "all_reachable":value.established(),"visited":value.visited,
+        "work_units":value.work_units,
+        "approaches":value.approaches.iter().map(|row|json!({
+            "slot":row.slot,"target":row.target,"approach":row.position,
+            "steps":row.steps})).collect::<Vec<_>>(),
+        "tie_break":"shortest_steps_then_x_fastest_tile_index",
+        "evidence_scope":"historical_sampled_declared_floor_access",
+        "native_pathfinding_proven":false
+    })
+}
 pub(super) fn projected(definition: &Definition, progress: &Progress, verified: bool) -> Value {
     let mut value = completion::projected(definition.original(), &progress.construction, verified);
     value["schema"] = json!("dfmcp.room-completion-mcp/1");
-    value["policy"] = json!(dfmcp_adapter::room_condition::POLICY);
+    value["policy"] = json!(definition.policy());
     value["monitor_id"] = json!(definition.id().to_string());
     value["room_intent_digest"] = json!(definition.room().digest().to_string());
     value["authority_tick_floor"] = json!(progress.observed_tick_floor);
@@ -87,6 +101,12 @@ pub(super) fn projected(definition: &Definition, progress: &Progress, verified: 
     value["terrain"] = terrain(&progress.terrain);
     value["terrain"]["region"] = json!({"origin":definition.room().terrain().region().origin,
         "size":definition.room().terrain().region().size});
+    if let Some(entrance) = definition.room().entrance() {
+        value["schema"] = json!("dfmcp.room-completion-mcp/2");
+        value["access_required"] = json!(true);
+        value["entrance"] = json!(entrance);
+        value["access"] = progress.access.as_ref().map_or(Value::Null, access);
+    }
     value["source"] = progress.source.as_ref().map_or(Value::Null, |source| {
         json!({
         "furniture_generation":source.furniture.furniture_generation,
@@ -154,6 +174,29 @@ fn reserve_output<S: EffectJournalStorage, N: BuildSource>(
         "position":[u32::MAX,u32::MAX,u32::MAX],"requirement":"furnishing","status":"wrong_shape"}))
             .collect::<Vec<_>>()
     );
+    if let Some(entrance) = definition.room().entrance() {
+        // Admit a complete access assessment before creating any monitor
+        // custody; an unsampled null projection is not the worst-case reply.
+        room["access"] = access(&dfmcp_adapter::room_condition::RoomAccess {
+            entrance,
+            status: "terrain_not_matched",
+            visited: u32::MAX,
+            work_units: u64::MAX,
+            approaches: definition
+                .room()
+                .furniture()
+                .request()
+                .slots
+                .iter()
+                .map(|slot| dfmcp_adapter::room_condition::Approach {
+                    slot: slot.name.clone(),
+                    target: slot.target,
+                    position: Some([u32::MAX; 3]),
+                    steps: Some(u32::MAX),
+                })
+                .collect(),
+        });
+    }
     result["room_completion"] = room;
     let bytes = packet(
         "fortress.query",

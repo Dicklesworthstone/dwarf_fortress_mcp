@@ -80,6 +80,9 @@ pub(super) fn display(view: &ClockView, offset: usize, limit: usize) -> Result<V
         value["readiness"]["terrain"] = readiness
             .terrain()
             .map_or(Value::Null, room_monitor::terrain);
+        if let Some(access) = readiness.access() {
+            value["readiness"]["access"] = room_monitor::access(access);
+        }
         value["readiness"]["room_condition_proven"] = json!(false);
         value["readiness"]["active_dig_work_proven"] = json!(false);
     }

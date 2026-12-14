@@ -1,11 +1,11 @@
 # Preserve a complete room intent through native furnishing
 
 The furniture development server accepts a bounded room request containing
-required floor cells, required wall cells and the complete existing furniture
-request. It allocates or validates all furnishings from one fresh operations/1.4 capture and
-retains both the original geometry and every allocation constraint before any
-placement. This supplies the original objective needed for subsequent joint
-terrain-and-furnishing monitoring.
+required floor cells, required wall cells, the complete existing furniture
+request and, in version 2, a declared entrance. It allocates or validates all
+furnishings from one fresh operations/1.4 capture and retains the original
+geometry, every allocation constraint and the optional access goal before any
+placement. These become the fixed objective for subsequent joint monitoring.
 
 This is an explicitly unadmitted development extension of the existing eleven
 MCP tools. It introduces no native method or mutation protocol. Configure the
@@ -41,12 +41,36 @@ Pass this JSON string as `room_request` to `fortress.open_session`:
 ```
 
 Coordinates, native material values and fortress identity above are illustrative.
-The outer request has exactly `schema`, `terrain` and `furniture`; each nested
-terrain object is closed. Duplicate keys, floating-point coordinates, unknown
+The version 1 outer request has exactly `schema`, `terrain` and `furniture`;
+each nested terrain object is closed. Duplicate keys, floating-point coordinates, unknown
 fields, repeated coordinates and overlapping floor/wall requirements are
 refused. The complete input is limited to 128 KiB and nesting depth 16. The
 nested furniture object passes the existing strict decoder with its original
 bytes, so duplicate fields or noninteger IDs cannot disappear during projection.
+
+### Retain an entrance and the finished access requirement
+
+Use `dfmcp.room-construction-request/2` to require access in the original goal.
+Its closed outer object requires the same three fields plus `entrance`, an
+integer `[x,y,z]` coordinate. The entrance must be a declared required floor,
+on the room's level and outside every furniture target. Declare all connecting
+floor cells; the access model never traverses undeclared cells.
+
+For example, change the request above to version 2, add
+`"entrance": [16, 16, 2]`, and add `[15, 16, 2]` and `[17, 16, 2]` to
+`terrain.floors`. This leaves a declared corridor alongside all three targets
+after the furniture occupies those targets. Version 2 without an entrance,
+version 1 with an entrance, and explicit `null` are refused. Version 1 retains
+its original terrain-and-furniture semantics and exact canonical identity.
+
+The complete closed input schema is
+[`mcp_room_construction_v2.json`](../schemas/mcp_room_construction_v2.json);
+`fortress.query` with `{"mode":"schema"}` also returns it under
+`room_intake.access_input_schema`. Runtime validation additionally checks
+duplicate fields, integer wire syntax, mask geometry, dependencies and the
+entrance's relationship to the complete target set.
+
+### Preserve a selected spatial plan
 
 Supply `room_request` alone for a new geometric allocation. To keep the exact
 items and order from a [spatial allocation](FURNITURE_ROUTE_ALLOCATION_MCP.md),
@@ -65,8 +89,11 @@ arguments = {
 }
 ```
 
-The fixed path checks the complete slot correspondence, dependencies and
-exclusions before native contact. Fresh inventory must qualify every selected
+For a spatial result with `room_entrance`, pass the returned
+`allocation["room_request"]` verbatim instead of reconstructing version 1:
+it already contains version 2, the normalized effective request and the original
+entrance. The fixed path checks the complete slot correspondence, dependencies
+and exclusions before native contact. Fresh inventory must qualify every selected
 item. Failure refuses the entire pair without substitution or a shortage
 claim. Geometry, constraints and exact order survive reopening and remain
 available for joint monitoring. Route evidence grants no placement authority.
@@ -89,16 +116,17 @@ opens no session and creates no partial batch.
 
 ## Retain the same identity through placement and recovery
 
-A successful intake stores a new `DFMFBD03` batch definition. Its unchanged
-allocation handoff retains the full furniture request once; compact canonical
-terrain masks extend that same definition. Decoding reconstructs the room intent
-from the exact retained request. A geometry-only change produces a different
-batch identity and different original placement keys, even if every selected
-item and furniture target is unchanged.
+Version 1 intake stores a `DFMFBD03` batch with a `DFMRIN01` room intent.
+Version 2 stores `DFMFBD04` with `DFMRIN02`. Both retain the full furniture
+request once through the existing allocation handoff. The new generation adds
+the exact twelve-byte entrance after canonical terrain; decoding reconstructs
+the complete original room from the same retained request. A change to geometry
+or entrance produces a different batch identity and different original placement
+keys, even if every selected item and furniture target is unchanged.
 
-Existing `DFMFBD01` exact-item and `DFMFBD02` allocation-backed batches keep their
-original bytes, digest domains and keys. They cannot acquire a room objective
-retrospectively by supplying geometry on reopen. A changed request cannot replace
+Existing `DFMFBD01` exact-item, `DFMFBD02` allocation-backed and `DFMFBD03`
+version 1 room batches keep their original bytes, digest domains and keys.
+They cannot acquire geometry or an entrance retrospectively on reopen. A changed request cannot replace
 an existing room-backed parent. The original definition survives stop, offline
 inspection and reopening under the existing private-file custody rules.
 
@@ -113,12 +141,20 @@ encoding is `x-fastest-row-major-lsb0-hex`: flatten the region with x changing
 fastest; cell `i` uses bit `i % 8` of byte `i / 8`. Each mask has exactly
 `ceil(region volume / 8)` bytes and unused high bits are zero. The projection
 contains every selected cell without expanding thousands of coordinate rows.
-The complete projected result is reserved before new custody is created.
+For version 2, the room projection uses `dfmcp.room-intent/2`, includes
+`entrance`, `access_required=true` and the fixed access policy, and reports
+`access_observed=false` at intake. The complete projected result is reserved
+before new custody is created.
 
-Canonical terrain is bounded by 1,058 bytes, the standalone full room intent by
-17,458 bytes and the combined batch definition by 43,098 bytes. Maximum requests
-therefore remain inside the unchanged 64 KiB parent store and existing complete
-construction-origin bound.
+Canonical terrain is bounded by 1,058 bytes. The standalone version 2 room
+intent is bounded by 17,470 bytes and its combined batch definition by 43,110
+bytes; version 1 retains its respective 17,458-byte and 43,098-byte bounds.
+Maximum canonical definitions remain inside the unchanged 64 KiB parent store
+and existing complete construction-origin bound. Complete MCP responses have a
+separate 64 KiB limit. The individual 32-slot and 48-byte name limits do not
+guarantee that their largest combination fits with all retained intent and
+assessment evidence; later monitor creation can refuse that combination before
+creating monitor custody.
 
 ## Evidence scope
 
@@ -144,7 +180,10 @@ component evidence and the remaining runtime/native/live qualification limits.
 
 After every original furnishing has a resolved Placed receipt, the
 [joint room completion workflow](ROOM_COMPLETION_MCP.md) can inspect the retained
-terrain and all furnishings in one sampled stability window. Its separate
+terrain and all furnishings in one sampled stability window. For version 2,
+the same sample must also establish every target's approach from the retained
+entrance after all targets are removed from the traversable set. A blocked
+entrance or unreachable target withdraws unfinished stability. Its separate
 operator-configured journal preserves the fixed original objective and recovery
 identity. Ordinary furniture completion and clock receipts retain their own
 meanings; neither alone proves the joint room condition.

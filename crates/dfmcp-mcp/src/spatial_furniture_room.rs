@@ -76,7 +76,10 @@ pub(super) fn apply<S: SpatialStateView + ?Sized>(
             "room request lost its effective furniture identity",
         ));
     }
-    let intent = RoomIntent::new(request, layout.requirements)?;
+    let intent = match layout.entrance {
+        Some(entrance) => RoomIntent::with_entrance(request, layout.requirements, entrance)?,
+        None => RoomIntent::new(request, layout.requirements)?,
+    };
     let used = payload["work_units"]
         .as_u64()
         .ok_or_else(|| invariant("missing route work accounting"))?;
@@ -128,7 +131,7 @@ pub(super) fn apply<S: SpatialStateView + ?Sized>(
         if proposed_plan != plan.digest().to_string() {
             return Err(invariant("room handoff changed the furniture plan"));
         }
-        let room = json!({
+        let mut room = json!({
             "schema": "dfmcp.room-construction-request/1",
             "terrain": {
                 "region": {"origin": region.origin, "size": region.size},
@@ -136,6 +139,10 @@ pub(super) fn apply<S: SpatialStateView + ?Sized>(
             },
             "furniture": payload["request"]
         });
+        if let Some(entrance) = intent.entrance() {
+            room["schema"] = json!("dfmcp.room-construction-request/2");
+            room["entrance"] = json!(entrance);
+        }
         if room.to_string().len() > 128 * 1024 {
             return Err(budget(
                 "complete room handoff exceeds placement intake bound",
@@ -176,6 +183,9 @@ pub(super) fn apply<S: SpatialStateView + ?Sized>(
         "room_assignment_created": false,
         "handoff_available": export
     });
+    if intent.entrance().is_some() {
+        evidence["schema"] = json!("dfmcp.room-terrain-preflight/2");
+    }
     evidence["furniture_status"] = allocation_status;
     evidence["furniture_analysis_digest"] = previous;
     evidence["furniture_plan_digest"] = proposed_plan;
@@ -195,7 +205,9 @@ pub(super) fn apply<S: SpatialStateView + ?Sized>(
             "visited":access.visited,"work_units":access.work_units,
             "all_reachable":access.established(),"approaches":approaches,
             "tie_break":"shortest_steps_then_x_fastest_tile_index",
-            "retained_by_completion_monitor":false,
+            "required_by_room_intent":true,
+            "retained_in_room_request":export,
+            "required_by_completion_monitor":true,
             "native_pathfinding_proven":false
         })
     });

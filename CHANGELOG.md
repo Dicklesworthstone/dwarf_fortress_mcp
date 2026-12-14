@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Preserve room entrances across the public MCP handoff
+
+Spatial room results with `room_entrance` now export a version 2 request
+that retains the entrance through exact placement, restart and completion.
+Strict intake rejects missing, null or mismatched versioned entrances.
+Joint completion, clock readiness and active work expose the retained access
+condition and its complete observed approach assessment. The closed input
+schema is available through existing schema discovery. See
+[room construction](docs/ROOM_CONSTRUCTION_MCP.md) and
+[completion](docs/ROOM_COMPLETION_MCP.md).
+
 ## Unreleased — Keep original room access as a completion requirement
 
 Rooms can retain an original entrance through placement, restart and joint
