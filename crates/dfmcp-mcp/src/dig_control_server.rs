@@ -4,11 +4,13 @@
 use dfmcp_adapter::bounded_run::private_file::PrivateRunFile;
 use dfmcp_adapter::build_placement::journal::private_file::PrivateBuildFile;
 use dfmcp_adapter::control_effect_journal::EffectJournalStorage;
+use dfmcp_adapter::dig_blueprint::BatchDefinition;
+#[cfg(test)]
+use dfmcp_adapter::dig_blueprint::Layout;
 use dfmcp_adapter::dig_blueprint::clock::{Clock as BlueprintClock, Recovery as ClockRecovery};
 use dfmcp_adapter::dig_blueprint::store::{
     BatchStore, Recovery as BlueprintRecovery, initial_recovery, open_private_blueprint_storage,
 };
-use dfmcp_adapter::dig_blueprint::{BatchDefinition, Layout};
 use dfmcp_adapter::dig_control_policy::{DigControlPolicy, DigReview, PolicyDigGuard};
 use dfmcp_adapter::dig_designation::journal::private_file::{
     PrivateDigFile, open_private_dig, open_private_dig_exact,
@@ -698,7 +700,7 @@ enum Action {
     StartMonitor(monitor::Request),
     SampleMonitor(Digest32),
     CancelMonitor(Digest32),
-    Blueprint(Layout),
+    Blueprint(batch::Original),
     StopBlueprint(Digest32),
     Observe(DigRegion),
     Plan {
@@ -780,9 +782,12 @@ where
             ErrorCode::InternalInvariantViolation,
             "monitor action bypassed its read-only owner",
         )),
-        Action::Blueprint(layout) => {
+        Action::Blueprint(original) => {
+            let batch::Original { layout, room } = original;
             if let Some(parent) = state.blueprint.as_mut() {
-                if parent.definition().layout() != &layout {
+                if parent.definition().layout() != &layout
+                    || parent.definition().room() != room.as_ref()
+                {
                     return Err(error(
                         ErrorCode::Conflict,
                         "the original blueprint cannot be replaced",
@@ -822,8 +827,18 @@ where
                 state
                     .control
                     .observe(region, &work.operation(c, before)?, connect, &mut guard)?;
-            let definition =
-                BatchDefinition::new(layout, state.binding.clone(), before.journal_id, capture)?;
+            let definition = match room {
+                Some(room) => BatchDefinition::new_for_room(
+                    layout,
+                    state.binding.clone(),
+                    before.journal_id,
+                    capture,
+                    room,
+                )?,
+                None => {
+                    BatchDefinition::new(layout, state.binding.clone(), before.journal_id, capture)?
+                }
+            };
             publication.budget.max_wall_millis = work.current(c)?.budget.max_wall_millis;
             publication.anchor.tick = publication
                 .anchor
@@ -1180,10 +1195,15 @@ where
                         "canonical blueprint cannot be displayed",
                     )
                 })?;
-            Ok(
-                json!({"ok":true,"layout":batch::preview(layout),"definition":blueprint,
-                "blueprint_id":parent.definition().id().to_string(),"recovery":batch::recovery(parent.recovery()),"native_calls":0}),
-            )
+            let mut result = json!({"ok":true,"layout":batch::preview(layout),"definition":blueprint,
+                "blueprint_id":parent.definition().id().to_string(),"recovery":batch::recovery(parent.recovery()),"native_calls":0});
+            if let Some(room) = parent.definition().room() {
+                result["room_request"] = crate::room_construction_request::request(room)?;
+                result["room_intent_digest"] = json!(room.digest().to_string());
+                result["room_completion_proven"] = json!(false);
+                result["fresh_full_room_review_required_before_furnishing"] = json!(true);
+            }
+            Ok(result)
         }
         Action::Query(Query::SelectionTiles {
             witness,
@@ -1226,7 +1246,10 @@ where
         }
         Action::Query(Query::Schema {}) => Ok(
             json!({"ok":true,"query_schema":serde_json::from_str::<Value>(include_str!("../../../schemas/dig_control_query.json"))
-            .map_err(|_|error(ErrorCode::InternalInvariantViolation,"invalid embedded mining query schema"))?,"native_calls":0}),
+            .map_err(|_|error(ErrorCode::InternalInvariantViolation,"invalid embedded mining query schema"))?,
+            "room_excavation_input_schema":serde_json::from_str::<Value>(include_str!("../../../schemas/room_excavation_request_v1.json"))
+            .map_err(|_|error(ErrorCode::InternalInvariantViolation,"invalid embedded original room excavation schema"))?,
+            "native_calls":0}),
         ),
         Action::Inventory => Ok(
             json!({"ok":true,"journal":inventory(before),"native_calls":0,"live_health_checked":false}),
@@ -2416,7 +2439,7 @@ pub async fn fortress_observe(session_id: String, region: String) -> String {
 }
 #[tool(
     name = "fortress.plan",
-    description = "Pass blueprint alone to retain a complete configured sparse floor project. After every original child is terminal Designated, pass monitor alone as closed JSON with blueprint_id, deadline_tick and optional stability/sample bounds to register read-only whole-blueprint completion monitoring. Otherwise pass the complete idempotency_key, observation_witness and allow_hidden_neighbors review request. No designation is dispatched during plan. Pass clock alone as closed JSON with monitor_id, game_ticks and wall_millis to prepare one separately reviewed finite clock interval."
+    description = "Pass blueprint alone to retain a configured sparse floor project, or room-excavation-request/1 to preserve the complete original room through digging and restart. After every original child is terminal Designated, pass monitor alone as closed JSON with blueprint_id, deadline_tick and optional stability/sample bounds to register read-only completion of the excavation footprint, which does not prove the full original room. Otherwise pass the complete idempotency_key, observation_witness and allow_hidden_neighbors review request. No designation is dispatched during plan. Pass clock alone as closed JSON with monitor_id, game_ticks and wall_millis to prepare one separately reviewed finite clock interval."
 )]
 pub async fn fortress_plan(
     session_id: String,
@@ -2488,7 +2511,7 @@ fn plan_action(
     blueprint: Option<String>,
 ) -> Result<Action> {
     match (idempotency_key, observation_witness, hidden, blueprint) {
-        (None, None, None, Some(raw)) => batch::parse(&raw).map(Action::Blueprint),
+        (None, None, None, Some(raw)) => batch::parse_original(&raw).map(Action::Blueprint),
         (Some(id), Some(observed), Some(hidden), None) => {
             key(&id)?;
             Ok(Action::Plan {

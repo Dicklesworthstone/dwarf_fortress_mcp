@@ -762,7 +762,12 @@ pub fn fortress_query(
             }
             if spatial_queries::handles(&input) {
                 let rc = semantic_query::result_context(&narrowed)?;
-                let v = spatial_queries::execute(&s.state, &rc, &input)?;
+                let v = spatial_queries::execute_with_output_budget(
+                    &s.state,
+                    &c,
+                    &input,
+                    rc.budget.max_bytes,
+                )?;
                 return semantic_query::publish_with_active_work(&narrowed, v, |v| {
                     finish(&view, v)
                 });
@@ -798,6 +803,7 @@ pub fn fortress_explain(session_id: Option<String>) -> String {
             &c,
             json!({"ok":true,"coherence":"one native capture of operations plus requested terrain",
         "allocation":"declared interchangeable stack units whose outermost ground container has a candidate route from the requested origin",
+        "room_excavation":"Query room_excavation with the complete original room_request before furniture stock exists. It checks every original floor and wall, reports current entrance access and proposes only remaining observed floor-wall excavation. A returned dig_request retains the entire original for the separate dig owner; fresh native eligibility and review remain required. Reassess the same complete room before furnishing; residual designation never proves room completion",
         "unknown":["full unit navigation","native job requirement satisfaction","outside-region routes","safety","citizen state"],
         "history":"optional fixed-profile archive; history lists captures and historical_query reads an exact past record; no cross-profile import"}),
             |v| packet(Some(s), Some(&c), "fortress.explain", v),

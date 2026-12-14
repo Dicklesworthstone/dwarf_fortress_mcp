@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — Survey, import and recover complete room excavation through MCP
+
+Expose original-room residual excavation through the existing spatial query and
+dig-control tools. Preserve the complete room through reviewed native digging,
+offline recovery and the later furnishing handoff. Share strict room decoding,
+source admission, complete export-capacity checks and unchanged native effect
+ownership. All 263 focused Rust tests pass, including all 35 new regressions;
+both new input schemas validate. The Python export retains its 45 passing
+component tests. See
+[the workflow](docs/ROOM_EXCAVATION_MCP.md) and
+[validation scope](IMPLEMENTATION_STATUS.md).
+
 ## Unreleased — Keep the complete room while preparing its remaining excavation
 
 Add a bounded original-room residual planner with complete terrain and halo

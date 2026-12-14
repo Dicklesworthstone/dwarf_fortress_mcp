@@ -187,3 +187,13 @@ entrance or unreachable target withdraws unfinished stability. Its separate
 operator-configured journal preserves the fixed original objective and recovery
 identity. Ordinary furniture completion and clock receipts retain their own
 meanings; neither alone proves the joint room condition.
+
+## Create missing terrain without dropping the original
+
+Use the [original-room excavation workflow](ROOM_EXCAVATION_MCP.md) when floors
+are still walls or furniture stock is not ready. The spatial room-excavation
+query assesses the full request, derives an exact residual, and exports a pair
+that the existing dig owner retains through restart. The original room can then
+be retrieved unchanged for fresh terrain review and this same furnishing intake.
+The [Python room exporter](ROOM_FURNITURE_EXPORT.md) also now produces this native
+request directly after whole-room terrain completion and a fresh map check.

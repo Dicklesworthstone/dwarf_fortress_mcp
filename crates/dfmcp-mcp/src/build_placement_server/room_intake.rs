@@ -2,23 +2,13 @@
 //! Intake observes inventory only; it does not establish any terrain condition.
 use super::{Config, allocation, batch, error};
 use dfmcp_adapter::furniture_batch::FurniturePlan;
-use dfmcp_adapter::furniture_handoff::FurnitureRequest;
-use dfmcp_adapter::room_intent::{RoomIntent, TerrainRequirements};
+use dfmcp_adapter::room_intent::RoomIntent;
 use dfmcp_core::{ErrorCode, Result};
-use dfmcp_world::map_region::Region;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub(super) const SCHEMA: &str = "dfmcp.room-construction-request/1";
-pub(super) const ACCESS_SCHEMA: &str = "dfmcp.room-construction-request/2";
-const MAX_INPUT_BYTES: usize = 128 * 1024;
-
-fn invalid() -> dfmcp_core::DfmcpError {
-    error(
-        ErrorCode::InvalidRequest,
-        "invalid bounded room construction request",
-    )
-}
+pub(super) use crate::room_construction_request::parse;
+#[cfg(test)]
+pub(super) use crate::room_construction_request::{ACCESS_SCHEMA, SCHEMA};
 
 pub(super) fn exclusive(inputs: [bool; 4]) -> Result<()> {
     // Exactly one request can constrain a fixed plan. A room already owns
@@ -31,176 +21,6 @@ pub(super) fn exclusive(inputs: [bool; 4]) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RegionInput {
-    origin: [u32; 3],
-    size: [u32; 3],
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TerrainInput {
-    region: RegionInput,
-    floors: Vec<[u32; 3]>,
-    walls: Vec<[u32; 3]>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Input {
-    schema: String,
-    terrain: TerrainInput,
-    #[serde(default, deserialize_with = "entrance")]
-    entrance: Option<[u32; 3]>,
-    // The exact raw value is passed to FurnitureRequest's existing strict
-    // decoder below. Ignoring it here cannot erase duplicate nested fields or
-    // normalize a floating-point identifier before that decoder sees it.
-    furniture: serde::de::IgnoredAny,
-}
-
-fn entrance<'de, D: serde::Deserializer<'de>>(
-    decoder: D,
-) -> std::result::Result<Option<[u32; 3]>, D::Error> {
-    // Absence selects the legacy shape; an explicit null cannot erase a v2
-    // condition or sneak an additional field into the v1 contract.
-    <[u32; 3]>::deserialize(decoder).map(Some)
-}
-
-fn shape(raw: &[u8]) -> Result<()> {
-    if raw.is_empty() || raw.len() > MAX_INPUT_BYTES || raw.contains(&0) {
-        return Err(invalid());
-    }
-    let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
-    for &byte in raw {
-        if quoted {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                quoted = false;
-            }
-        } else {
-            match byte {
-                b'"' => quoted = true,
-                b'{' | b'[' => {
-                    depth += 1;
-                    if depth > 16 {
-                        return Err(invalid());
-                    }
-                }
-                b'}' | b']' => depth = depth.checked_sub(1).ok_or_else(invalid)?,
-                _ => {}
-            }
-        }
-    }
-    if depth != 0 || quoted {
-        return Err(invalid());
-    }
-    Ok(())
-}
-
-fn whitespace(raw: &[u8], at: &mut usize) {
-    while raw.get(*at).is_some_and(u8::is_ascii_whitespace) {
-        *at += 1;
-    }
-}
-fn string_end(raw: &[u8], start: usize) -> Result<usize> {
-    if raw.get(start) != Some(&b'"') {
-        return Err(invalid());
-    }
-    let mut escaped = false;
-    for (index, &byte) in raw.iter().enumerate().skip(start + 1) {
-        if escaped {
-            escaped = false;
-        } else if byte == b'\\' {
-            escaped = true;
-        } else if byte == b'"' {
-            return Ok(index + 1);
-        }
-    }
-    Err(invalid())
-}
-fn value_end(raw: &[u8], start: usize) -> Result<usize> {
-    let mut at = start;
-    let mut depth = 0usize;
-    while let Some(&byte) = raw.get(at) {
-        match byte {
-            b'"' => {
-                at = string_end(raw, at)?;
-                continue;
-            }
-            b'{' | b'[' => depth += 1,
-            b'}' | b']' if depth > 0 => {
-                depth -= 1;
-                if depth == 0 {
-                    return Ok(at + 1);
-                }
-            }
-            b',' | b'}' | b']' if depth == 0 => return Ok(at),
-            _ => {}
-        }
-        at += 1;
-    }
-    Err(invalid())
-}
-/// The enclosing closed object has already passed serde syntax and duplicate
-/// checks. Locate its original nested bytes without reparsing them into Value.
-fn furniture_bytes(raw: &[u8]) -> Result<&[u8]> {
-    let mut at = 0;
-    whitespace(raw, &mut at);
-    if raw.get(at) != Some(&b'{') {
-        return Err(invalid());
-    }
-    at += 1;
-    loop {
-        whitespace(raw, &mut at);
-        let end = string_end(raw, at)?;
-        let name: String = serde_json::from_slice(&raw[at..end]).map_err(|_| invalid())?;
-        at = end;
-        whitespace(raw, &mut at);
-        if raw.get(at) != Some(&b':') {
-            return Err(invalid());
-        }
-        at += 1;
-        whitespace(raw, &mut at);
-        let end = value_end(raw, at)?;
-        if name == "furniture" {
-            return Ok(&raw[at..end]);
-        }
-        at = end;
-        whitespace(raw, &mut at);
-        if raw.get(at) != Some(&b',') {
-            return Err(invalid());
-        }
-        at += 1;
-    }
-}
-
-pub(super) fn parse(raw: &str) -> Result<RoomIntent> {
-    shape(raw.as_bytes())?;
-    let input: Input = serde_json::from_str(raw).map_err(|_| invalid())?;
-    if !matches!(
-        (input.schema.as_str(), input.entrance),
-        (SCHEMA, None) | (ACCESS_SCHEMA, Some(_))
-    ) {
-        return Err(invalid());
-    }
-    let _ = input.furniture;
-    let furniture = FurnitureRequest::decode(furniture_bytes(raw.as_bytes())?)?;
-    let terrain = TerrainRequirements::new(
-        Region {
-            origin: input.terrain.region.origin,
-            size: input.terrain.region.size,
-        },
-        input.terrain.floors,
-        input.terrain.walls,
-    )?;
-    match input.entrance {
-        Some(entrance) => RoomIntent::with_entrance(furniture, terrain, entrance),
-        None => RoomIntent::new(furniture, terrain),
-    }
 }
 
 pub(super) fn validate(room: &RoomIntent, config: &Config) -> Result<()> {

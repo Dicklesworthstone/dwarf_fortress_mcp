@@ -60,6 +60,7 @@ mod read_session_release;
 mod read_session_release_packet;
 pub mod replay;
 pub mod resources;
+mod room_construction_request;
 mod sealed_plan_review;
 mod semantic_citizens;
 pub mod semantic_dig_runtime;

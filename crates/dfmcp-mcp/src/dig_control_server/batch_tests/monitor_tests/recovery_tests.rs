@@ -302,7 +302,7 @@ fn standalone_recovery_rejects_all_native_sampling_and_replacement_routes_before
     let id = evidence.recovery.monitor_id;
     let actions = vec![
         Action::Observe(evidence.layout.regions()[0]),
-        Action::Blueprint(evidence.layout.clone()),
+        Action::Blueprint(evidence.layout.clone().into()),
         Action::Plan {
             key: "replacement".into(),
             witness: id,

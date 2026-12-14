@@ -1,7 +1,7 @@
 {
   "schema_version": "dfmcp.room-native-handoff/1",
   "bead": "df-room-native-handoff-6e3",
-  "status": "python_component_qualified_native_adapter_validation_pending",
+  "status": "component_qualified_development",
   "production_admitted": false,
   "python_export": {
     "entrypoint": "scripts/export_room_furniture.py",
@@ -57,7 +57,7 @@
     "skips": 0,
     "warnings_denied": true
   },
-  "qualification": "Python components executed; native adapter source reviewed; Rust compilation/test execution and native/live qualification remain pending",
+  "qualification": "Python and exact-source Rust adapter/MCP components executed; full workspace, native DFHack/live fortress qualification and production admission remain open",
   "rust_residual_survey": {
     "entrypoint": "dfmcp_adapter::room_excavation::assess_with_check",
     "policy": "complete-original-room-residual-excavation/1",
@@ -91,9 +91,69 @@
   },
   "rust_validation": {
     "added_adapter_tests": 17,
+    "passed_adapter_tests": 117,
+    "passed_legacy_adapter_tests": 100,
+    "adapter_failures": 0,
+    "adapter_ignored": 0,
+    "added_mcp_tests": 18,
+    "mcp_tests_executed": true,
     "source_reviewed": true,
-    "adapter_tests_executed": false,
+    "adapter_tests_executed": true,
     "full_adapter_build_completed": false,
-    "full_workspace_qualified": false
+    "full_workspace_qualified": false,
+    "adapter_scope": {
+      "core": "complete",
+      "world_modules": 13,
+      "intent_modules": 7,
+      "adapter_modules": 39,
+      "changed_production_logic_stubbed": false
+    },
+    "adapter_source_manifest_sha256": "7e0490b37d86a05b56830b6e7b4b4b89d0ce335d5174da82cee861fa41fb50c1",
+    "new_json_schema_definitions_validated": 2,
+    "passed_mcp_tests": 146,
+    "passed_spatial_and_codec_tests": 43,
+    "passed_native_handler_recovery_and_presentation_tests": 103,
+    "mcp_failures": 0,
+    "mcp_ignored": 0,
+    "passed_rust_tests": 263,
+    "passed_new_rust_tests": 35,
+    "changed_mcp_handler_or_custody_logic_stubbed": false,
+    "mcp_exclusions": [
+      "FastMCP_async_delivery_and_registration",
+      "stdio",
+      "Asupersync_worker_orchestration",
+      "live_native_IO_shells"
+    ],
+    "mcp_test_logs_sha256": {
+      "spatial_and_codec": "01b1539c4efd948e15c418bbea7430674aa25243418acf85460462c67fda8718",
+      "native_handler_recovery_and_presentation": "96abdea54495e8487b9556de40a7b6906bde381d9f2ad22430126e8ee3ea3308"
+    }
+  },
+  "mcp": {
+    "query": "room_excavation",
+    "query_schema": "schemas/mcp_room_excavation_v1.json",
+    "spatial_profiles": [
+      "spatial/1.6",
+      "spatial/1.8"
+    ],
+    "historical_queries_supported": false,
+    "wrapper_schema": "dfmcp.room-excavation-request/1",
+    "wrapper_json_schema": "schemas/room_excavation_request_v1.json",
+    "intake": "dig-control fortress.plan blueprint argument",
+    "complete_original_export": "blueprint_layout query",
+    "maximum_wrapper_input_bytes": 163840,
+    "maximum_normalized_original_plus_blueprint_bytes": 16384,
+    "shared_survey_and_intake_capacity_gate": true,
+    "source_work_policy": "published-spatial-source-and-map-hash/1",
+    "source_lookup_work": 64,
+    "source_work_per_map_cell": 1,
+    "source_work_and_assessment_share_maximum": true,
+    "source_budget_separate_from_output_reserve": true,
+    "reuses_exact_published_composite_digest": true,
+    "hash_admission_before_map_encoding": true,
+    "original_replacement_or_removal_allowed": false,
+    "new_tools": 0,
+    "new_native_protocols": 0,
+    "automatically_produces_shortages": false
   }
 }

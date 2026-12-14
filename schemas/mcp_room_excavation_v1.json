@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "room_request"],
+  "properties": {
+    "kind": {"const": "room_excavation"},
+    "room_request": {
+      "type": "string", "minLength": 1, "maxLength": 65536,
+      "description": "The complete closed dfmcp.room-construction-request/1 or /2 JSON string. Nested duplicate fields and noninteger coordinates are rejected by the same native room intake decoder. The entire query must fit 64 KiB."
+    },
+    "max_work": {"type": ["integer", "null"], "minimum": 1, "maximum": 1000000}
+  },
+  "description": "Derive exact remaining floor excavation from one observed map while preserving every original floor, wall, furniture constraint and entrance. No furniture stock is required. A complete candidate can be imported into the existing dig owner; native eligibility, explicit review and one-attempt designation remain separate."
+}

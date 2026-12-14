@@ -225,3 +225,13 @@ DFHack build, a live fortress campaign or compatibility admission. See the dated
 results in [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md). Generic mixed
 action DAGs, verified game checkpoint/restore, live monitoring qualification
 and continuous terrain or structural-safety proof remain separate work.
+
+## Retain the larger original room
+
+The `blueprint` argument also accepts the closed
+`dfmcp.room-excavation-request/1` wrapper from the spatial room-excavation query.
+It pairs the exact residual with the complete original native room request.
+The new dig parent preserves every original floor, wall, furniture constraint
+and optional entrance, and `blueprint_layout` returns the full `room_request`
+after restart. Native review and the meaning of residual-only monitoring are
+unchanged. See [the room excavation workflow](ROOM_EXCAVATION_MCP.md).

@@ -1,5 +1,64 @@
 # Implementation Status
 
+## Unreleased — Carry original room excavation through existing MCP tools
+
+Current spatial/1.6 and spatial/1.8 queries now accept room_excavation with the
+complete original native room request. The query needs no furniture inventory,
+retains all floors, walls, furnishing constraints and any entrance, and exposes
+the original terrain assessment, complete residual mask, source identity and
+bounded blockers. A usable dig_request carries the original and exact residual
+into the existing dig-control fortress.plan blueprint argument. Survey and
+intake share the complete export-capacity gate; oversized combinations retain
+the original assessment while withholding an unusable wrapper.
+
+The new query admits source bytes, entities and minimum work before map hashing,
+reuses the exact composite digest bound to the published capture, and reports
+source work plus adapter assessment work under one ceiling. Source admission
+keeps its original allowance after result/active-work reservations. Existing
+spatial queries retain their prior narrowed result context. Both existing
+spatial profiles advertise the workflow, and schema discovery exposes the
+closed request shapes. Historical allowlists and the eleven tools are unchanged.
+
+The native dig parent rejects a changed or removed original before further
+native contact. Ordinary offline blueprint_layout retrieval exports the full
+strictly decodable original after restart, stop or a lost reply. Existing
+one-attempt preparation, independent native eligibility, reviewed commits and
+original-key reconciliation remain required. Designating the residual never
+proves the room complete. Reassess the same original before furniture allocation
+and the existing joint terrain/furnishing/access completion monitor. The shared
+codec also serves native room intake and preserves its strict raw nested-field
+checks. See [the MCP workflow](docs/ROOM_EXCAVATION_MCP.md).
+
+The adapter checkpoint now has 117 passing tests: all 17 new tests and 100
+existing dig/parent regressions, zero failures or ignored tests. The focused
+build compiled full core and the actual transitive 13 world, 7 intent and 39
+adapter modules; every changed planner and custody body remained real source.
+Unrelated production modules and tests were excluded for memory capacity, so
+this is component evidence, not a complete adapter or workspace build. Post-test
+comparison verified 530 frozen Rust files and four fixtures against dc230437
+with no source mismatch. The source-manifest SHA-256 is
+7e0490b37d86a05b56830b6e7b4b4b89d0ce335d5174da82cee861fa41fb50c1.
+
+All 146 focused MCP tests pass: 43 spatial/codec tests and 103 native
+handler/recovery/presentation tests, zero failures or ignored tests. They include
+all 18 new regressions: six surveys, four source-admission tests and eight native
+handler/recovery tests. Together with the adapter suite, 263 Rust tests pass,
+including all 35 new tests. The MCP components retain actual query, codec,
+source admission, policy, parent/journal, monitor/clock routing and response
+logic with injected native sources. FastMCP asynchronous delivery/registration,
+stdio, Asupersync worker orchestration and live native I/O shells are excluded.
+No changed handler or custody logic is stubbed. The spatial and native test
+log SHA-256 values are respectively
+01b1539c4efd948e15c418bbea7430674aa25243418acf85460462c67fda8718 and
+96abdea54495e8487b9556de40a7b6906bde381d9f2ad22430126e8ee3ea3308.
+
+Both new JSON Schemas pass Draft 2020-12 schema validation. The earlier 45 Python
+export tests remain passing component evidence for their unchanged sources.
+Full workspace Clippy/debug/release/rustdoc, native DFHack, live fortress and
+production qualification remain open. Automatic production for shortages and
+a combined excavation-to-furnishing controller remain separate work
+(df-room-native-handoff-6e3).
+
 ## Unreleased — Retain complete original rooms through native residual excavation
 
 The Rust adapter can now assess an original room before furniture stock exists

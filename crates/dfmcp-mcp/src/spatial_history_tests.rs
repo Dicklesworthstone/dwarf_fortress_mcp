@@ -334,6 +334,7 @@ fn discovery_and_historical_requests_reject_wrong_record_scope_and_stateful_work
                 "map_connectivity",
                 "construction_progress",
                 "map_route_resilience",
+                "room_excavation",
                 "history",
                 "historical_query"
             ]

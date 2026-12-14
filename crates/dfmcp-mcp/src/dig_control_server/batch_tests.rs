@@ -481,7 +481,10 @@ impl Harness {
         })
     }
     fn publish(&mut self) -> Result<Value> {
-        self.run("fortress.plan", Ok(Action::Blueprint(self.layout.clone())))
+        self.run(
+            "fortress.plan",
+            Ok(Action::Blueprint(self.layout.clone().into())),
+        )
     }
     fn definition(&self) -> Result<&BatchDefinition> {
         self.state
@@ -800,7 +803,7 @@ fn blueprint_rejects_substituted_layout_child_region_hidden_policy_and_seal() ->
         origin: [2, 2, 2],
         size: [1, 1, 1],
     }])?;
-    let denied = h.run("fortress.plan", Ok(Action::Blueprint(different)))?;
+    let denied = h.run("fortress.plan", Ok(Action::Blueprint(different.into())))?;
     assert_eq!(denied["result"]["ok"], false);
     assert_eq!(h.definition()?.id(), original);
     let (plan, seal, _) = h.prepare(0)?;
@@ -1358,3 +1361,6 @@ fn blueprint_query_pins_closed_inputs_and_error_release_handoffs_are_exact() -> 
 
 #[path = "batch_tests/monitor_tests.rs"]
 mod monitor_tests;
+
+#[path = "batch_tests/room_tests.rs"]
+mod room_tests;

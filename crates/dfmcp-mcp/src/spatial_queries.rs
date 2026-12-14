@@ -17,6 +17,8 @@ mod connectivity;
 mod construction;
 #[path = "spatial_resilience.rs"]
 mod resilience;
+#[path = "spatial_room_excavation.rs"]
+mod room_excavation;
 
 fn invalid(s: &str) -> DfmcpError {
     DfmcpError::new(ErrorCode::InvalidRequest, s)
@@ -35,6 +37,7 @@ struct Envelope {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Query {
     BlueprintLayout(blueprint::Request),
+    RoomExcavation(room_excavation::Request),
     ConstructionProgress(construction::Request),
     MapConnectivity(connectivity::Request),
     MapRouteResilience(resilience::Request),
@@ -91,6 +94,7 @@ pub(super) fn handles(input: &Value) -> bool {
             "map_route"
                 | "spatial_inventory_plan"
                 | "blueprint_layout"
+                | "room_excavation"
                 | "map_connectivity"
                 | "map_route_resilience"
                 | "construction_progress"
@@ -244,6 +248,18 @@ pub(super) fn execute<T: SpatialStateView + OperationsStateView>(
     c: &OperationContext,
     input: &Value,
 ) -> Result<Value> {
+    execute_with_output_budget(state, c, input, c.budget.max_bytes)
+}
+
+/// Keep negotiated source admission separate from the complete result allowance.
+/// The new room survey reads the original map under the source allowance; all
+/// existing spatial pages retain their previous narrowed-context behavior.
+pub(super) fn execute_with_output_budget<T: SpatialStateView + OperationsStateView>(
+    state: &T,
+    c: &OperationContext,
+    input: &Value,
+    maximum_output_bytes: u64,
+) -> Result<Value> {
     c.authorize(Capability::Query, RiskTier::ReadOnly, &[], None)?;
     validate(input)?;
     let envelope: Envelope = serde_json::from_value(input.clone())
@@ -267,9 +283,25 @@ pub(super) fn execute<T: SpatialStateView + OperationsStateView>(
     if snapshot.graph.entities.len() > c.budget.max_entities as usize {
         return Err(budget("spatial query scan exceeds session budget"));
     }
+    let query = match envelope.query {
+        Query::RoomExcavation(request) => {
+            // This query uses the source identity already published in the
+            // canonical snapshot and admits its map work before hashing. Do
+            // not eagerly re-encode the unrelated operations/citizen roster.
+            return room_excavation::execute(state, c, request, maximum_output_bytes);
+        }
+        query => query,
+    };
     let source = state.source_digest()?;
-    match envelope.query {
+    let mut page_context = c.clone();
+    page_context.budget.max_bytes = page_context.budget.max_bytes.min(maximum_output_bytes);
+    let c = &page_context;
+    match query {
         Query::BlueprintLayout(request) => blueprint::execute(state, c, source, request),
+        Query::RoomExcavation(_) => Err(DfmcpError::new(
+            ErrorCode::InternalInvariantViolation,
+            "room excavation bypassed its source admission",
+        )),
         Query::ConstructionProgress(request) => construction::execute(state, c, source, request),
         Query::MapConnectivity(request) => connectivity::execute(state, c, source, request),
         Query::MapRouteResilience(request) => resilience::execute(state, c, source, request),
@@ -410,5 +442,9 @@ pub(super) fn schema() -> Result<Value> {
     variants.push(connectivity);
     variants.push(construction);
     variants.push(resilience);
+    variants.push(
+        serde_json::from_str(include_str!("../../../schemas/mcp_room_excavation_v1.json"))
+            .map_err(|_| invalid("room excavation schema invalid"))?,
+    );
     Ok(base)
 }

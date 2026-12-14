@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "room_request", "blueprint"],
+  "properties": {
+    "schema": {"const": "dfmcp.room-excavation-request/1"},
+    "room_request": {
+      "type": "string", "minLength": 1, "maxLength": 131072,
+      "description": "Complete closed room-construction-request/1 or /2 JSON. The original terrain, all furniture constraints and optional entrance remain immutable in the native dig parent."
+    },
+    "blueprint": {
+      "type": "string", "minLength": 1, "maxLength": 16384,
+      "description": "Complete closed excavation-blueprint/1 JSON. Every target must be a required original floor. Required walls and undeclared cells are never selected."
+    }
+  },
+  "description": "Pass this entire object as the existing fortress.plan blueprint JSON string. The wrapper is bounded to 160 KiB; complete normalized original+blueprint plus 16 KiB of response reserve must fit the unchanged 32 KiB dig packet before native contact. No survey evidence or authority is imported. Every child still requires fresh native eligibility, current policy and explicit one-attempt review."
+}

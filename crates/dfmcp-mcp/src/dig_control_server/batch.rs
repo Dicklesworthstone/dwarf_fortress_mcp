@@ -7,6 +7,7 @@ use dfmcp_adapter::dig_control_policy::{DigCheckpointPolicy, DigControlPolicy};
 use dfmcp_adapter::dig_designation::journal::session::{DigSessionGuard, DigSessionView};
 use dfmcp_adapter::dig_designation::journal::{DigBinding, DigGuard, DigRecord, DigStage};
 use dfmcp_adapter::dig_designation::{DigObservation, DigPlan, DigRegion};
+use dfmcp_adapter::room_intent::RoomIntent;
 use dfmcp_core::{
     Capability, Digest32, ErrorCode, OperationContext, Result, RiskTier, cuboids_intersect,
 };
@@ -128,6 +129,60 @@ pub(super) fn parse(raw: &str) -> Result<Layout> {
     )
 }
 
+/// Original geometry and optional complete room goal. Survey evidence is never
+/// imported as a native eligibility witness, source binding or dispatch permit.
+pub(super) struct Original {
+    pub layout: Layout,
+    pub room: Option<RoomIntent>,
+}
+impl From<Layout> for Original {
+    fn from(layout: Layout) -> Self {
+        Self { layout, room: None }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoomInput {
+    schema: String,
+    room_request: String,
+    blueprint: String,
+}
+
+pub(super) fn parse_original(raw: &str) -> Result<Original> {
+    if raw.is_empty() || raw.len() > 160 * 1024 {
+        return Err(exhausted());
+    }
+    // Try the established strict decoder first. A malformed legacy object is
+    // never coerced into a room request: the second closed shape is disjoint.
+    if let Ok(layout) = parse(raw) {
+        return Ok(layout.into());
+    }
+    let input: RoomInput = serde_json::from_str(raw).map_err(|_| {
+        error(
+            ErrorCode::InvalidRequest,
+            "invalid closed room excavation request",
+        )
+    })?;
+    if input.schema != "dfmcp.room-excavation-request/1" {
+        return Err(error(
+            ErrorCode::InvalidRequest,
+            "unknown room excavation schema",
+        ));
+    }
+    let room = crate::room_construction_request::parse(&input.room_request)?;
+    let layout = parse(&input.blueprint)?;
+    layout.validate_room(&room)?;
+    // Reserve enough of the fixed 32-KiB packet to retrieve this entire original
+    // through blueprint_layout, even after the native source has disappeared.
+    let request = crate::room_construction_request::request(&room)?;
+    crate::room_construction_request::excavation_request(&request, &layout)?;
+    Ok(Original {
+        layout,
+        room: Some(room),
+    })
+}
+
 /// Preflight every future shared block before publishing the parent. Each
 /// subsequent native preparation still repeats current authority and policy.
 pub(super) fn policy(
@@ -210,7 +265,7 @@ pub(super) fn preview(layout: &Layout) -> Value {
         "excavation_completion_proven":false})
 }
 pub(super) fn reference<S: EffectJournalStorage>(parent: &BatchStore<S>) -> Value {
-    json!({"schema":"dfmcp.dig-blueprint-mcp/1", "blueprint_id":parent.definition().id().to_string(),
+    let mut value = json!({"schema":"dfmcp.dig-blueprint-mcp/1", "blueprint_id":parent.definition().id().to_string(),
         "journal_id":parent.definition().journal_id().to_string(), "recovery":recovery(parent.recovery()),
         "layout_digest":parent.definition().layout().digest().to_string(),
         "blueprint_digest":parent.definition().layout().blueprint_digest().to_string(),
@@ -218,7 +273,16 @@ pub(super) fn reference<S: EffectJournalStorage>(parent: &BatchStore<S>) -> Valu
         "inventory_verified":false,"status":"unverified", "stopped":parent.durable_stopped(),
         "advancement_fenced":parent.is_fenced(),"historical_evidence_only":true,
         "excavation_completion_proven":false,"retry_commit_permitted":false,
-        "reopening_restores_dispatch_permission":false})
+        "reopening_restores_dispatch_permission":false});
+    if let Some(room) = parent.definition().room() {
+        value["room"] = json!({"room_intent_digest":room.digest().to_string(),
+            "furniture_request_digest":room.furniture().digest().to_string(),
+            "entrance":room.entrance(),"required_floors":room.terrain().floors().len(),
+            "required_walls":room.terrain().walls().len(),"furnishings":room.furniture().request().slots.len(),
+            "complete_original_room_intent_retained":true,"room_completion_proven":false,
+            "fresh_full_room_review_required_before_furnishing":true});
+    }
+    value
 }
 pub(super) fn display<S: EffectJournalStorage>(
     parent: &BatchStore<S>,

@@ -380,7 +380,7 @@ fn recovery_refuses_every_new_effect_and_sample_even_with_injected_broad_grants(
     let before = evidence.clocks.game.borrow().calls.len();
     let actions = vec![
         Action::Observe(evidence.layout.regions()[0]),
-        Action::Blueprint(evidence.layout.clone()),
+        Action::Blueprint(evidence.layout.clone().into()),
         Action::Plan {
             key: "replacement".into(),
             witness: id,
